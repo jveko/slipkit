@@ -2,6 +2,7 @@
 
 mod codes;
 mod fonts;
+mod images;
 mod text;
 
 use std::cell::RefCell;
