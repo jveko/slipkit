@@ -24,6 +24,7 @@
       ],
       "fonts": [
         {
+          "cell_width": 5,
           "columns": 20,
           "index": 0,
           "name": "Font A"
@@ -128,11 +129,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 48,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 64,
           "index": 1,
           "name": "Font B"
@@ -1108,6 +1111,7 @@
       ],
       "fonts": [
         {
+          "cell_width": 5,
           "columns": 20,
           "index": 0,
           "name": "Font A"
@@ -1476,11 +1480,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 42,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 56,
           "index": 1,
           "name": "Font B"
@@ -1859,6 +1865,7 @@
           "name": "Font A"
         },
         {
+          "cell_width": 8,
           "columns": 54,
           "index": 1,
           "name": "Font B"
@@ -1973,6 +1980,7 @@
           "name": "Font A"
         },
         {
+          "cell_width": 8,
           "columns": 72,
           "index": 1,
           "name": "Font B"
@@ -2691,11 +2699,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 48,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 64,
           "index": 1,
           "name": "Font B"
@@ -3204,11 +3214,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 44,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 57,
           "index": 1,
           "name": "Font B"
@@ -3329,11 +3341,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 44,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 57,
           "index": 1,
           "name": "Font B"
@@ -3733,11 +3747,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 42,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 56,
           "index": 1,
           "name": "Font B"
@@ -3940,6 +3956,7 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 42,
           "index": 0,
           "name": "Font A"
@@ -4324,6 +4341,7 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 42,
           "index": 0,
           "name": "Font A"
@@ -6117,11 +6135,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 9,
           "columns": 42,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 7,
           "columns": 56,
           "index": 1,
           "name": "Font B"
@@ -6162,11 +6182,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 9,
           "columns": 42,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 7,
           "columns": 56,
           "index": 1,
           "name": "Font B"
@@ -6348,6 +6370,7 @@
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 57,
           "index": 1,
           "name": "Font B"
@@ -6554,11 +6577,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 42,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 56,
           "index": 1,
           "name": "Font B"
@@ -7095,11 +7120,13 @@
       ],
       "fonts": [
         {
+          "cell_width": 13,
           "columns": 48,
           "index": 0,
           "name": "Font A"
         },
         {
+          "cell_width": 10,
           "columns": 64,
           "index": 1,
           "name": "Font B"

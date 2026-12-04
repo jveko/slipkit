@@ -13,6 +13,9 @@ use serde_json::{Map, Value, json};
 const ESCPOS_DB_COMMIT: &str = "e5bd45da2ae535d3874f9da94f355b4db4733344";
 const ESCPOS_DB_REPO: &str = "receipt-print-hq/escpos-printer-db";
 
+/// Upstream column counts for these models are wrong; keep the default cells.
+const CELL_WIDTH_EXCEPTIONS: [&str; 2] = ["NT-80-V-UL", "TSP800"];
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
@@ -96,14 +99,27 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
             .ok_or_else(|| format!("missing feature flag `{key}`").into())
     };
 
+    let width_dots = source["media"]["width"]["pixels"].as_u64();
     let mut fonts: Vec<Value> = object(&source["fonts"])?
         .iter()
         .map(|(index, font)| -> Result<Value> {
-            Ok(json!({
-                "index": index.parse::<u8>()?,
+            let index = index.parse::<u8>()?;
+            let columns = font["columns"].as_u64().ok_or("font without columns")?;
+            let mut converted = json!({
+                "index": index,
                 "name": font["name"].as_str().unwrap_or_default(),
-                "columns": font["columns"].as_u64().ok_or("font without columns")?,
-            }))
+                "columns": columns,
+            });
+            if !CELL_WIDTH_EXCEPTIONS.contains(&id)
+                && let (Some(width_dots), Some(default)) = (width_dots, default_cell_width(index))
+                && columns != 0
+            {
+                let derived = width_dots / columns;
+                if derived != 0 && derived != default {
+                    converted["cell_width"] = json!(derived);
+                }
+            }
+            Ok(converted)
         })
         .collect::<Result<_>>()?;
     fonts.sort_by_key(|font| font["index"].as_u64());
@@ -163,6 +179,15 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
 
 fn object(value: &Value) -> Result<&Map<String, Value>> {
     value.as_object().ok_or_else(|| "expected an object".into())
+}
+
+/// Default cell width in dots for a font index, if the font has a default.
+fn default_cell_width(index: u8) -> Option<u64> {
+    match index {
+        0 => Some(12),
+        1 => Some(9),
+        _ => None,
+    }
 }
 
 /// Writes the document JSON Schema next to the core crate.

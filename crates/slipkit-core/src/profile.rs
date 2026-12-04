@@ -8,6 +8,8 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
+use crate::model::Font;
+
 #[cfg(feature = "builtin-profiles")]
 use crate::Error;
 
@@ -73,6 +75,15 @@ pub enum MediaKind {
     Roll,
 }
 
+/// Size of one character cell, in printer dots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cell {
+    /// Cell width in dots.
+    pub width: u16,
+    /// Cell height in dots.
+    pub height: u16,
+}
+
 /// A built-in printer font.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +94,12 @@ pub struct PrinterFont {
     pub name: String,
     /// Characters per line at normal size.
     pub columns: u16,
+    /// Cell width in dots, when it differs from the font's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_width: Option<u16>,
+    /// Cell height in dots, when it differs from the font's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_height: Option<u16>,
 }
 
 /// A code page the printer can switch to.
@@ -134,6 +151,54 @@ impl Profile {
             .iter()
             .find(|candidate| candidate.index == font)
             .map(|found| found.columns)
+    }
+
+    /// Character cell size for a font, with the profile's overrides applied.
+    pub fn cell(&self, font: Font) -> Cell {
+        let (index, default) = match font {
+            Font::A => (
+                0,
+                Cell {
+                    width: 12,
+                    height: 24,
+                },
+            ),
+            Font::B => (
+                1,
+                Cell {
+                    width: 9,
+                    height: 17,
+                },
+            ),
+        };
+        let Some(found) = self.fonts.iter().find(|candidate| candidate.index == index) else {
+            return default;
+        };
+        Cell {
+            width: found
+                .cell_width
+                .filter(|width| *width != 0)
+                .unwrap_or(default.width),
+            height: found
+                .cell_height
+                .filter(|height| *height != 0)
+                .unwrap_or(default.height),
+        }
+    }
+
+    /// Print resolution in dots per inch; unlisted resolutions are 203 dpi.
+    pub fn dpi(&self) -> u16 {
+        self.media.dpi.filter(|dpi| *dpi != 0).unwrap_or(203)
+    }
+
+    /// Distance between baselines, in dots, for a font at a size multiplier.
+    ///
+    /// The multiplier is clamped to `1..=8`; a zero cell override counts as
+    /// the font's default.
+    pub fn line_advance(&self, font: Font, size_height: u8) -> u16 {
+        let snap = (u32::from(self.dpi()) + 3) / 6;
+        let cell = u32::from(self.cell(font).height) * u32::from(size_height.clamp(1, 8));
+        snap.max(cell).min(u32::from(u16::MAX)) as u16
     }
 }
 

@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 
 use slipkit_core::Error;
+use slipkit_core::model::Font;
+use slipkit_core::profile::Cell;
 use slipkit_core::profile::{self, Protocol};
 
 #[test]
@@ -69,4 +71,80 @@ fn unknown_profile_is_an_error() {
         profile::by_id("no-such-printer"),
         Err(Error::UnknownProfile(id)) if id == "no-such-printer"
     ));
+}
+
+#[test]
+fn cell_metrics_have_defaults_and_overrides() {
+    let tm = profile::by_id("TM-T88V").unwrap();
+    assert_eq!(
+        tm.cell(Font::A),
+        Cell {
+            width: 12,
+            height: 24
+        }
+    );
+    assert_eq!(
+        tm.cell(Font::B),
+        Cell {
+            width: 9,
+            height: 17
+        }
+    );
+
+    let u220 = profile::by_id("TM-U220").unwrap();
+    assert_eq!(
+        u220.cell(Font::A),
+        Cell {
+            width: 9,
+            height: 24
+        }
+    );
+    assert_eq!(
+        u220.cell(Font::B),
+        Cell {
+            width: 7,
+            height: 17
+        }
+    );
+
+    let mut overridden = tm.clone();
+    overridden.fonts[0].cell_width = Some(0);
+    overridden.fonts[0].cell_height = Some(0);
+    assert_eq!(
+        overridden.cell(Font::A),
+        Cell {
+            width: 12,
+            height: 24
+        }
+    );
+}
+
+#[test]
+fn derived_cell_widths_and_exceptions_are_pinned() {
+    for (id, a, b) in [("CT-S651", 13, 10), ("TM-m30III", 12, 10), ("AF-240", 5, 9)] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(profile.cell(Font::A).width, a, "{id} font A");
+        assert_eq!(profile.cell(Font::B).width, b, "{id} font B");
+    }
+    // Upstream column counts are wrong for these two; they keep the defaults.
+    for id in ["NT-80-V-UL", "TSP800"] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(profile.cell(Font::A).width, 12, "{id} font A");
+        assert_eq!(profile.cell(Font::B).width, 9, "{id} font B");
+    }
+}
+
+#[test]
+fn line_advance_and_dpi_use_the_profile() {
+    let tm = profile::by_id("TM-T88V").unwrap();
+    assert_eq!(tm.dpi(), 180);
+    assert_eq!(tm.line_advance(Font::A, 1), 30);
+    assert_eq!(tm.line_advance(Font::A, 2), 48);
+    assert_eq!(tm.line_advance(Font::A, 8), 192);
+    assert_eq!(tm.line_advance(Font::A, 0), tm.line_advance(Font::A, 1));
+
+    let u220 = profile::by_id("TM-U220").unwrap();
+    assert_eq!(u220.dpi(), 203);
+    assert_eq!(u220.line_advance(Font::A, 1), 34);
+    assert_eq!(u220.line_advance(Font::B, 1), 34);
 }
