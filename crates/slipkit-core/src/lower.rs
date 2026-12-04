@@ -23,10 +23,12 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::Document;
 use crate::Error;
 use crate::codepage;
-use crate::layout::{self, PlacedLeaf, TextStyle};
+use crate::layout::{self, PlacedLeaf, TextStyle, display_width};
 use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
@@ -180,10 +182,12 @@ struct Run {
 /// when the profile is not ESC/POS, when its dpi is outside 1 to 255, the
 /// range of [`Op::MotionUnits`], or when a band cannot be printed with the
 /// native commands. Examples are mixed fonts or sizes, a line wider than the
-/// grid, overlapping text, unencodable text, an image (images need raster
-/// output, which is not implemented), Hebrew, Arabic or Thai text (these
-/// scripts need shaping, which joins and reorders letters), and a QR code or
-/// barcode that the profile cannot print.
+/// grid, overlapping text, unencodable text, text with a character that is
+/// not one cell wide (such as a combining mark, a soft hyphen or a wide
+/// character), an image (images need raster output, which is not
+/// implemented), Hebrew, Arabic or Thai text (these scripts need shaping,
+/// which joins and reorders letters), and a QR code or barcode that the
+/// profile cannot print.
 ///
 /// # Examples
 ///
@@ -467,6 +471,27 @@ fn emit_text_band(
         }
     }
 
+    // The printer advances one cell per byte, so a natively printed line must
+    // be one cell per character. Anything else would print at the wrong
+    // position or as a substitute glyph.
+    let not_one_cell = |text: &str| {
+        text.chars()
+            .any(|character| UnicodeWidthChar::width(character) != Some(1))
+    };
+    for &index in &band.members {
+        if let Node::Text(_) = laid.leaves[index].node
+            && laid.leaves[index]
+                .lines
+                .iter()
+                .any(|line| not_one_cell(line))
+        {
+            return Err(unsupported(NOT_ONE_CELL));
+        }
+    }
+    if fills.iter().any(|fill| not_one_cell(fill)) {
+        return Err(unsupported(NOT_ONE_CELL));
+    }
+
     let cell_width = u32::from(cell.width);
     let grid_cells = u32::from(laid.width) / cell_width;
     let mut rows: BTreeMap<u32, Vec<Run>> = BTreeMap::new();
@@ -481,8 +506,8 @@ fn emit_text_band(
                     if line.is_empty() {
                         continue;
                     }
-                    let line_cells = u32::try_from(line.chars().count()).unwrap_or(u32::MAX)
-                        * u32::from(size[0]);
+                    let line_cells =
+                        u32::try_from(display_width(line)).unwrap_or(u32::MAX) * u32::from(size[0]);
                     let box_cells = (u32::from(placed.width) / cell_width).max(1);
                     if line_cells > box_cells {
                         return Err(unsupported("a text line is wider than its box"));
@@ -772,6 +797,9 @@ fn is_complex_script(character: char) -> bool {
 
 /// Error message for text in a script that needs shaped output.
 const COMPLEX_SCRIPT: &str = "Hebrew, Arabic and Thai text needs shaped raster output";
+
+/// Error message for text the native one-cell character model cannot print.
+const NOT_ONE_CELL: &str = "text has characters that are not one cell wide";
 
 /// Integer round-half-up: `(value + unit / 2) / unit`.
 fn snap(value: u32, unit: u32) -> u32 {

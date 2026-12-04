@@ -1086,6 +1086,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "thiserror",
+ "unicode-width",
  "yore",
 ]
 

@@ -1,12 +1,16 @@
 //! Measures text leaves: size requests, intrinsic sizes and line wrapping.
 //!
-//! Lengths count characters, never bytes. Wrapping is greedy and splits words
-//! that are longer than the column count at character boundaries.
+//! Lengths count display cells, never bytes or code points. Wrapping is greedy
+//! and splits words that are longer than the column count at character
+//! boundaries.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use unicode_width::UnicodeWidthChar;
+
 use super::TextStyle;
+use super::display_width;
 
 /// The request a container makes of a leaf while sizing it.
 pub(super) enum MeasureRequest {
@@ -78,7 +82,7 @@ fn min_content_columns(content: &str) -> usize {
     content
         .split('\n')
         .flat_map(|paragraph| paragraph.split_whitespace())
-        .map(|word| word.chars().count())
+        .map(display_width)
         .max()
         .unwrap_or(0)
         .max(1)
@@ -88,7 +92,7 @@ fn min_content_columns(content: &str) -> usize {
 fn line_width(lines: &[String], char_width: u32) -> u16 {
     let longest = lines
         .iter()
-        .map(|line| line.chars().count())
+        .map(|line| display_width(line))
         .max()
         .unwrap_or(0);
     (longest as u64 * u64::from(char_width)).min(u64::from(u16::MAX)) as u16
@@ -127,18 +131,13 @@ fn wrap_paragraphs(content: &str, columns: usize) -> Vec<String> {
 
 /// Places one word on the current line, starting a new line when needed.
 fn place_word(current: &mut String, word: &str, columns: usize, lines: &mut Vec<String>) {
-    let word_len = word.chars().count();
-    let current_len = current.chars().count();
-    if word_len <= columns {
-        let needed = if current_len == 0 {
-            word_len
-        } else {
-            current_len + 1 + word_len
-        };
-        if needed <= columns {
-            if current_len > 0 {
-                current.push(' ');
-            }
+    let word_width = display_width(word);
+    let current_width = display_width(current);
+    if word_width <= columns {
+        if current.is_empty() {
+            current.push_str(word);
+        } else if current_width + 1 + word_width <= columns {
+            current.push(' ');
             current.push_str(word);
         } else {
             lines.push(core::mem::take(current));
@@ -146,17 +145,36 @@ fn place_word(current: &mut String, word: &str, columns: usize, lines: &mut Vec<
         }
         return;
     }
-    if current_len > 0 {
+    if !current.is_empty() {
         lines.push(core::mem::take(current));
     }
-    let mut chunk = 0;
+    // The byte index of the last positive-width character, the base of the
+    // cluster that following zero-width marks modify.
+    let mut last_base = None;
     for character in word.chars() {
+        let character_bytes = character.len_utf8();
         current.push(character);
-        chunk += 1;
-        if chunk == columns {
-            lines.push(core::mem::take(current));
-            chunk = 0;
+        if display_width(current) <= columns {
+            if UnicodeWidthChar::width(character).unwrap_or(0) > 0 {
+                last_base = Some(current.len() - character_bytes);
+            }
+            continue;
         }
+        if UnicodeWidthChar::width(character).unwrap_or(0) > 0 {
+            current.pop();
+            if !current.is_empty() {
+                lines.push(core::mem::take(current));
+            }
+            current.push(character);
+            last_base = Some(0);
+        } else if let Some(index) = last_base.filter(|&index| index > 0) {
+            let tail = current.split_off(index);
+            lines.push(core::mem::take(current));
+            current.push_str(&tail);
+            last_base = Some(0);
+        }
+        // With no head before the base, the single cluster stays on one line
+        // even when it is wider than the columns.
     }
 }
 
@@ -216,5 +234,26 @@ mod tests {
         };
         let size = measure(&input, &style, MeasureRequest::Definite(252));
         assert_eq!(size.height, 30);
+    }
+
+    #[test]
+    fn long_words_never_overflow_without_a_single_cluster() {
+        let alphabet = [
+            'a', '©', '\u{FE0F}', '\u{200D}', '👨', '👩', 'ل', 'ا', '\u{0301}', '1', '\u{20E3}',
+            '漢', '\u{00AD}', '🇯',
+        ];
+        proptest::proptest!(|(word in proptest::collection::vec(proptest::sample::select(alphabet.to_vec()), 1..40),
+                               columns in 1usize..=7)| {
+            let word: String = word.into_iter().collect();
+            let wrapped = wrap_paragraphs(&word, columns);
+            assert_eq!(wrapped.concat(), word);
+            for line in &wrapped {
+                assert!(
+                    display_width(line) <= columns
+                        || line.chars().filter(|c| UnicodeWidthChar::width(*c).unwrap_or(0) > 0).count() <= 1,
+                    "line {line:?} is wider than {columns} without being one cluster"
+                );
+            }
+        });
     }
 }

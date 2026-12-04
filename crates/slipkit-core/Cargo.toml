@@ -23,6 +23,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 schemars = { workspace = true, optional = true }
 taffy.workspace = true
+unicode-width.workspace = true
 yore = { version = "2.1", default-features = false, features = ["alloc"] }
 
 [lints]

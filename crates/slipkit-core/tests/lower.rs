@@ -778,7 +778,7 @@ fn divider_fills_its_row() {
 #[test]
 fn text_without_an_encodable_page_is_unsupported() {
     assert_eq!(
-        unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"漢"}}"#),
+        unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"☃"}}"#),
         "text cannot be encoded in any code page of this printer"
     );
 }
@@ -1109,4 +1109,46 @@ fn encode_is_to_ops_then_the_escpos_encoder() {
         expected
     );
     assert!(expected.windows(2).any(|pair| pair == [0x1B, 0x74]));
+}
+
+#[test]
+fn nfd_text_is_not_native() {
+    let mut profile = tm_t88v();
+    profile.code_pages = vec![slipkit_core::profile::CodePageSlot {
+        slot: 0,
+        name: "CP1258".into(),
+    }];
+    for content in [r"e\u0301", r"cafe\u0301"] {
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"text","content":"{content}","style":{{"align":"right"}}}}}}"#
+        );
+        match to_ops(&document(&json), &profile, RenderMode::Auto) {
+            Err(Error::Unsupported(message)) => {
+                assert_eq!(message, "text has characters that are not one cell wide");
+            }
+            other => panic!("expected an unsupported error, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn soft_hyphen_text_is_not_native() {
+    assert_eq!(
+        unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#),
+        "text has characters that are not one cell wide"
+    );
+}
+
+#[test]
+fn nfc_text_stays_native() {
+    let ops = ops(r#"{"schema":1,"root":{"type":"text","content":"é"}}"#);
+    assert!(ops.iter().any(|op| matches!(op, Op::Text(t) if t == "é")));
+}
+
+#[test]
+fn a_wide_divider_fill_is_not_native() {
+    assert_eq!(
+        unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#),
+        "text has characters that are not one cell wide"
+    );
 }

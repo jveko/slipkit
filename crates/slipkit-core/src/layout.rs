@@ -42,9 +42,30 @@ use taffy::geometry::Size as TaffySize;
 use taffy::prelude::TaffyMaxContent;
 use taffy::style::{AlignItems as TaffyAlignItems, Dimension, FlexDirection, Style as TaffyStyle};
 use taffy::{AvailableSpace, NodeId, TaffyTree, compute_leaf_layout};
+use unicode_width::UnicodeWidthStr;
 
 use crate::Profile;
 use crate::model::{Document, Node};
+
+/// Returns the number of character cells `text` occupies on the printer grid.
+///
+/// A cell is one character slot of a font. CJK characters take two cells.
+/// Combining, format and zero-width characters take none. Control characters
+/// count one. The width of a string is not always the sum of its characters:
+/// `©` followed by U+FE0F takes two cells. Layout and native lowering both use
+/// this measure, so they agree.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::layout::display_width;
+///
+/// assert_eq!(display_width("漢字"), 4);
+/// assert_eq!(display_width("©\u{FE0F}"), 2);
+/// ```
+pub fn display_width(text: &str) -> usize {
+    UnicodeWidthStr::width(text)
+}
 
 /// The grid and every placed leaf of a laid-out document.
 ///

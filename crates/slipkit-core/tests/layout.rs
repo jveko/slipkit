@@ -869,3 +869,135 @@ fn measure_constraint_truncates_to_the_box_width() {
     assert_eq!(leaf.lines.len(), 4);
     assert_eq!(leaf.height, leaf.lines.len() as u16 * 30);
 }
+
+#[test]
+fn display_width_counts_display_cells() {
+    use slipkit_core::layout::display_width;
+    assert_eq!(display_width(""), 0);
+    assert_eq!(display_width("ABCDE"), 5);
+    assert_eq!(display_width("漢字"), 4);
+    assert_eq!(display_width("é"), 1);
+    assert_eq!(display_width("e\u{301}"), 1);
+    assert_eq!(display_width("👩‍🔬"), 2);
+    assert_eq!(display_width("©\u{FE0F}"), 2);
+    assert_eq!(display_width("1\u{FE0F}\u{20E3}"), 2);
+    assert_eq!(display_width("لا"), 1);
+    assert_eq!(display_width("\t"), 1);
+}
+
+#[test]
+fn wide_characters_wrap_by_cells() {
+    let doc = column_document(vec![styled(
+        "漢字漢字漢字",
+        Style {
+            width: Some(Length::Dots(72)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines, ["漢字漢", "字漢字"]);
+}
+
+#[test]
+fn emoji_presentation_sequences_wrap_by_cells() {
+    // 30 "©️" clusters, 60 display cells. A 132-dot box holds 11 cells,
+    // so each line holds five clusters and ten display cells: six lines.
+    let content = "©\u{FE0F}".repeat(30);
+    let doc = column_document(vec![styled(
+        &content,
+        Style {
+            width: Some(Length::Dots(132)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines.len(), 6);
+    for line in &leaf.lines {
+        assert!(slipkit_core::layout::display_width(line) * 12 <= 132);
+    }
+    assert_eq!(leaf.lines.concat(), content);
+}
+
+#[test]
+fn a_family_emoji_is_not_split() {
+    let doc = column_document(vec![styled(
+        "👨‍👩‍👧",
+        Style {
+            width: Some(Length::Dots(24)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines, ["👨‍👩‍👧"]);
+}
+
+#[test]
+fn a_keycap_is_not_split() {
+    let doc = column_document(vec![styled(
+        "1\u{FE0F}\u{20E3}",
+        Style {
+            width: Some(Length::Dots(24)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines, ["1\u{FE0F}\u{20E3}"]);
+}
+
+#[test]
+fn a_wide_mark_moves_with_its_base_to_the_next_line() {
+    let doc = column_document(vec![styled(
+        "AB1\u{FE0F}\u{20E3}",
+        Style {
+            width: Some(Length::Dots(36)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines, ["AB", "1\u{FE0F}\u{20E3}"]);
+}
+
+#[test]
+fn a_family_emoji_after_text_moves_as_one_unit() {
+    let doc = column_document(vec![styled(
+        "AB👨‍👩‍👧",
+        Style {
+            width: Some(Length::Dots(36)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines, ["AB", "👨‍👩‍👧"]);
+}
+
+#[test]
+fn combining_clusters_split_between_clusters() {
+    let content = "e\u{301}e\u{301}e\u{301}";
+    let doc = column_document(vec![styled(
+        content,
+        Style {
+            width: Some(Length::Dots(24)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines, ["e\u{301}e\u{301}", "e\u{301}"]);
+    assert_eq!(leaf.lines.concat(), content);
+}
+
+#[test]
+fn lam_alef_clusters_split_between_clusters() {
+    let content = "لالالا";
+    let doc = column_document(vec![styled(
+        content,
+        Style {
+            width: Some(Length::Dots(24)),
+            ..Default::default()
+        },
+    )]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!(leaf.lines.concat(), content);
+    for line in &leaf.lines {
+        assert!(slipkit_core::layout::display_width(line) <= 2);
+    }
+}
