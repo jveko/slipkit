@@ -156,7 +156,7 @@ impl Default for State {
 /// One printed line within a band row.
 struct Run {
     /// First normal cell the run occupies.
-    col: u32,
+    column: u32,
     /// Number of normal cells the run covers.
     cells: u32,
     /// Text to print.
@@ -490,12 +490,12 @@ fn emit_text_band(
                         TextAlign::Center => (box_cells - line_cells) / 2,
                         TextAlign::Right => box_cells.saturating_sub(line_cells),
                     };
-                    let col = snap(u32::from(placed.x), cell_width) + inset;
-                    if col > grid_cells || col + line_cells > grid_cells {
+                    let column = snap(u32::from(placed.x), cell_width) + inset;
+                    if column > grid_cells || column + line_cells > grid_cells {
                         return Err(unsupported("a text line is wider than the print grid"));
                     }
                     runs.push(Run {
-                        col,
+                        column,
                         cells: line_cells,
                         text: line.clone(),
                         style: placed.style,
@@ -504,9 +504,9 @@ fn emit_text_band(
             }
             Node::Divider(divider) => {
                 let runs = rows.entry(first_row).or_default();
-                let col = snap(u32::from(placed.x), cell_width);
+                let column = snap(u32::from(placed.x), cell_width);
                 let count = (u32::from(placed.width) / char_width)
-                    .min(grid_cells.saturating_sub(col) / u32::from(size[0]));
+                    .min(grid_cells.saturating_sub(column) / u32::from(size[0]));
                 if count > 0 {
                     let text: String = core::iter::repeat_n(
                         divider.fill.unwrap_or('-'),
@@ -514,7 +514,7 @@ fn emit_text_band(
                     )
                     .collect();
                     runs.push(Run {
-                        col,
+                        column,
                         cells: count * u32::from(size[0]),
                         text,
                         style: placed.style,
@@ -526,13 +526,13 @@ fn emit_text_band(
     }
 
     for runs in rows.values_mut() {
-        runs.sort_unstable_by_key(|run| run.col);
+        runs.sort_unstable_by_key(|run| run.column);
         let mut end = 0_u32;
         for run in runs.iter() {
-            if run.col < end {
+            if run.column < end {
                 return Err(unsupported("text overlaps after snapping to the cell grid"));
             }
-            end = run.col + run.cells;
+            end = run.column + run.cells;
         }
     }
 
@@ -713,9 +713,9 @@ fn barcode_payload_len(kind: BarcodeKind, data: &str) -> usize {
 fn emit_row(ops: &mut Vec<Op>, state: &mut State, runs: Vec<Run>) {
     let mut cursor = 0_u32;
     for run in runs {
-        let end = run.col + run.cells;
-        if run.col > cursor {
-            emit_padding(ops, state, run.col - cursor, run.style.size[1]);
+        let end = run.column + run.cells;
+        if run.column > cursor {
+            emit_padding(ops, state, run.column - cursor, run.style.size[1]);
         }
         emit_run(ops, state, run);
         cursor = end;

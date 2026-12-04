@@ -39,25 +39,25 @@ pub(super) struct TextInput<'a> {
 /// Measures a text leaf for one request.
 pub(super) fn measure(text: &TextInput<'_>, style: &TextStyle, request: MeasureRequest) -> Size {
     let char_width = u32::from(text.cell_width) * u32::from(style.size[0]);
-    let cols = match request {
+    let columns = match request {
         MeasureRequest::MaxContent => usize::MAX,
         MeasureRequest::MinContent => min_content_columns(text.content),
         MeasureRequest::Definite(width) => columns_for_width(width, char_width),
     };
-    let lines = wrap(text, style, cols);
+    let lines = wrap(text, style, columns);
     Size {
         width: line_width(&lines, char_width),
         height: line_height(lines.len(), text.line_advance),
     }
 }
 
-/// Wraps a text leaf at `cols` character cells.
+/// Wraps a text leaf at `columns` character cells.
 ///
 /// With wrapping off, each paragraph becomes one line, preserved byte for
-/// byte, and `cols` is ignored.
-pub(super) fn wrap(text: &TextInput<'_>, style: &TextStyle, cols: usize) -> Vec<String> {
+/// byte, and `columns` is ignored.
+pub(super) fn wrap(text: &TextInput<'_>, style: &TextStyle, columns: usize) -> Vec<String> {
     if style.wrap {
-        wrap_paragraphs(text.content, cols.max(1))
+        wrap_paragraphs(text.content, columns.max(1))
     } else {
         split_paragraphs(text.content)
     }
@@ -104,8 +104,8 @@ fn split_paragraphs(content: &str) -> Vec<String> {
     content.split('\n').map(String::from).collect()
 }
 
-/// Wraps every paragraph at `cols` columns, normalizing whitespace.
-fn wrap_paragraphs(content: &str, cols: usize) -> Vec<String> {
+/// Wraps every paragraph at `columns` character cells, normalizing whitespace.
+fn wrap_paragraphs(content: &str, columns: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in content.split('\n') {
         let mut words = paragraph.split_whitespace();
@@ -114,9 +114,9 @@ fn wrap_paragraphs(content: &str, cols: usize) -> Vec<String> {
             continue;
         };
         let mut current = String::new();
-        place_word(&mut current, first, cols, &mut lines);
+        place_word(&mut current, first, columns, &mut lines);
         for word in words {
-            place_word(&mut current, word, cols, &mut lines);
+            place_word(&mut current, word, columns, &mut lines);
         }
         if !current.is_empty() {
             lines.push(current);
@@ -126,16 +126,16 @@ fn wrap_paragraphs(content: &str, cols: usize) -> Vec<String> {
 }
 
 /// Places one word on the current line, starting a new line when needed.
-fn place_word(current: &mut String, word: &str, cols: usize, lines: &mut Vec<String>) {
+fn place_word(current: &mut String, word: &str, columns: usize, lines: &mut Vec<String>) {
     let word_len = word.chars().count();
     let current_len = current.chars().count();
-    if word_len <= cols {
+    if word_len <= columns {
         let needed = if current_len == 0 {
             word_len
         } else {
             current_len + 1 + word_len
         };
-        if needed <= cols {
+        if needed <= columns {
             if current_len > 0 {
                 current.push(' ');
             }
@@ -153,7 +153,7 @@ fn place_word(current: &mut String, word: &str, cols: usize, lines: &mut Vec<Str
     for character in word.chars() {
         current.push(character);
         chunk += 1;
-        if chunk == cols {
+        if chunk == columns {
             lines.push(core::mem::take(current));
             chunk = 0;
         }

@@ -818,7 +818,7 @@ fn totality_clamps_public_field_values() {
 
 #[test]
 fn row_stretch_gives_every_item_the_row_height() {
-    let body: String = "0123456789".repeat(3); // 30 chars at 200 dots = 16 cols = 2 lines
+    let body: String = "0123456789".repeat(3); // 30 chars at 200 dots = 16 columns = 2 lines
     let doc = Document::new(Node::Row(Container {
         style: Style::default(),
         children: vec![

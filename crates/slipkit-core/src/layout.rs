@@ -359,8 +359,8 @@ fn emit_leaves<'a>(
     let height = round_dots(layout.size.height);
     let lines = if let Some(input) = context.text.as_ref() {
         let cells = u32::from(input.cell_width) * u32::from(context.style.size[0]);
-        let cols = measure::columns_for_width(width, cells);
-        measure::wrap(input, &context.style, cols)
+        let columns = measure::columns_for_width(width, cells);
+        measure::wrap(input, &context.style, columns)
     } else {
         Vec::new()
     };
