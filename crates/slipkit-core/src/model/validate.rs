@@ -3,13 +3,24 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use super::{Document, Node, Style};
+use super::{Document, Ecc, Node, Style};
 use crate::Error;
 
 const MAX_MAGNIFICATION: u8 = 8;
 const MAX_QR_MODULE: u8 = 16;
 const MAX_BARCODE_HEIGHT: u16 = 255;
 const DRAWER_PINS: [u8; 2] = [2, 5];
+
+/// Bytes a version 40 QR code holds in byte mode (ISO/IEC 18004), the most
+/// any printer can print.
+fn qr_byte_capacity(ecc: Ecc) -> usize {
+    match ecc {
+        Ecc::L => 2953,
+        Ecc::M => 2331,
+        Ecc::Q => 1663,
+        Ecc::H => 1273,
+    }
+}
 
 pub(super) fn document(document: &Document) -> Result<(), Error> {
     node(&document.root, "root", false)
@@ -36,6 +47,17 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
         }
         Node::Qr(qr) => {
             require(!qr.data.is_empty(), path, "data", "must not be empty")?;
+            let ecc = qr.ecc.unwrap_or(Ecc::M);
+            let capacity = qr_byte_capacity(ecc);
+            require(
+                qr.data.len() <= capacity,
+                path,
+                "data",
+                &format!(
+                    "is {} bytes; a QR code at ecc {ecc:?} holds at most {capacity}",
+                    qr.data.len()
+                ),
+            )?;
             if let Some(module) = qr.module {
                 require(
                     (1..=MAX_QR_MODULE).contains(&module),

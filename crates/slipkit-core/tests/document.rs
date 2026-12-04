@@ -139,6 +139,24 @@ fn qr_module_and_barcode_height_are_bounded() {
 }
 
 #[test]
+fn qr_data_must_fit_the_largest_symbol_at_its_ecc() {
+    let qr = |len: usize, ecc: &str| {
+        let data = "x".repeat(len);
+        with_children(&format!(r#"{{"type": "qr", "data": "{data}"{ecc}}}"#))
+    };
+    assert!(
+        parse(&qr(2331, "")).is_ok(),
+        "default ecc m holds 2331 bytes"
+    );
+    assert_eq!(invalid_path(parse(&qr(2332, ""))), "root.children[0].data");
+    assert!(parse(&qr(2953, r#", "ecc": "l""#)).is_ok());
+    assert_eq!(
+        invalid_path(parse(&qr(1274, r#", "ecc": "h""#))),
+        "root.children[0].data"
+    );
+}
+
+#[test]
 fn payloads_must_not_be_empty() {
     for node in [
         r#"{"type": "qr", "data": ""}"#,
