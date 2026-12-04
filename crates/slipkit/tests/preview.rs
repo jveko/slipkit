@@ -1,0 +1,67 @@
+//! Preview tests for the facade.
+
+#![cfg(all(feature = "preview", feature = "builtin-profiles"))]
+
+use slipkit::{Document, Error, RenderMode, encode, profile};
+
+fn document(json: &str) -> Document {
+    Document::from_json(json).expect("test document is valid")
+}
+
+#[test]
+fn preview_is_render_of_the_encoded_bytes() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let document = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"Hello"},
+            {"type":"feed","lines":2},
+            {"type":"cut"}
+        ]}}"#,
+    );
+    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
+    let expected = slipkit_render::render_png(&ops, &profile).unwrap();
+    assert_eq!(slipkit::preview(&document, &profile).unwrap(), expected);
+}
+
+#[test]
+fn preview_has_the_paper_width() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
+    let png = slipkit::preview(&document, &profile).unwrap();
+    let page = image::load_from_memory(&png).unwrap();
+    assert_eq!(page.width(), 512);
+    assert!(page.height() > 0);
+}
+
+#[test]
+fn an_image_document_fails_like_encode() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let document = document(r#"{"schema":1,"root":{"type":"image","data":"AAAA","width":8}}"#);
+    let encode_error = encode(&document, &profile, RenderMode::Auto).unwrap_err();
+    let preview_error = slipkit::preview(&document, &profile).unwrap_err();
+    match (encode_error, preview_error) {
+        (Error::Unsupported(encode_message), Error::Unsupported(preview_message)) => {
+            assert_eq!(encode_message, preview_message);
+        }
+        (encode_error, preview_error) => {
+            panic!("expected Unsupported from both, got {encode_error:?} and {preview_error:?}");
+        }
+    }
+}
+
+#[test]
+fn a_page_too_tall_is_a_render_error() {
+    let feeds = [r#"{"type":"feed","lines":255}"#; 300].join(",");
+    let document = document(&format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[{feeds}]}}}}"#
+    ));
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let error = slipkit::preview(&document, &profile).unwrap_err();
+    match error {
+        Error::Render(message) => {
+            assert_eq!(message, "the page is taller than 65535 dots")
+        }
+        other => panic!("expected Error::Render, got {other:?}"),
+    }
+}

@@ -1,6 +1,7 @@
 use alloc::string::String;
 
-/// Errors produced while reading documents or looking up profiles.
+/// Errors produced while reading documents, looking up printer profiles, and
+/// producing printer output.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -27,6 +28,11 @@ pub enum Error {
         /// What is wrong with it.
         reason: String,
     },
+
+    /// The output could not be turned into a page, for example because the page is
+    /// too tall or a font is unavailable.
+    #[error("cannot render: {0}")]
+    Render(String),
 
     /// The printer cannot print something, or the requested combination is
     /// not implemented.
