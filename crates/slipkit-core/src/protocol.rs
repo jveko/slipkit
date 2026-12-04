@@ -1,0 +1,174 @@
+//! Protocol-neutral print operations and the printer command languages that
+//! serialize them.
+//!
+//! Each protocol module has an `encode` and a `decode` over the same command
+//! definitions, so `decode(encode(ops))` gives back `ops`. The decoder powers
+//! the emulator and pixel-exact previews.
+
+pub mod escpos;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
+
+/// One print operation. Lowering produces these from a laid-out document;
+/// encoders turn them into printer bytes; decoders reconstruct them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Op {
+    /// Resets the printer to its power-on state.
+    Init,
+    /// Turns bold on or off.
+    Bold(bool),
+    /// Turns underline on or off.
+    Underline(bool),
+    /// Turns white-on-black on or off.
+    Invert(bool),
+    /// Sets character magnification, each 1–8.
+    Size {
+        /// Horizontal magnification.
+        width: u8,
+        /// Vertical magnification.
+        height: u8,
+    },
+    /// Selects a printer font.
+    Font(Font),
+    /// Sets justification for the following lines.
+    Align(TextAlign),
+    /// Switches to the code page in a printer slot.
+    CodePage(u8),
+    /// Printable text in the current code page. Never contains line breaks.
+    Text(String),
+    /// Prints the buffered line and advances one line.
+    LineFeed,
+    /// Prints the buffered line and advances `n` lines.
+    FeedLines(u8),
+    /// Advances the paper by `n` motion units (about one dot each).
+    FeedDots(u8),
+    /// Prints a black-and-white image.
+    Raster(Bitmap),
+    /// Prints a QR code natively.
+    Qr {
+        /// Encoded payload.
+        data: String,
+        /// Module size in dots.
+        module: u8,
+        /// Error correction level.
+        ecc: Ecc,
+    },
+    /// Prints a barcode natively.
+    Barcode {
+        /// Symbology.
+        kind: BarcodeKind,
+        /// Encoded payload.
+        data: String,
+        /// Bar height in dots.
+        height: u8,
+        /// Human-readable text position.
+        hri: Hri,
+    },
+    /// Cuts the paper.
+    Cut(CutMode),
+    /// Pulses a cash drawer pin.
+    Drawer {
+        /// Connector pin: 2 or 5.
+        pin: u8,
+        /// Pulse on-time in milliseconds (even, up to 510).
+        on_ms: u16,
+        /// Pulse off-time in milliseconds (even, up to 510).
+        off_ms: u16,
+    },
+    /// Bytes a decoder did not understand, kept verbatim.
+    Unknown(Vec<u8>),
+}
+
+/// A 1-bit image: rows of packed bits, most significant bit first, 1 = black.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bitmap {
+    width: u16,
+    height: u16,
+    data: Vec<u8>,
+}
+
+impl Bitmap {
+    /// Creates an all-white bitmap. `width` must be a multiple of 8.
+    pub fn new(width: u16, height: u16) -> Option<Self> {
+        Self::from_data(
+            width,
+            height,
+            alloc::vec![0; usize::from(width / 8) * usize::from(height)],
+        )
+    }
+
+    /// Wraps packed row data. `width` must be a multiple of 8 and `data` must
+    /// hold exactly `width / 8 * height` bytes.
+    pub fn from_data(width: u16, height: u16, data: Vec<u8>) -> Option<Self> {
+        let expected = usize::from(width / 8) * usize::from(height);
+        (width.is_multiple_of(8) && data.len() == expected).then_some(Self {
+            width,
+            height,
+            data,
+        })
+    }
+
+    /// Width in dots.
+    pub fn width(&self) -> u16 {
+        self.width
+    }
+
+    /// Height in dots.
+    pub fn height(&self) -> u16 {
+        self.height
+    }
+
+    /// Packed rows, `width / 8` bytes each.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// Whether the dot at (`x`, `y`) is black. Out-of-range dots are white.
+    pub fn get(&self, x: u16, y: u16) -> bool {
+        if x >= self.width || y >= self.height {
+            return false;
+        }
+        let index = usize::from(y) * usize::from(self.width / 8) + usize::from(x / 8);
+        self.data[index] & (0x80 >> (x % 8)) != 0
+    }
+
+    /// Sets the dot at (`x`, `y`). Out-of-range dots are ignored.
+    pub fn set(&mut self, x: u16, y: u16, black: bool) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let index = usize::from(y) * usize::from(self.width / 8) + usize::from(x / 8);
+        let mask = 0x80 >> (x % 8);
+        if black {
+            self.data[index] |= mask;
+        } else {
+            self.data[index] &= !mask;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bitmap;
+
+    #[test]
+    fn bitmap_width_must_be_byte_aligned() {
+        assert!(Bitmap::new(12, 4).is_none());
+        assert!(Bitmap::from_data(8, 2, alloc::vec![0; 3]).is_none());
+    }
+
+    #[test]
+    fn bitmap_dots_are_msb_first() {
+        let mut bitmap = Bitmap::new(16, 2).unwrap();
+        bitmap.set(0, 0, true);
+        bitmap.set(9, 1, true);
+        assert_eq!(bitmap.data(), &[0x80, 0x00, 0x00, 0x40]);
+        assert!(bitmap.get(9, 1));
+        assert!(!bitmap.get(8, 1));
+        assert!(!bitmap.get(99, 0));
+    }
+}

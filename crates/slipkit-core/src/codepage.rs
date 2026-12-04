@@ -1,0 +1,130 @@
+//! Text encoding for the single-byte code pages receipt printers use.
+
+use alloc::vec::Vec;
+
+use yore::code_pages as cp;
+
+use crate::profile::Profile;
+
+/// Code page assumed when a profile does not name slot 0.
+const DEFAULT_PAGE: &str = "CP437";
+
+/// Looks up a code page table by the name escpos-printer-db uses.
+fn table(name: &str) -> Option<&'static dyn yore::CodePage> {
+    Some(match name {
+        "CP437" => &cp::CP437,
+        "CP737" => &cp::CP737,
+        "CP850" => &cp::CP850,
+        "CP852" => &cp::CP852,
+        "CP855" => &cp::CP855,
+        "CP857" => &cp::CP857,
+        "CP860" => &cp::CP860,
+        "CP861" => &cp::CP861,
+        "CP862" => &cp::CP862,
+        "CP863" => &cp::CP863,
+        "CP864" => &cp::CP864,
+        "CP865" => &cp::CP865,
+        "CP866" => &cp::CP866,
+        "CP869" => &cp::CP869,
+        "CP874" => &cp::CP874,
+        "CP1250" => &cp::CP1250,
+        "CP1251" => &cp::CP1251,
+        "CP1252" => &cp::CP1252,
+        "CP1253" => &cp::CP1253,
+        "CP1254" => &cp::CP1254,
+        "CP1255" => &cp::CP1255,
+        "CP1256" => &cp::CP1256,
+        "CP1257" => &cp::CP1257,
+        "CP1258" => &cp::CP1258,
+        _ => return None,
+    })
+}
+
+/// Name of the code page in a printer slot. Slot 0 falls back to CP437, the
+/// power-on default of ESC/POS printers.
+fn slot_name(profile: &Profile, slot: u8) -> Option<&str> {
+    profile
+        .code_pages
+        .iter()
+        .find(|page| page.slot == slot)
+        .map(|page| page.name.as_str())
+        .or((slot == 0).then_some(DEFAULT_PAGE))
+}
+
+fn slot_table(profile: &Profile, slot: u8) -> Option<&'static dyn yore::CodePage> {
+    slot_name(profile, slot).and_then(table)
+}
+
+/// Encodes `text` for the code page in `slot`.
+///
+/// Returns `None` when the slot is unknown or any character has no printable
+/// byte in that page. Characters that map to control bytes (below 0x20 or
+/// 0x7F) are rejected too: in a command stream they would be read as commands.
+pub(crate) fn encode(profile: &Profile, slot: u8, text: &str) -> Option<Vec<u8>> {
+    let bytes = slot_table(profile, slot)?.encode(text).ok()?;
+    if bytes.iter().any(|&byte| byte < 0x20 || byte == 0x7F) {
+        return None;
+    }
+    Some(bytes.into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::{Capabilities, CodePageSlot, Media, MediaKind, Protocol};
+    use alloc::string::String;
+
+    fn profile(pages: &[(u8, &str)]) -> Profile {
+        Profile {
+            id: "test".into(),
+            name: "test".into(),
+            vendor: "test".into(),
+            notes: String::new(),
+            protocol: Protocol::EscPos,
+            media: Media {
+                kind: MediaKind::Roll,
+                dpi: Some(203),
+                width_mm: None,
+                width_dots: Some(576),
+            },
+            fonts: Vec::new(),
+            code_pages: pages
+                .iter()
+                .map(|&(slot, name)| CodePageSlot {
+                    slot,
+                    name: name.into(),
+                })
+                .collect(),
+            caps: Capabilities::default(),
+        }
+    }
+
+    #[test]
+    fn ascii_encodes_in_cp437() {
+        let printer = profile(&[(0, "CP437")]);
+        assert_eq!(encode(&printer, 0, "Kopi 25.000").unwrap(), b"Kopi 25.000");
+    }
+
+    #[test]
+    fn accented_text_uses_the_code_page() {
+        let printer = profile(&[(0, "CP437"), (16, "CP1252")]);
+        assert_eq!(encode(&printer, 0, "café").unwrap(), b"caf\x82");
+        assert_eq!(encode(&printer, 16, "café").unwrap(), b"caf\xE9");
+        assert_eq!(encode(&printer, 0, "€"), None, "CP437 has no euro sign");
+        assert_eq!(encode(&printer, 16, "€").unwrap(), b"\x80");
+    }
+
+    #[test]
+    fn characters_mapping_to_control_bytes_are_rejected() {
+        let printer = profile(&[(0, "CP437")]);
+        assert_eq!(encode(&printer, 0, "☺"), None, "CP437 puts ☺ at 0x01");
+        assert_eq!(encode(&printer, 0, "a\nb"), None);
+    }
+
+    #[test]
+    fn unknown_slots_and_pages_do_not_encode() {
+        let printer = profile(&[(0, "CP437"), (19, "CP858")]);
+        assert_eq!(encode(&printer, 19, "a"), None, "yore has no CP858");
+        assert_eq!(encode(&printer, 42, "a"), None);
+    }
+}

@@ -28,6 +28,11 @@ pub enum Error {
         reason: String,
     },
 
+    /// The printer cannot print something, or the requested combination is
+    /// not implemented.
+    #[error("unsupported: {0}")]
+    Unsupported(String),
+
     /// No profile with this id exists.
     #[error("unknown printer profile `{0}`")]
     UnknownProfile(String),

@@ -152,6 +152,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "yore",
 ]
 
 [[package]]
@@ -200,6 +201,12 @@ dependencies = [
  "serde_json",
  "slipkit-core",
 ]
+
+[[package]]
+name = "yore"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb62c05420bd427bd71b7a78c963f3bff55a518e5827ccf1119b2c380ec9d2bb"
 
 [[package]]
 name = "zmij"
