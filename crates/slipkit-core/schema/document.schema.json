@@ -100,17 +100,17 @@
       "description": "Dithering method for images.",
       "oneOf": [
         {
-          "description": "Error diffusion; best for photos and gradients.",
+          "description": "Error diffusion, which spreads each dot's rounding error to its neighbors. Best for photos and gradients.",
           "type": "string",
           "const": "floyd-steinberg"
         },
         {
-          "description": "Lighter error diffusion; keeps contrast in logos.",
+          "description": "Lighter error diffusion. Keeps contrast in logos.",
           "type": "string",
           "const": "atkinson"
         },
         {
-          "description": "Plain cut-off at 50% grey; best for line art.",
+          "description": "Plain cut-off at 50% gray. Best for line art.",
           "type": "string",
           "const": "threshold"
         }
@@ -367,7 +367,7 @@
               "type": "string"
             },
             "dither": {
-              "description": "How grey levels become black and white dots. Defaults to Floyd–Steinberg.",
+              "description": "How gray levels become black and white dots. Defaults to Floyd–Steinberg.",
               "anyOf": [
                 {
                   "$ref": "#/$defs/Dither"
@@ -386,7 +386,7 @@
               "const": "image"
             },
             "width": {
-              "description": "Target width in dots. Defaults to the image's own width, capped at the printable width.\n\nA `style.width` on the image takes precedence over `width`. It may be a\npercentage of the parent, and the result is capped at the printable width.",
+              "description": "Target width in dots. Defaults to the image's own width, capped at the full line width.\n\nA `style.width` on the image takes precedence over `width`. It may be a\npercentage of the parent, and the result is capped at the full line width.",
               "type": [
                 "integer",
                 "null"
@@ -422,7 +422,7 @@
               ]
             },
             "module": {
-              "description": "Size of one QR module in dots, 1–16. Defaults to 6.",
+              "description": "Size of one QR module in dots, from 1 to 16. Defaults to 6.",
               "type": [
                 "integer",
                 "null"
@@ -455,7 +455,7 @@
               "type": "string"
             },
             "height": {
-              "description": "Bar height in dots, 1–255. Defaults to 80.",
+              "description": "Bar height in dots, from 1 to 255. Defaults to 80.",
               "type": [
                 "integer",
                 "null"

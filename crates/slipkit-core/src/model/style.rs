@@ -143,7 +143,7 @@ pub enum Font {
 pub enum Length {
     /// Printer dots.
     Dots(u16),
-    /// Percentage of the parent, 0–100.
+    /// Percentage of the parent, from 0 to 100.
     Percent(u8),
     /// Character cells of the current font.
     Chars(u16),

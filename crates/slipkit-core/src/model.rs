@@ -100,11 +100,25 @@ impl Document {
     }
 
     /// Serializes the document to compact JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Json`] if serialization fails, which does not happen for a
+    /// `Document`. `serde_json` fails only on map keys that are not strings or on
+    /// a value whose serializer reports an error, and the document model has
+    /// neither.
     pub fn to_json(&self) -> Result<String, Error> {
         Ok(serde_json::to_string(self)?)
     }
 
     /// Serializes the document to indented JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Json`] if serialization fails, which does not happen for a
+    /// `Document`. `serde_json` fails only on map keys that are not strings or on
+    /// a value whose serializer reports an error, and the document model has
+    /// neither.
     pub fn to_json_pretty(&self) -> Result<String, Error> {
         Ok(serde_json::to_string_pretty(self)?)
     }
@@ -215,13 +229,13 @@ pub struct Spacer {
 pub struct Image {
     /// PNG or JPEG bytes, base64-encoded.
     pub data: String,
-    /// Target width in dots. Defaults to the image's own width, capped at the printable width.
+    /// Target width in dots. Defaults to the image's own width, capped at the full line width.
     ///
     /// A `style.width` on the image takes precedence over `width`. It may be a
-    /// percentage of the parent, and the result is capped at the printable width.
+    /// percentage of the parent, and the result is capped at the full line width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
-    /// How grey levels become black and white dots. Defaults to Floyd–Steinberg.
+    /// How gray levels become black and white dots. Defaults to Floyd–Steinberg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dither: Option<Dither>,
     /// Layout style.
@@ -235,11 +249,11 @@ pub struct Image {
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Dither {
-    /// Error diffusion; best for photos and gradients.
+    /// Error diffusion, which spreads each dot's rounding error to its neighbors. Best for photos and gradients.
     FloydSteinberg,
-    /// Lighter error diffusion; keeps contrast in logos.
+    /// Lighter error diffusion. Keeps contrast in logos.
     Atkinson,
-    /// Plain cut-off at 50% grey; best for line art.
+    /// Plain cut-off at 50% gray. Best for line art.
     Threshold,
 }
 
@@ -250,7 +264,7 @@ pub enum Dither {
 pub struct Qr {
     /// Encoded payload.
     pub data: String,
-    /// Size of one QR module in dots, 1–16. Defaults to 6.
+    /// Size of one QR module in dots, from 1 to 16. Defaults to 6.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module: Option<u8>,
     /// Error correction level. Defaults to `m`.
@@ -285,7 +299,7 @@ pub struct Barcode {
     pub kind: BarcodeKind,
     /// Encoded payload.
     pub data: String,
-    /// Bar height in dots, 1–255. Defaults to 80.
+    /// Bar height in dots, from 1 to 255. Defaults to 80.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u16>,
     /// Where the human-readable text goes. Defaults to `below`.
