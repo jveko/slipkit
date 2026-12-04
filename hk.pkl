@@ -7,7 +7,7 @@ local linters = new Mapping<String, Step> {
   ["cargo-clippy"] = (Builtins.cargo_clippy) {
     check = new CommandSpec {
       command =
-        "cargo clippy --manifest-path {{workspace_indicator}} --quiet --all-targets --all-features -- -D warnings"
+        "cargo clippy --manifest-path {{workspace_indicator}} --quiet --locked --all-targets --all-features -- -D warnings"
       effect = "write"
     }
   }
