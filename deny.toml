@@ -1,0 +1,46 @@
+# Dependency policy: licenses, advisories, bans and sources.
+# The bundled profile data is CC-BY-4.0 and is attributed in NOTICE; cargo-deny
+# only reads crate metadata, so no entry can represent it.
+
+[graph]
+all-features = true
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "thumbv7em-none-eabihf",
+]
+
+[advisories]
+yanked = "warn"
+unmaintained = "workspace"
+unsound = "workspace"
+ignore = []
+unused-ignored-advisory = "deny"
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[licenses]
+confidence-threshold = 0.93
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+]
+exceptions = []
+unused-allowed-license = "allow"
+
+[licenses.private]
+ignore = true
