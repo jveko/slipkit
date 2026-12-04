@@ -477,7 +477,7 @@ fn fixed_sizes_in_row() {
         ],
     }));
     let laid = layout(&doc, &tm_t88v());
-    // 480 + 126 + 285 + 256 > 504: only the text shrinks; fixed leaves keep their size.
+    // 480 + 126 + 285 + 256 > 504: only the text shrinks. Fixed leaves keep their size.
     let text = &laid.leaves[0];
     assert_eq!(text.height, 126); // cross-axis stretch to the tallest item
     assert_eq!(text.width, 12);

@@ -126,7 +126,7 @@ fn derived_cell_widths_and_exceptions_are_pinned() {
         assert_eq!(profile.cell(Font::A).width, a, "{id} font A");
         assert_eq!(profile.cell(Font::B).width, b, "{id} font B");
     }
-    // Upstream column counts are wrong for these two; they keep the defaults.
+    // Upstream column counts are wrong for these two. They keep the defaults.
     for id in ["NT-80-V-UL", "TSP800"] {
         let profile = profile::by_id(id).unwrap();
         assert_eq!(profile.cell(Font::A).width, 12, "{id} font A");

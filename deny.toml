@@ -1,6 +1,6 @@
 # Dependency policy: licenses, advisories, bans and sources.
-# The bundled profile data is CC-BY-4.0 and is attributed in NOTICE; cargo-deny
-# only reads crate metadata, so no entry can represent it.
+# The bundled profile data is CC-BY-4.0 and is attributed in NOTICE.
+# cargo-deny only reads crate metadata, so no entry can represent it.
 
 [graph]
 all-features = true
