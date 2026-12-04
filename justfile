@@ -37,11 +37,20 @@ deny-advisories:
 
 # Run the test suite
 test:
-    cargo test --workspace --all-features
+    cargo test --workspace --all-features --locked
+    cargo test -p slipkit-core --no-default-features --locked
 
 # Prove slipkit-core builds without the standard library
 no-std:
-    cargo build -p slipkit-core --no-default-features --features builtin-profiles --target thumbv7em-none-eabihf
+    RUSTFLAGS="-D warnings" cargo build -p slipkit-core --no-default-features --features builtin-profiles --target thumbv7em-none-eabihf --locked
+
+# Check rustdoc for warnings
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
+
+# Check every feature combination, warnings are errors
+features:
+    RUSTFLAGS="-D warnings" cargo hack check --feature-powerset --locked
 
 # Regenerate bundled ESC/POS profiles from the pinned escpos-printer-db commit
 profiles *args:
@@ -51,5 +60,5 @@ profiles *args:
 schema:
     cargo xtask schema
 
-# Everything CI runs
-ci: check lint test no-std
+# Everything CI runs locally
+ci: check test no-std doc
