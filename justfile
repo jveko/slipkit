@@ -60,5 +60,5 @@ profiles *args:
 schema:
     cargo xtask schema
 
-# Everything CI runs locally
+# CI checks that run locally
 ci: check test no-std doc
