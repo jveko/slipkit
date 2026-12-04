@@ -1,5 +1,5 @@
 [tools]
-rust = "stable"
+rust = { version = "stable", targets = "thumbv7em-none-eabihf" }
 just = "1.59.0"
 hk = "2.12.0"
 pkl = "0.33.1"
