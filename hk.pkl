@@ -14,10 +14,10 @@ local linters = new Mapping<String, Step> {
   ["just-format"] = Builtins.just_format
   ["pkl-format"] = Builtins.pkl_format
   ["newlines"] = (Builtins.newlines) {
-    exclude = List("crates/slipkit-render/fonts/**")
+    exclude = List("crates/slipkit-render/fonts/**", "crates/slipkit-core/tests/data/**")
   }
   ["trailing-whitespace"] = (Builtins.trailing_whitespace) {
-    exclude = List("crates/slipkit-render/fonts/**")
+    exclude = List("crates/slipkit-render/fonts/**", "crates/slipkit-core/tests/data/**")
   }
   ["check-merge-conflict"] = Builtins.check_merge_conflict
   ["detect-private-key"] = Builtins.detect_private_key

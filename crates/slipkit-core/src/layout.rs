@@ -67,10 +67,83 @@ pub fn display_width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
+/// The fitting request a container makes of a shaped text leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextFit {
+    /// The narrowest width: the widest word alone.
+    MinContent,
+    /// Each paragraph on one line.
+    MaxContent,
+    /// Wrap to this width in dots.
+    Width(u16),
+}
+
+/// A shaped measurement and the lines it produces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeasuredText {
+    /// Width in dots of the widest line.
+    pub width: u16,
+    /// Wrapped lines, preserving their text.
+    pub lines: Vec<String>,
+    /// Minimum line box height in dots, including reserved room for ink above
+    /// and below the cell. Layout raises it to the line stride; 0 is treated
+    /// as 1.
+    pub line_height: u16,
+}
+
+/// Measures shaped text for layout.
+///
+/// Layout calls this for a text leaf whose content is in a script that needs
+/// shaping, such as Arabic, Hebrew or Thai. The implementation reads only cell
+/// metrics from the profile and never its identity, so equal media give equal
+/// measurements. Wrap only at spaces. A run with no break opportunity wider
+/// than the fit stays on one line; the caller that draws the text reports a
+/// line wider than its box.
+///
+/// The measurement must be deterministic and monotonic in width. Layout
+/// measures several times while sizing, and once more at the final width. It
+/// keeps the sized height.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::Profile;
+/// use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
+///
+/// struct OneLine;
+///
+/// impl TextMeasure for OneLine {
+///     fn measure_shaped(
+///         &self,
+///         text: &str,
+///         _style: &TextStyle,
+///         _profile: &Profile,
+///         _fit: TextFit,
+///     ) -> MeasuredText {
+///         MeasuredText {
+///             width: 60,
+///             lines: vec![text.to_owned()],
+///             line_height: 26,
+///         }
+///     }
+/// }
+/// ```
+pub trait TextMeasure {
+    /// Measures `text` for `fit`.
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        fit: TextFit,
+    ) -> MeasuredText;
+}
+
 /// The grid and every placed leaf of a laid-out document.
 ///
 /// Coordinates are absolute printer dots from the grid's top-left corner.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Layout<'a> {
     /// Native grid width in dots, the implicit root column.
     pub width: u16,
@@ -83,6 +156,7 @@ pub struct Layout<'a> {
 
 /// A leaf of a document, with its absolute box in printer dots.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct PlacedLeaf<'a> {
     /// The [`Node`] this leaf came from.
     pub node: &'a crate::Node,
@@ -99,6 +173,17 @@ pub struct PlacedLeaf<'a> {
     /// The text leaf's lines after wrapping, or split only at newlines when
     /// [`TextStyle::wrap`] is false. Empty for every other node.
     pub lines: Vec<String>,
+    /// Line stride in dots: the distance between line tops and the height of
+    /// one line box. Cell text uses the profile line advance; shaped text uses
+    /// the larger of that advance and the measurer's minimum reserve. The leaf
+    /// height and each line's `y` use this. Images, codes and controls use 0.
+    /// A divider uses the cell text metrics.
+    pub line_height: u16,
+    /// Height of one line box in dots. For cell text it is the cell height
+    /// times the height magnification. For shaped text it is the line stride.
+    /// The band part height uses this. Images, codes and controls use 0. A
+    /// divider uses the cell text metrics.
+    pub line_box: u16,
 }
 
 /// The resolved text style of a leaf: its own style merged over the styles it
@@ -134,6 +219,16 @@ impl Default for TextStyle {
             wrap: true,
         }
     }
+}
+
+/// The profile, measurer and grid shared by one layout pass.
+struct Pass<'p, 'm> {
+    /// The printer profile the layout fills.
+    profile: &'p Profile,
+    /// The shaped text measurer, present only for [`layout_with`].
+    measurer: Option<&'m dyn TextMeasure>,
+    /// The grid width in dots.
+    grid: u16,
 }
 
 /// What a container knows about how it places its children.
@@ -185,6 +280,9 @@ enum Entry<'a> {
 /// Coordinates are absolute printer dots. Text is wrapped at the final box
 /// width, and control nodes become zero-size leaves in document order.
 ///
+/// Text in a script that needs shaping is measured by display cells, like
+/// every other text. Use [`layout_with`] to measure it with shaped widths.
+///
 /// # Examples
 ///
 /// ```
@@ -227,7 +325,101 @@ enum Entry<'a> {
 /// assert_eq!(laid_out.leaves[0].lines, ["Hello"]);
 /// ```
 pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
+    layout_inner(document, profile, None)
+}
+
+/// Lays out every leaf of a document with shaped text measurement.
+///
+/// This behaves like [`layout`], except that a text leaf whose content is in a
+/// script that needs shaping is measured through `measurer`. Every wrapped line
+/// of such a leaf is shaped, including a line that holds only Latin words. The
+/// text leaf's lines come from the measurer, and its line box is the line
+/// stride.
+///
+/// Text without shaped characters is measured by display cells and never
+/// reaches the measurer.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::layout::{
+///     MeasuredText, TextFit, TextMeasure, TextStyle, layout_with,
+/// };
+/// use slipkit_core::model::Text;
+/// use slipkit_core::{Document, Node};
+/// # use slipkit_core::profile::{
+/// #     Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol,
+/// # };
+/// # let profile = Profile {
+/// #     id: String::from("demo"),
+/// #     name: String::from("Demo"),
+/// #     vendor: String::new(),
+/// #     notes: String::new(),
+/// #     protocol: Protocol::EscPos,
+/// #     media: Media {
+/// #         kind: MediaKind::Roll,
+/// #         dpi: Some(203),
+/// #         width_mm: None,
+/// #         width_dots: Some(384),
+/// #     },
+/// #     fonts: vec![PrinterFont {
+/// #         index: 0,
+/// #         name: String::from("Font A"),
+/// #         columns: 32,
+/// #         cell_width: None,
+/// #         cell_height: None,
+/// #     }],
+/// #     code_pages: Vec::new(),
+/// #     caps: Capabilities::default(),
+/// # };
+/// struct OneLine;
+///
+/// impl TextMeasure for OneLine {
+///     fn measure_shaped(
+///         &self,
+///         text: &str,
+///         _style: &TextStyle,
+///         _profile: &Profile,
+///         _fit: TextFit,
+///     ) -> MeasuredText {
+///         MeasuredText {
+///             width: 60,
+///             lines: vec![text.to_owned()],
+///             line_height: 26,
+///         }
+///     }
+/// }
+///
+/// let document = Document::new(Node::Text(Text {
+///     content: String::from("مرحبا"),
+///     style: Default::default(),
+/// }));
+///
+/// let laid_out = layout_with(&document, &profile, &OneLine);
+/// assert_eq!(laid_out.leaves[0].lines, ["مرحبا"]);
+/// assert_eq!(laid_out.leaves[0].line_box, 34);
+/// assert_eq!(laid_out.leaves[0].line_height, 34);
+/// ```
+pub fn layout_with<'a>(
+    document: &'a Document,
+    profile: &Profile,
+    measurer: &dyn TextMeasure,
+) -> Layout<'a> {
+    layout_inner(document, profile, Some(measurer))
+}
+
+/// Lays out a document, measuring shaped text when a measurer is present.
+fn layout_inner<'a>(
+    document: &'a Document,
+    profile: &Profile,
+    measurer: Option<&dyn TextMeasure>,
+) -> Layout<'a> {
     let grid = style::grid_width(profile);
+    let pass = Pass {
+        profile,
+        measurer,
+        grid,
+    };
     let default_style = TextStyle::default();
     let mut tree: TaffyTree<LeafContext<'a>> = TaffyTree::new();
     let mut entries = BTreeMap::new();
@@ -236,8 +428,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
         &mut entries,
         &document.root,
         &default_style,
-        profile,
-        grid,
+        &pass,
         Parent {
             is_row: false,
             align: AlignItems::Stretch,
@@ -256,6 +447,8 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
                 height: 0,
                 style: default_style,
                 lines: Vec::new(),
+                line_height: 0,
+                line_box: 0,
             }],
         };
     };
@@ -313,7 +506,21 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
                         }
                     },
                 };
-                let size = measure::measure(text, &context.style, request);
+                let size = if text.shaped {
+                    let Some(measurer) = pass.measurer else {
+                        return TaffySize::ZERO;
+                    };
+                    measure::measure_shaped(
+                        text,
+                        &context.style,
+                        pass.profile,
+                        measurer,
+                        request,
+                        pass.grid,
+                    )
+                } else {
+                    measure::measure(text, &context.style, request)
+                };
                 TaffySize {
                     width: f32::from(size.width),
                     height: f32::from(size.height),
@@ -324,7 +531,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
     .expect("layout tree");
 
     let mut leaves = Vec::new();
-    emit_leaves(&tree, &entries, root_id, 0, 0, &mut leaves);
+    emit_leaves(&tree, &entries, root_id, 0, 0, &pass, &mut leaves);
     let height = round_dots(tree.layout(root).expect("implicit root").size.height);
     Layout {
         width: grid,
@@ -339,8 +546,7 @@ fn build_subtree<'a>(
     entries: &mut BTreeMap<usize, Vec<Entry<'a>>>,
     node: &'a Node,
     parent_style: &TextStyle,
-    profile: &Profile,
-    grid: u16,
+    pass: &Pass<'_, '_>,
     parent: Parent,
 ) -> Option<NodeId> {
     let raw_style = style::node_style(node)?;
@@ -356,7 +562,7 @@ fn build_subtree<'a>(
                 is_row,
                 align: child_align,
             };
-            match build_subtree(tree, entries, child, &style, profile, grid, child_parent) {
+            match build_subtree(tree, entries, child, &style, pass, child_parent) {
                 Some(id) => {
                     children.push(id);
                     list.push(Entry::Node(id));
@@ -367,8 +573,8 @@ fn build_subtree<'a>(
         let taffy_style = style::taffy_style(
             node,
             style,
-            profile,
-            grid,
+            pass.profile,
+            pass.grid,
             parent.is_row,
             None,
             parent.align,
@@ -383,8 +589,9 @@ fn build_subtree<'a>(
     let text = if let Node::Text(text) = node {
         Some(measure::TextInput {
             content: &text.content,
-            cell_width: profile.cell(style.font).width,
-            line_advance: profile.line_advance(style.font, style.size[1]),
+            cell_width: pass.profile.cell(style.font).width,
+            line_advance: pass.profile.line_advance(style.font, style.size[1]),
+            shaped: pass.measurer.is_some() && crate::text::needs_shaping(&text.content),
         })
     } else {
         None
@@ -398,8 +605,8 @@ fn build_subtree<'a>(
     let taffy_style = style::taffy_style(
         node,
         style,
-        profile,
-        grid,
+        pass.profile,
+        pass.grid,
         parent.is_row,
         intrinsic,
         parent.align,
@@ -424,6 +631,7 @@ fn emit_leaves<'a>(
     id: NodeId,
     parent_x: i32,
     parent_y: i32,
+    pass: &Pass<'_, '_>,
     leaves: &mut Vec<PlacedLeaf<'a>>,
 ) {
     let layout = tree.layout(id).expect("laid out node");
@@ -437,7 +645,7 @@ fn emit_leaves<'a>(
             match entry {
                 Entry::Node(child) => {
                     let child = *child;
-                    emit_leaves(tree, entries, child, x, y, leaves);
+                    emit_leaves(tree, entries, child, x, y, pass, leaves);
                     let child_layout = tree.layout(child).expect("laid out child");
                     let child_y = y.saturating_add(child_layout.location.y as i32);
                     last_bottom = Some(child_y.saturating_add(child_layout.size.height as i32));
@@ -450,6 +658,8 @@ fn emit_leaves<'a>(
                     height: 0,
                     style: *style,
                     lines: Vec::new(),
+                    line_height: 0,
+                    line_box: 0,
                 }),
             }
         }
@@ -459,12 +669,33 @@ fn emit_leaves<'a>(
     let context = tree.get_node_context(id).expect("leaf context");
     let width = round_dots(layout.size.width);
     let height = round_dots(layout.size.height);
-    let lines = if let Some(input) = context.text.as_ref() {
-        let cells = u32::from(input.cell_width) * u32::from(context.style.size[0]);
-        let columns = measure::columns_for_width(width, cells);
-        measure::wrap(input, &context.style, columns)
-    } else {
-        Vec::new()
+    let (lines, line_height, line_box) = match context.text.as_ref() {
+        Some(input) if input.shaped => {
+            let measurer = pass.measurer.expect("shaped text needs a measurer");
+            let measured = measurer.measure_shaped(
+                input.content,
+                &context.style,
+                pass.profile,
+                TextFit::Width(truncate_dots(layout.size.width)),
+            );
+            let stride = measure::shaped_stride(&measured, pass.profile, &context.style);
+            (measured.lines, stride, stride)
+        }
+        Some(input) => {
+            let cells = u32::from(input.cell_width) * u32::from(context.style.size[0]);
+            let columns = measure::columns_for_width(width, cells);
+            let (stride, box_height) = measure::cell_metrics(pass.profile, &context.style);
+            (
+                measure::wrap(input, &context.style, columns),
+                stride,
+                box_height,
+            )
+        }
+        None if matches!(context.node, Node::Divider(_)) => {
+            let (stride, box_height) = measure::cell_metrics(pass.profile, &context.style);
+            (Vec::new(), stride, box_height)
+        }
+        None => (Vec::new(), 0, 0),
     };
     leaves.push(PlacedLeaf {
         node: context.node,
@@ -474,6 +705,8 @@ fn emit_leaves<'a>(
         height,
         style: context.style,
         lines,
+        line_height,
+        line_box,
     });
 }
 

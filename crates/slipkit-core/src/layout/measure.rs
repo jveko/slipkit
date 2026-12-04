@@ -9,8 +9,12 @@ use alloc::vec::Vec;
 
 use unicode_width::UnicodeWidthChar;
 
+use super::MeasuredText;
+use super::TextFit;
+use super::TextMeasure;
 use super::TextStyle;
 use super::display_width;
+use crate::Profile;
 
 /// The request a container makes of a leaf while sizing it.
 pub(super) enum MeasureRequest {
@@ -38,6 +42,8 @@ pub(super) struct TextInput<'a> {
     pub cell_width: u16,
     /// Distance between lines in dots.
     pub line_advance: u16,
+    /// Whether the leaf is measured through a [`TextMeasure`].
+    pub shaped: bool,
 }
 
 /// Measures a text leaf for one request.
@@ -53,6 +59,57 @@ pub(super) fn measure(text: &TextInput<'_>, style: &TextStyle, request: MeasureR
         width: line_width(&lines, char_width),
         height: line_height(lines.len(), text.line_advance),
     }
+}
+
+/// Measures a shaped text leaf for one request.
+///
+/// The width is clamped to the fit: the grid for a content request and the
+/// definite width otherwise. An unbreakable run therefore never becomes a fatal
+/// grid error, and the adapter reports a shaped line wider than its box.
+pub(super) fn measure_shaped(
+    text: &TextInput<'_>,
+    style: &TextStyle,
+    profile: &Profile,
+    measurer: &dyn TextMeasure,
+    request: MeasureRequest,
+    grid: u16,
+) -> Size {
+    let (fit, limit) = match request {
+        MeasureRequest::MinContent => (TextFit::MinContent, grid),
+        MeasureRequest::MaxContent => (TextFit::MaxContent, grid),
+        MeasureRequest::Definite(width) => (TextFit::Width(width), width),
+    };
+    let measured = measurer.measure_shaped(text.content, style, profile, fit);
+    let stride = shaped_stride(&measured, profile, style);
+    let line_count = match request {
+        MeasureRequest::MinContent => 1,
+        MeasureRequest::MaxContent | MeasureRequest::Definite(_) => measured.lines.len().max(1),
+    };
+    Size {
+        width: measured.width.min(limit),
+        height: (line_count as u64 * u64::from(stride)).min(u64::from(u16::MAX)) as u16,
+    }
+}
+
+/// Returns the line stride in dots for a shaped text leaf.
+///
+/// The stride is the larger of the profile line advance at the style's height
+/// magnification and the measurer's minimum reserve, with a zero reserve
+/// treated as one dot. The leaf's `line_height` and `line_box` are both this
+/// stride, so the reserved room always covers the distance between lines and
+/// shaped lines are never closer than cell lines.
+pub(super) fn shaped_stride(measured: &MeasuredText, profile: &Profile, style: &TextStyle) -> u16 {
+    profile
+        .line_advance(style.font, style.size[1])
+        .max(measured.line_height.max(1))
+}
+
+/// Returns the line stride and line box in dots for a cell text leaf.
+pub(super) fn cell_metrics(profile: &Profile, style: &TextStyle) -> (u16, u16) {
+    let stride = profile.line_advance(style.font, style.size[1]);
+    let box_height = (u32::from(profile.cell(style.font).height) * u32::from(style.size[1]))
+        .min(u32::from(u16::MAX)) as u16;
+    (stride, box_height)
 }
 
 /// Wraps a text leaf at `columns` character cells.
@@ -188,6 +245,7 @@ mod tests {
             content: "AB",
             cell_width: 12,
             line_advance: 48,
+            shaped: false,
         };
         let style = TextStyle {
             size: [2, 2],
@@ -203,6 +261,7 @@ mod tests {
             content: "a bb",
             cell_width: 12,
             line_advance: 30,
+            shaped: false,
         };
         let size = measure(&input, &TextStyle::default(), MeasureRequest::MinContent);
         assert_eq!(size.width, 24);
@@ -215,6 +274,7 @@ mod tests {
             content: &body,
             cell_width: 12,
             line_advance: 30,
+            shaped: false,
         };
         let size = measure(&input, &TextStyle::default(), MeasureRequest::Definite(504));
         assert_eq!(size.height, 60);
@@ -227,6 +287,7 @@ mod tests {
             content: &body,
             cell_width: 12,
             line_advance: 30,
+            shaped: false,
         };
         let style = TextStyle {
             wrap: false,

@@ -23,6 +23,7 @@ pub mod model;
 pub mod profile;
 pub mod protocol;
 mod qr;
+mod text;
 
 pub use error::Error;
 pub use lower::{RenderMode, encode, to_ops};

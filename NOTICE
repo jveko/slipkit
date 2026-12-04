@@ -18,6 +18,14 @@ IBM Plex Mono
   Used for: default raster text when the `bundled-font` feature is enabled.
   The full license text ships alongside the font file.
 
+Unicode Character Database
+  https://www.unicode.org/Public/18.0.0/ucd/Scripts.txt
+  Copyright 2026 Unicode, Inc.
+  Licensed under the Unicode License v3,
+  https://www.unicode.org/terms_of_use.html
+  Used for: the shaped-script table test fixture in
+  crates/slipkit-core/tests/data/.
+
 Third-party Rust crates are distributed under their own licenses; see each
 crate's metadata. Applications that ship slipkit must include the notices
 required by those licenses (e.g. Apache-2.0 for rxing).

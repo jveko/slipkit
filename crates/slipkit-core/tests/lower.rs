@@ -883,7 +883,7 @@ fn an_advance_above_255_motion_units_is_unsupported() {
 fn complex_script_text_is_unsupported() {
     assert_eq!(
         unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"שלום"}}"#),
-        "Hebrew, Arabic and Thai text needs shaped raster output"
+        "text in a script that needs shaping needs raster output"
     );
 }
 
@@ -894,7 +894,7 @@ fn arabic_and_thai_text_are_unsupported() {
             unsupported_message(&format!(
                 r#"{{"schema":1,"root":{{"type":"text","content":"{text}"}}}}"#
             )),
-            "Hebrew, Arabic and Thai text needs shaped raster output",
+            "text in a script that needs shaping needs raster output",
             "expected {text} to be rejected"
         );
     }

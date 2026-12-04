@@ -8,10 +8,15 @@ use slipkit_core::model::{
 use slipkit_core::profile::{self, Profile};
 use slipkit_core::{Document, Node};
 
-use slipkit_core::layout::layout;
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, layout, layout_with};
 
 fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
+}
+
+/// A 203 dpi profile with a 576-dot grid.
+fn tm_t20iii() -> Profile {
+    profile::by_id("TM-T20III").unwrap()
 }
 
 fn text(content: &str) -> Node {
@@ -1164,5 +1169,326 @@ fn lam_alef_clusters_split_between_clusters() {
     assert_eq!(leaf.lines.concat(), content);
     for line in &leaf.lines {
         assert!(slipkit_core::layout::display_width(line) <= 2);
+    }
+}
+
+/// A measurer that records every request and wraps by character count.
+#[derive(Default)]
+struct StubMeasurer {
+    calls: std::cell::RefCell<Vec<(String, TextFit, bool)>>,
+    line_height: u16,
+}
+
+impl TextMeasure for StubMeasurer {
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        _profile: &Profile,
+        fit: TextFit,
+    ) -> MeasuredText {
+        self.calls
+            .borrow_mut()
+            .push((text.to_owned(), fit, style.wrap));
+        let unit = 10 * u16::from(style.size[0]);
+        let box_height = self.line_height * u16::from(style.size[1]);
+        let paragraphs = || text.lines().map(str::to_owned).collect::<Vec<_>>();
+        let lines = if !style.wrap {
+            paragraphs()
+        } else {
+            match fit {
+                TextFit::MaxContent => paragraphs(),
+                TextFit::MinContent => text
+                    .split_whitespace()
+                    .max_by_key(|word| word.chars().count())
+                    .map(|word| vec![word.to_owned()])
+                    .unwrap_or_default(),
+                TextFit::Width(width) => {
+                    let mut lines: Vec<String> = Vec::new();
+                    let mut current = String::new();
+                    for word in text.split_whitespace() {
+                        let candidate = if current.is_empty() {
+                            word.to_owned()
+                        } else {
+                            format!("{current} {word}")
+                        };
+                        let candidate_width = candidate.chars().count() as u16 * unit;
+                        if !current.is_empty() && candidate_width > width {
+                            lines.push(current);
+                            current = word.to_owned();
+                        } else {
+                            current = candidate;
+                        }
+                    }
+                    if !current.is_empty() {
+                        lines.push(current);
+                    }
+                    lines
+                }
+            }
+        };
+        MeasuredText {
+            width: lines
+                .iter()
+                .map(|line| line.chars().count() as u16 * unit)
+                .max()
+                .unwrap_or(0),
+            lines,
+            line_height: box_height,
+        }
+    }
+}
+
+fn fits(stub: &StubMeasurer) -> Vec<TextFit> {
+    stub.calls.borrow().iter().map(|(_, fit, _)| *fit).collect()
+}
+
+fn shaped_box(content: &str, width: u16) -> Document {
+    column_document(vec![styled(
+        content,
+        Style {
+            width: Some(Length::Dots(width)),
+            ..Default::default()
+        },
+    )])
+}
+
+#[test]
+fn shaped_text_wraps_at_spaces_and_reserves_the_line_box() {
+    let doc = shaped_box("مرحبا بالعالم", 100);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    let leaf = &laid.leaves[0];
+
+    assert_eq!(leaf.lines, ["مرحبا", "بالعالم"]);
+    assert_eq!(leaf.line_box, 34);
+    assert_eq!(leaf.line_height, 34);
+    assert_eq!(leaf.height, 68);
+    assert!(fits(&stub).contains(&TextFit::Width(100)));
+}
+
+#[test]
+fn a_one_line_shaped_leaf_is_as_tall_as_a_latin_one() {
+    for (profile, stride) in [(tm_t20iii(), 34), (tm_t88v(), 30)] {
+        let stub = StubMeasurer {
+            line_height: 26,
+            ..Default::default()
+        };
+        let shaped_document = column_document(vec![text("مرحبا")]);
+        let shaped = layout_with(&shaped_document, &profile, &stub);
+        let latin_document = column_document(vec![text("Hello")]);
+        let latin = layout(&latin_document, &profile);
+        assert_eq!(shaped.leaves[0].height, stride);
+        assert_eq!(shaped.leaves[0].height, latin.leaves[0].height);
+    }
+}
+
+#[test]
+fn min_and_max_content_reach_the_measurer_with_their_fit() {
+    let row = Document::new(Node::Row(Container {
+        style: Style::default(),
+        children: vec![text("مرحبا بالعالم")],
+    }));
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    layout_with(&row, &tm_t20iii(), &stub);
+
+    let seen = fits(&stub);
+    assert!(
+        seen.contains(&TextFit::MinContent),
+        "no minimum content request: {seen:?}"
+    );
+    assert!(
+        seen.contains(&TextFit::MaxContent),
+        "no maximum content request: {seen:?}"
+    );
+}
+
+#[test]
+fn an_unbreakable_shaped_run_clamps_to_the_grid() {
+    let run = format!("م{}", "a".repeat(59));
+    let row = Document::new(Node::Row(Container {
+        style: Style::default(),
+        children: vec![text(&run)],
+    }));
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&row, &tm_t20iii(), &stub);
+    assert_eq!(laid.width, 576);
+    assert_eq!(laid.leaves[0].width, 576);
+    assert_eq!(laid.leaves[0].lines.len(), 1);
+
+    let centered = Document::new(Node::Column(Container {
+        style: Style {
+            align_items: Some(AlignItems::Center),
+            ..Default::default()
+        },
+        children: vec![text(&run)],
+    }));
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&centered, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].width, 576);
+    assert_eq!(laid.leaves[0].lines.len(), 1);
+}
+
+#[test]
+fn every_line_of_a_shaped_paragraph_stays_in_one_leaf() {
+    let doc = shaped_box("Total 12.500 مرحبا", 100);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+
+    assert_eq!(laid.leaves.len(), 1);
+    assert_eq!(laid.leaves[0].lines, ["Total", "12.500", "مرحبا"]);
+    for (content, _, _) in stub.calls.borrow().iter() {
+        assert_eq!(content, "Total 12.500 مرحبا");
+    }
+}
+
+#[test]
+fn shaped_text_without_wrapping_keeps_its_paragraph() {
+    let doc = column_document(vec![styled(
+        "مرحبا بالعالم",
+        Style {
+            width: Some(Length::Dots(100)),
+            wrap: Some(false),
+            ..Default::default()
+        },
+    )]);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+
+    // The paragraph is wider than the box, so wrapping would produce two lines.
+    assert_eq!(laid.leaves[0].lines, ["مرحبا بالعالم"]);
+    assert_eq!(laid.leaves[0].line_box, 34);
+    assert!(!stub.calls.borrow().is_empty());
+    assert!(stub.calls.borrow().iter().all(|(_, _, wrap)| !wrap));
+
+    // A row asks for minimum and maximum content; both keep the paragraph.
+    let row = Document::new(Node::Row(Container {
+        style: Style::default(),
+        children: vec![styled(
+            "مرحبا بالعالم",
+            Style {
+                wrap: Some(false),
+                ..Default::default()
+            },
+        )],
+    }));
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&row, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].lines, ["مرحبا بالعالم"]);
+
+    let calls = stub.calls.borrow();
+    for fit in [TextFit::MinContent, TextFit::MaxContent] {
+        let mut seen = false;
+        for (content, requested, wrap) in calls.iter() {
+            if *requested != fit {
+                continue;
+            }
+            seen = true;
+            assert_eq!(content.as_str(), "مرحبا بالعالم");
+            assert!(!*wrap, "{fit:?} lost wrap: false");
+        }
+        assert!(seen, "{fit:?} was not requested");
+    }
+}
+
+#[test]
+fn layout_stays_cell_based_for_shaped_text() {
+    let doc = column_document(vec![text("مرحبا بالعالم")]);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout(&doc, &tm_t20iii());
+
+    assert!(stub.calls.borrow().is_empty());
+    assert_eq!(laid.leaves[0].lines, ["مرحبا بالعالم"]);
+    assert_eq!(laid.leaves[0].line_box, 24);
+    assert_eq!(laid.leaves[0].line_height, 34);
+}
+
+#[test]
+fn latin_text_with_a_measurer_stays_cell_text() {
+    let doc = column_document(vec![text("Hello")]);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    let leaf = &laid.leaves[0];
+
+    assert!(stub.calls.borrow().is_empty());
+    assert_eq!(leaf.lines, ["Hello"]);
+    assert_eq!((leaf.line_box, leaf.line_height), (24, 34));
+    assert_eq!(leaf, &layout(&doc, &tm_t20iii()).leaves[0]);
+}
+
+#[test]
+fn magnified_shaped_text_uses_the_box_and_the_profile_advance() {
+    let doc = column_document(vec![styled(
+        "مرحبا",
+        Style {
+            size: Some([2, 2]),
+            ..Default::default()
+        },
+    )]);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    let leaf = &laid.leaves[0];
+
+    assert_eq!(leaf.line_box, 52);
+    assert_eq!(leaf.line_height, 52);
+    assert_eq!(leaf.height, 52);
+}
+
+#[test]
+fn a_zero_line_box_becomes_the_stride() {
+    let doc = column_document(vec![text("مرحبا")]);
+    let stub = StubMeasurer::default();
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+
+    assert_eq!(laid.leaves[0].line_box, 34);
+    assert_eq!(laid.leaves[0].line_height, 34);
+}
+
+#[test]
+fn shaped_measure_calls_are_constant_across_layouts() {
+    let doc = shaped_box("مرحبا بالعالم", 100);
+    let mut expected = None;
+    for _ in 0..3 {
+        let stub = StubMeasurer {
+            line_height: 26,
+            ..Default::default()
+        };
+        layout_with(&doc, &tm_t20iii(), &stub);
+        let count = stub.calls.borrow().len();
+        assert!(count >= 2, "measure and emit must both call the measurer");
+        match expected {
+            Some(expected) => assert_eq!(count, expected),
+            None => expected = Some(count),
+        }
     }
 }

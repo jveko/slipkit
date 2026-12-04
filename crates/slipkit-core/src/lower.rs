@@ -187,9 +187,9 @@ struct Run {
 /// grid, overlapping text, unencodable text, text with a character that is
 /// not one cell wide (such as a combining mark, a soft hyphen or a wide
 /// character), an image (images need raster output, which is not
-/// implemented), Hebrew, Arabic or Thai text (these scripts need shaping,
-/// which joins and reorders letters), and a QR code or barcode that the
-/// profile cannot print.
+/// implemented), text in a script that needs shaping (shaping joins, reorders
+/// or mirrors letters, and the native command set cannot do that), and a QR
+/// code or barcode that the profile cannot print.
 ///
 /// # Examples
 ///
@@ -451,21 +451,21 @@ fn emit_text_band(
         u8::try_from(advance).map_err(|_| unsupported("line advance exceeds 255 motion units"))?;
     let advance_dots = u32::from(advance);
 
-    // Complex scripts may encode in the printer's pages but print unjoined or
+    // Shaped scripts may encode in the printer's pages but print unjoined or
     // in the wrong order, so they are rejected before a page is chosen.
     let mut fills: Vec<String> = Vec::new();
     for &index in &band.members {
         match laid.leaves[index].node {
             Node::Text(_) => {
                 for line in &laid.leaves[index].lines {
-                    if line.chars().any(is_complex_script) {
+                    if crate::text::needs_shaping(line) {
                         return Err(unsupported(COMPLEX_SCRIPT));
                     }
                 }
             }
             Node::Divider(divider) => {
                 let fill = divider.fill.unwrap_or('-');
-                if is_complex_script(fill) {
+                if crate::text::needs_shaping_char(fill) {
                     return Err(unsupported(COMPLEX_SCRIPT));
                 }
                 let mut text = String::new();
@@ -785,23 +785,8 @@ fn restore_spacing(ops: &mut Vec<Op>, state: &mut State) {
     }
 }
 
-/// Whether `character` belongs to a script that needs shaped raster output.
-fn is_complex_script(character: char) -> bool {
-    matches!(
-        u32::from(character),
-        0x0590..=0x05FF
-            | 0xFB1D..=0xFB4F
-            | 0x0600..=0x06FF
-            | 0x0750..=0x077F
-            | 0x08A0..=0x08FF
-            | 0xFB50..=0xFDFF
-            | 0xFE70..=0xFEFF
-            | 0x0E00..=0x0E7F
-    )
-}
-
 /// Error message for text in a script that needs shaped output.
-const COMPLEX_SCRIPT: &str = "Hebrew, Arabic and Thai text needs shaped raster output";
+const COMPLEX_SCRIPT: &str = "text in a script that needs shaping needs raster output";
 
 /// Error message for text the native one-cell character model cannot print.
 const NOT_ONE_CELL: &str = "text has characters that are not one cell wide";
