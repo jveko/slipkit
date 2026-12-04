@@ -10,7 +10,7 @@ use slipkit_core::{Document, Node};
 
 use slipkit_core::layout::layout;
 
-fn tm() -> Profile {
+fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
 }
 
@@ -28,14 +28,14 @@ fn styled(content: &str, style: Style) -> Node {
     })
 }
 
-fn column(children: Vec<Node>) -> Document {
+fn column_document(children: Vec<Node>) -> Document {
     Document::new(Node::Column(Container {
         style: Style::default(),
         children,
     }))
 }
 
-fn content(node: &Node) -> &str {
+fn text_content(node: &Node) -> &str {
     match node {
         Node::Text(text) => &text.content,
         _ => panic!("not text"),
@@ -44,8 +44,8 @@ fn content(node: &Node) -> &str {
 
 #[test]
 fn column_text_stretches_to_grid() {
-    let doc = column(vec![text("KOPI")]);
-    let laid = layout(&doc, &tm());
+    let doc = column_document(vec![text("KOPI")]);
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.width, 504);
     let leaf = &laid.leaves[0];
     assert_eq!((leaf.x, leaf.y, leaf.width, leaf.height), (0, 0, 504, 30));
@@ -64,7 +64,7 @@ fn space_between_flushes_price_right() {
         },
         children: vec![text("Latte x2"), text("56.000")],
     }));
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     let price = &laid.leaves[1];
     assert_eq!(price.x, 432);
     assert_eq!(price.width, 72);
@@ -74,8 +74,8 @@ fn space_between_flushes_price_right() {
 #[test]
 fn long_text_wraps_at_42_columns() {
     let body: String = "0123456789".repeat(6);
-    let doc = column(vec![text(&body)]);
-    let laid = layout(&doc, &tm());
+    let doc = column_document(vec![text(&body)]);
+    let laid = layout(&doc, &tm_t88v());
     let leaf = &laid.leaves[0];
     assert_eq!(leaf.width, 504);
     assert_eq!(leaf.height, 60);
@@ -87,7 +87,7 @@ fn long_text_wraps_at_42_columns() {
 
 #[test]
 fn percent_and_char_widths() {
-    let doc = column(vec![
+    let doc = column_document(vec![
         styled(
             "A",
             Style {
@@ -111,54 +111,54 @@ fn percent_and_char_widths() {
             },
         ),
     ]);
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.leaves[0].width, 252);
     assert_eq!(laid.leaves[1].width, 144);
     assert_eq!(laid.leaves[2].width, 288);
 }
 
 #[test]
-fn size_two_doubles_advance() {
-    let doc = column(vec![styled(
+fn size_two_increases_the_line_advance() {
+    let doc = column_document(vec![styled(
         "AB",
         Style {
             size: Some([2, 2]),
             ..Default::default()
         },
     )]);
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.leaves[0].height, 48);
     assert_eq!(laid.leaves[0].width, 504);
 }
 
 #[test]
 fn align_self_positions_a_box() {
-    let center = column(vec![styled(
+    let center = column_document(vec![styled(
         "x",
         Style {
             align_self: Some(AlignItems::Center),
             ..Default::default()
         },
     )]);
-    assert_eq!(layout(&center, &tm()).leaves[0].x, 246);
+    assert_eq!(layout(&center, &tm_t88v()).leaves[0].x, 246);
 
-    let end = column(vec![styled(
+    let end = column_document(vec![styled(
         "x",
         Style {
             align_self: Some(AlignItems::End),
             ..Default::default()
         },
     )]);
-    assert_eq!(layout(&end, &tm()).leaves[0].x, 492);
+    assert_eq!(layout(&end, &tm_t88v()).leaves[0].x, 492);
 
-    let stretch = column(vec![text("x")]);
-    let leaf = &layout(&stretch, &tm()).leaves[0];
+    let stretch = column_document(vec![text("x")]);
+    let leaf = &layout(&stretch, &tm_t88v()).leaves[0];
     assert_eq!((leaf.x, leaf.width), (0, 504));
 }
 
 #[test]
 fn align_stays_in_style_and_does_not_move_the_box() {
-    let doc = column(vec![styled(
+    let doc = column_document(vec![styled(
         "TOTAL",
         Style {
             width: Some(Length::Chars(12)),
@@ -166,7 +166,7 @@ fn align_stays_in_style_and_does_not_move_the_box() {
             ..Default::default()
         },
     )]);
-    let leaf = &layout(&doc, &tm()).leaves[0];
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert_eq!((leaf.x, leaf.width), (0, 144));
     assert_eq!(leaf.style.align, TextAlign::Right);
 }
@@ -182,13 +182,13 @@ fn inherited_text_style_and_chars() {
         },
         children: vec![text("AB")],
     }));
-    let leaf = &layout(&doc, &tm()).leaves[0];
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert!(leaf.style.bold);
     assert_eq!(leaf.style.size, [2, 2]);
     assert_eq!(leaf.height, 48);
 
     // Font B is 9 dots per character.
-    let font_b = column(vec![styled(
+    let font_b = column_document(vec![styled(
         "AB",
         Style {
             font: Some(Font::B),
@@ -196,7 +196,7 @@ fn inherited_text_style_and_chars() {
             ..Default::default()
         },
     )]);
-    assert_eq!(layout(&font_b, &tm()).leaves[0].width, 18);
+    assert_eq!(layout(&font_b, &tm_t88v()).leaves[0].width, 18);
 
     // Chars gap and padding use the container's own resolved font and size.
     let chars = Document::new(Node::Column(Container {
@@ -208,7 +208,7 @@ fn inherited_text_style_and_chars() {
         },
         children: vec![text("A"), text("B")],
     }));
-    assert_eq!(layout(&chars, &tm()).leaves[1].y, 48); // 30-dot line + 18-dot gap
+    assert_eq!(layout(&chars, &tm_t88v()).leaves[1].y, 48); // 30-dot line + 18-dot gap
 
     let padded = Document::new(Node::Column(Container {
         style: Style {
@@ -219,10 +219,10 @@ fn inherited_text_style_and_chars() {
         },
         children: vec![text("A")],
     }));
-    assert_eq!(layout(&padded, &tm()).leaves[0].y, 18);
+    assert_eq!(layout(&padded, &tm_t88v()).leaves[0].y, 18);
 
     // align_self applies to the node that carries it, not to its children.
-    let not_inherited = column(vec![Node::Column(Container {
+    let not_inherited = column_document(vec![Node::Column(Container {
         style: Style {
             width: Some(Length::Dots(504)),
             align_self: Some(AlignItems::Center),
@@ -236,13 +236,13 @@ fn inherited_text_style_and_chars() {
             },
         )],
     })]);
-    let leaf = &layout(&not_inherited, &tm()).leaves[0];
+    let leaf = &layout(&not_inherited, &tm_t88v()).leaves[0];
     assert_eq!((leaf.x, leaf.width), (0, 100));
 }
 
 #[test]
 fn document_order_is_preorder() {
-    let doc = column(vec![
+    let doc = column_document(vec![
         text("a"),
         Node::Row(Container {
             style: Style::default(),
@@ -250,15 +250,19 @@ fn document_order_is_preorder() {
         }),
         text("d"),
     ]);
-    let laid = layout(&doc, &tm());
-    let order: Vec<&str> = laid.leaves.iter().map(|leaf| content(leaf.node)).collect();
+    let laid = layout(&doc, &tm_t88v());
+    let order: Vec<&str> = laid
+        .leaves
+        .iter()
+        .map(|leaf| text_content(leaf.node))
+        .collect();
     assert_eq!(order, ["a", "b", "c", "d"]);
 }
 
 #[test]
 fn divider_and_spacer_sizes() {
-    let divider = column(vec![Node::Divider(Divider::default())]);
-    let laid = layout(&divider, &tm());
+    let divider = column_document(vec![Node::Divider(Divider::default())]);
+    let laid = layout(&divider, &tm_t88v());
     assert_eq!((laid.leaves[0].width, laid.leaves[0].height), (504, 30));
 
     let row = Document::new(Node::Row(Container {
@@ -281,7 +285,7 @@ fn divider_and_spacer_sizes() {
             ),
         ],
     }));
-    let laid = layout(&row, &tm());
+    let laid = layout(&row, &tm_t88v());
     assert_eq!(laid.leaves[1].x, 96);
     assert_eq!(laid.leaves[1].width, 336);
     assert_eq!(laid.leaves[2].x, 432);
@@ -305,7 +309,7 @@ fn divider_and_spacer_sizes() {
             ),
         ],
     }));
-    assert_eq!(layout(&fixed_divider, &tm()).leaves[0].width, 144);
+    assert_eq!(layout(&fixed_divider, &tm_t88v()).leaves[0].width, 144);
 
     let growing_divider = Document::new(Node::Row(Container {
         style: Style::default(),
@@ -320,7 +324,7 @@ fn divider_and_spacer_sizes() {
             Node::Divider(Divider::default()),
         ],
     }));
-    assert_eq!(layout(&growing_divider, &tm()).leaves[1].width, 408);
+    assert_eq!(layout(&growing_divider, &tm_t88v()).leaves[1].width, 408);
 }
 
 #[test]
@@ -332,13 +336,13 @@ fn divider_stretches_under_centered_items() {
         },
         children: vec![Node::Divider(Divider::default())],
     }));
-    let leaf = &layout(&doc, &tm()).leaves[0];
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert_eq!((leaf.x, leaf.width, leaf.height), (0, 504, 30));
 }
 
 #[test]
 fn qr_and_barcode_sizes() {
-    let qr = column(vec![Node::Qr(Qr {
+    let qr = column_document(vec![Node::Qr(Qr {
         data: "hi".into(),
         module: Some(6),
         ecc: Some(Ecc::M),
@@ -347,14 +351,14 @@ fn qr_and_barcode_sizes() {
             ..Default::default()
         },
     })]);
-    let leaf = &layout(&qr, &tm()).leaves[0];
+    let leaf = &layout(&qr, &tm_t88v()).leaves[0];
     assert_eq!(
         (leaf.x, leaf.y, leaf.width, leaf.height),
         (189, 0, 126, 126)
     );
 
     let qr_with = |align_self| {
-        column(vec![Node::Qr(Qr {
+        column_document(vec![Node::Qr(Qr {
             data: "hi".into(),
             module: Some(6),
             ecc: Some(Ecc::M),
@@ -365,12 +369,12 @@ fn qr_and_barcode_sizes() {
         })])
     };
     let end_doc = qr_with(Some(AlignItems::End));
-    assert_eq!(layout(&end_doc, &tm()).leaves[0].x, 378);
+    assert_eq!(layout(&end_doc, &tm_t88v()).leaves[0].x, 378);
     let stretch_doc = qr_with(None);
-    assert_eq!(layout(&stretch_doc, &tm()).leaves[0].x, 0);
+    assert_eq!(layout(&stretch_doc, &tm_t88v()).leaves[0].x, 0);
 
     let barcode = |hri: Option<Hri>| {
-        column(vec![Node::Barcode(Barcode {
+        column_document(vec![Node::Barcode(Barcode {
             kind: BarcodeKind::Ean13,
             data: "4006381333931".into(),
             height: None,
@@ -379,22 +383,22 @@ fn qr_and_barcode_sizes() {
         })])
     };
     let no_hri_doc = barcode(Some(Hri::None));
-    let no_hri = layout(&no_hri_doc, &tm());
+    let no_hri = layout(&no_hri_doc, &tm_t88v());
     assert_eq!((no_hri.leaves[0].width, no_hri.leaves[0].height), (285, 80));
     let default_hri_doc = barcode(None);
-    let default_hri = layout(&default_hri_doc, &tm());
+    let default_hri = layout(&default_hri_doc, &tm_t88v());
     assert_eq!(default_hri.leaves[0].height, 104); // hri defaults to below
     let below_doc = barcode(Some(Hri::Below));
-    let below = layout(&below_doc, &tm());
+    let below = layout(&below_doc, &tm_t88v());
     assert_eq!(below.leaves[0].height, 104);
     let both_doc = barcode(Some(Hri::Both));
-    let both = layout(&both_doc, &tm());
+    let both = layout(&both_doc, &tm_t88v());
     assert_eq!(both.leaves[0].height, 128);
 }
 
 #[test]
 fn barcode_style_width_wins() {
-    let doc = column(vec![Node::Barcode(Barcode {
+    let doc = column_document(vec![Node::Barcode(Barcode {
         kind: BarcodeKind::Ean13,
         data: "4006381333931".into(),
         height: None,
@@ -404,12 +408,12 @@ fn barcode_style_width_wins() {
             ..Default::default()
         },
     })]);
-    assert_eq!(layout(&doc, &tm()).leaves[0].width, 200);
+    assert_eq!(layout(&doc, &tm_t88v()).leaves[0].width, 200);
 }
 
 #[test]
 fn qr_style_width_is_ignored() {
-    let doc = column(vec![Node::Qr(Qr {
+    let doc = column_document(vec![Node::Qr(Qr {
         data: "hi".into(),
         module: Some(6),
         ecc: Some(Ecc::M),
@@ -418,20 +422,20 @@ fn qr_style_width_is_ignored() {
             ..Default::default()
         },
     })]);
-    assert_eq!(layout(&doc, &tm()).leaves[0].width, 126);
+    assert_eq!(layout(&doc, &tm_t88v()).leaves[0].width, 126);
 }
 
 #[test]
 fn barcode_width_estimates() {
     let width = |kind, data: &str| {
-        let doc = column(vec![Node::Barcode(Barcode {
+        let doc = column_document(vec![Node::Barcode(Barcode {
             kind,
             data: data.into(),
             height: None,
             hri: Some(Hri::None),
             style: Style::default(),
         })]);
-        layout(&doc, &tm()).leaves[0].width
+        layout(&doc, &tm_t88v()).leaves[0].width
     };
     assert_eq!(width(BarcodeKind::Code128, "AB"), 171);
     assert_eq!(width(BarcodeKind::Code39, "AB"), 189);
@@ -472,7 +476,7 @@ fn fixed_sizes_in_row() {
             }),
         ],
     }));
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     // 480 + 126 + 285 + 256 > 504: only the text shrinks; fixed leaves keep their size.
     let text = &laid.leaves[0];
     assert_eq!(text.height, 126); // cross-axis stretch to the tallest item
@@ -484,37 +488,37 @@ fn fixed_sizes_in_row() {
 
 #[test]
 fn image_width_clamp_and_zero_height() {
-    let doc = column(vec![Node::Image(Image {
+    let doc = column_document(vec![Node::Image(Image {
         data: "AA==".into(),
         width: Some(256),
         dither: None,
         style: Style::default(),
     })]);
-    let leaf = &layout(&doc, &tm()).leaves[0];
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert_eq!((leaf.width, leaf.height), (256, 0));
 
-    let oversized = column(vec![Node::Image(Image {
+    let oversized = column_document(vec![Node::Image(Image {
         data: "AA==".into(),
         width: Some(600),
         dither: None,
         style: Style::default(),
     })]);
-    let leaf = &layout(&oversized, &tm()).leaves[0];
+    let leaf = &layout(&oversized, &tm_t88v()).leaves[0];
     assert_eq!((leaf.width, leaf.height), (504, 0));
 
-    let default = column(vec![Node::Image(Image {
+    let default = column_document(vec![Node::Image(Image {
         data: "AA==".into(),
         width: None,
         dither: None,
         style: Style::default(),
     })]);
-    let leaf = &layout(&default, &tm()).leaves[0];
+    let leaf = &layout(&default, &tm_t88v()).leaves[0];
     assert_eq!(leaf.width, 504);
 }
 
 #[test]
 fn image_style_width_is_clamped_to_grid() {
-    let doc = column(vec![Node::Image(Image {
+    let doc = column_document(vec![Node::Image(Image {
         data: "AA==".into(),
         width: None,
         dither: None,
@@ -523,7 +527,7 @@ fn image_style_width_is_clamped_to_grid() {
             ..Default::default()
         },
     })]);
-    assert_eq!(layout(&doc, &tm()).leaves[0].width, 504);
+    assert_eq!(layout(&doc, &tm_t88v()).leaves[0].width, 504);
 }
 
 #[test]
@@ -543,16 +547,16 @@ fn image_percent_width_is_capped_by_the_grid() {
             },
         })],
     }));
-    assert_eq!(layout(&doc, &tm()).leaves[0].width, 504);
+    assert_eq!(layout(&doc, &tm_t88v()).leaves[0].width, 504);
 }
 
 #[test]
 fn chars_lengths_saturate_with_extreme_metrics() {
-    let mut profile = tm();
+    let mut profile = tm_t88v();
     profile.fonts[0].columns = 1;
     profile.fonts[0].cell_width = Some(65535);
     profile.media.width_dots = None;
-    let doc = column(vec![styled(
+    let doc = column_document(vec![styled(
         "x",
         Style {
             width: Some(Length::Chars(65535)),
@@ -565,13 +569,13 @@ fn chars_lengths_saturate_with_extreme_metrics() {
 
 #[test]
 fn control_kinds_and_consecutive_controls() {
-    let doc = column(vec![
+    let doc = column_document(vec![
         text("A"),
         Node::Cut(Cut::default()),
         Node::Drawer(Drawer::default()),
         text("B"),
     ]);
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(
         (
             laid.leaves[1].y,
@@ -600,7 +604,7 @@ fn controls_under_a_gap() {
         },
         children: vec![text("A"), Node::Feed(Feed { lines: 1 }), text("B")],
     }));
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     let feed = &laid.leaves[1];
     assert_eq!((feed.x, feed.y, feed.width, feed.height), (0, 30, 0, 0));
     assert_eq!(laid.leaves[2].y, 40);
@@ -633,14 +637,14 @@ fn controls_in_a_row_are_out_of_flow() {
             ),
         ],
     }));
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.leaves[2].x + laid.leaves[2].width, 504);
     let feed = &laid.leaves[1];
     assert_eq!((feed.x, feed.width, feed.height), (0, 0, 0));
 }
 
 #[test]
-fn controls_and_nesting() {
+fn control_after_a_nested_container_sits_below_it() {
     let inner = Node::Column(Container {
         style: Style {
             padding: Some(Length::Dots(10)),
@@ -648,8 +652,8 @@ fn controls_and_nesting() {
         },
         children: vec![text("A")],
     });
-    let doc = column(vec![inner, Node::Feed(Feed { lines: 1 })]);
-    let laid = layout(&doc, &tm());
+    let doc = column_document(vec![inner, Node::Feed(Feed { lines: 1 })]);
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.leaves[0].y, 10);
     assert_eq!(laid.leaves[1].y, 50);
 }
@@ -657,7 +661,7 @@ fn controls_and_nesting() {
 #[test]
 fn root_control_is_emitted_at_origin() {
     let doc = Document::new(Node::Feed(Feed { lines: 1 }));
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.height, 0);
     assert_eq!(laid.leaves.len(), 1);
     assert_eq!(
@@ -681,14 +685,14 @@ fn root_offset_is_applied() {
             ..Default::default()
         },
     ));
-    let leaf = &layout(&doc, &tm()).leaves[0];
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert_eq!((leaf.x, leaf.width), (126, 252));
 }
 
 #[test]
 fn wrap_false_and_newlines() {
     let body: String = "0123456789".repeat(6);
-    let wide = column(vec![styled(
+    let wide = column_document(vec![styled(
         &body,
         Style {
             width: Some(Length::Percent(50)),
@@ -696,26 +700,26 @@ fn wrap_false_and_newlines() {
             ..Default::default()
         },
     )]);
-    let leaf = &layout(&wide, &tm()).leaves[0];
+    let leaf = &layout(&wide, &tm_t88v()).leaves[0];
     assert_eq!(leaf.width, 252);
     assert_eq!(leaf.lines.len(), 1);
     assert_eq!(leaf.lines[0].chars().count(), 60);
 
-    let lines = column(vec![text("a\nb")]);
-    let leaf = &layout(&lines, &tm()).leaves[0];
+    let lines = column_document(vec![text("a\nb")]);
+    let leaf = &layout(&lines, &tm_t88v()).leaves[0];
     assert_eq!(leaf.lines, ["a", "b"]);
     assert_eq!(leaf.height, 60);
 }
 
 #[test]
-fn empty_and_all_control_containers() {
+fn empty_and_control_only_containers() {
     let empty = Document::new(Node::Column(Container::default()));
-    let laid = layout(&empty, &tm());
+    let laid = layout(&empty, &tm_t88v());
     assert!(laid.leaves.is_empty());
     assert_eq!(laid.height, 0);
 
-    let control = column(vec![Node::Feed(Feed { lines: 1 })]);
-    let laid = layout(&control, &tm());
+    let control = column_document(vec![Node::Feed(Feed { lines: 1 })]);
+    let laid = layout(&control, &tm_t88v());
     assert_eq!(laid.leaves.len(), 1);
     assert_eq!((laid.leaves[0].x, laid.leaves[0].y), (0, 0));
     assert_eq!(laid.height, 0);
@@ -723,10 +727,13 @@ fn empty_and_all_control_containers() {
 
 #[test]
 fn paper_clamp_and_grid_widths() {
-    let mut conflicting = tm();
+    let mut conflicting = tm_t88v();
     conflicting.fonts[0].cell_width = None;
     conflicting.media.width_dots = Some(400);
-    assert_eq!(layout(&column(vec![text("x")]), &conflicting).width, 400);
+    assert_eq!(
+        layout(&column_document(vec![text("x")]), &conflicting).width,
+        400
+    );
 
     for (id, width) in [
         ("generic-80mm", 576),
@@ -739,7 +746,7 @@ fn paper_clamp_and_grid_widths() {
     ] {
         let profile = profile::by_id(id).unwrap();
         assert_eq!(
-            layout(&column(vec![text("x")]), &profile).width,
+            layout(&column_document(vec![text("x")]), &profile).width,
             width,
             "{id}"
         );
@@ -749,14 +756,14 @@ fn paper_clamp_and_grid_widths() {
 #[test]
 fn multibyte_text_counts_chars() {
     for value in ["€", "é"] {
-        let doc = column(vec![styled(
+        let doc = column_document(vec![styled(
             value,
             Style {
                 align_self: Some(AlignItems::Center),
                 ..Default::default()
             },
         )]);
-        let leaf = &layout(&doc, &tm()).leaves[0];
+        let leaf = &layout(&doc, &tm_t88v()).leaves[0];
         assert_eq!(leaf.width, 12, "{value}");
         assert_eq!(leaf.lines, [value]);
     }
@@ -764,48 +771,48 @@ fn multibyte_text_counts_chars() {
 
 #[test]
 fn totality_clamps_public_field_values() {
-    let mut zero_cells = tm();
+    let mut zero_cells = tm_t88v();
     zero_cells.fonts[0].cell_width = Some(0);
     zero_cells.fonts[0].cell_height = Some(0);
-    let zero_doc = column(vec![text("x")]);
+    let zero_doc = column_document(vec![text("x")]);
     let zero = layout(&zero_doc, &zero_cells);
     assert_eq!(zero.width, 504);
     assert_eq!(zero.leaves[0].height, 30);
 
-    let size_zero = column(vec![styled(
+    let size_zero = column_document(vec![styled(
         "x",
         Style {
             size: Some([0, 0]),
             ..Default::default()
         },
     )]);
-    assert_eq!(layout(&size_zero, &tm()).leaves[0].height, 30);
+    assert_eq!(layout(&size_zero, &tm_t88v()).leaves[0].height, 30);
 
-    let percent = column(vec![styled(
+    let percent = column_document(vec![styled(
         "x",
         Style {
             width: Some(Length::Percent(200)),
             ..Default::default()
         },
     )]);
-    assert_eq!(layout(&percent, &tm()).leaves[0].width, 504);
+    assert_eq!(layout(&percent, &tm_t88v()).leaves[0].width, 504);
 
-    let huge = column(vec![styled(
+    let huge = column_document(vec![styled(
         "x",
         Style {
             width: Some(Length::Chars(60000)),
             ..Default::default()
         },
     )]);
-    assert_eq!(layout(&huge, &tm()).leaves[0].width, 65535);
+    assert_eq!(layout(&huge, &tm_t88v()).leaves[0].width, 65535);
 
-    let huge_qr = column(vec![Node::Qr(Qr {
+    let huge_qr = column_document(vec![Node::Qr(Qr {
         data: "x".repeat(5000),
         module: Some(6),
         ecc: Some(Ecc::M),
         style: Style::default(),
     })]);
-    let leaf = &layout(&huge_qr, &tm()).leaves[0];
+    let leaf = &layout(&huge_qr, &tm_t88v()).leaves[0];
     assert_eq!((leaf.width, leaf.height), (1062, 1062));
 }
 
@@ -831,7 +838,7 @@ fn row_stretch_gives_every_item_the_row_height() {
             ),
         ],
     }));
-    let laid = layout(&doc, &tm());
+    let laid = layout(&doc, &tm_t88v());
     assert_eq!(laid.leaves[0].height, 60);
     assert_eq!(laid.leaves[1].height, 60);
     assert_eq!(laid.leaves[0].lines.len(), 1);
@@ -856,7 +863,7 @@ fn measure_constraint_truncates_to_the_box_width() {
             },
         )],
     }));
-    let leaf = &layout(&doc, &tm()).leaves[0];
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert_eq!(leaf.width, 167);
     assert_eq!(leaf.height, 120);
     assert_eq!(leaf.lines.len(), 4);
