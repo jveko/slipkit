@@ -1,0 +1,7711 @@
+{
+  "profiles": [
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": false,
+        "bit_image_raster": false,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": false,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "OXHOO-EUROPEAN",
+          "slot": 0
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 20,
+          "index": 0,
+          "name": "Font A"
+        }
+      ],
+      "id": "AF-240",
+      "media": {
+        "kind": "roll",
+        "width_dots": 100,
+        "width_mm": 120.0
+      },
+      "name": "AF-240 Customer Display",
+      "notes": "This is a two-line, ESC/POS-aware customer display from Oxhoo. The ESC/POS command mode can be activated persistently by sending:\n\n    echo -ne \"\\n\\x02\\x05\\x43\\x31\\x03\" > /dev/ttyUSB0",
+      "protocol": "escpos",
+      "vendor": "Oxhoo"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": true,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP852",
+          "slot": 6
+        },
+        {
+          "name": "CP866",
+          "slot": 7
+        },
+        {
+          "name": "CP857",
+          "slot": 8
+        },
+        {
+          "name": "CP1252",
+          "slot": 9
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP864",
+          "slot": 40
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 72,
+          "index": 2,
+          "name": "Font C"
+        }
+      ],
+      "id": "CT-S651",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 640,
+        "width_mm": 80.0
+      },
+      "name": "CT-S651",
+      "notes": "Citizen CT-S651 profile. This is a two-color thermal printer, supporting paper sizes from 58mm up to 83mm",
+      "protocol": "escpos",
+      "vendor": "Citizen"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 6
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "ITPP047",
+      "media": {
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 80.0
+      },
+      "name": "ITPP047",
+      "notes": "Munbyn ITPP047/ITPP102 receipt printer with cutter.\nThis printer has all the standard features, but a somewhat reduced codepage set. This profile might work for other china printers (Meihengtong, ...), too.\nFor technical information, go to support.munbyn.com, look for \"Printer - Drivers / SDK\", then download the \"ITPP047 SDK\", which contains the \"ITPP047 Program Manual\".",
+      "protocol": "escpos",
+      "vendor": "Munbyn"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 11
+        },
+        {
+          "name": "CP866",
+          "slot": 12
+        },
+        {
+          "name": "CP852",
+          "slot": 13
+        },
+        {
+          "name": "CP858",
+          "slot": 14
+        },
+        {
+          "name": "CP747",
+          "slot": 19
+        },
+        {
+          "name": "CP864",
+          "slot": 23
+        },
+        {
+          "name": "CP1255",
+          "slot": 27
+        },
+        {
+          "name": "CP437",
+          "slot": 28
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 29
+        },
+        {
+          "name": "CP437",
+          "slot": 30
+        },
+        {
+          "name": "CP858",
+          "slot": 31
+        },
+        {
+          "name": "CP852",
+          "slot": 32
+        },
+        {
+          "name": "CP860",
+          "slot": 33
+        },
+        {
+          "name": "CP861",
+          "slot": 34
+        },
+        {
+          "name": "CP863",
+          "slot": 35
+        },
+        {
+          "name": "CP865",
+          "slot": 36
+        },
+        {
+          "name": "CP866",
+          "slot": 37
+        },
+        {
+          "name": "CP855",
+          "slot": 38
+        },
+        {
+          "name": "CP857",
+          "slot": 39
+        },
+        {
+          "name": "CP862",
+          "slot": 40
+        },
+        {
+          "name": "CP864",
+          "slot": 41
+        },
+        {
+          "name": "CP737",
+          "slot": 42
+        },
+        {
+          "name": "CP851",
+          "slot": 43
+        },
+        {
+          "name": "CP869",
+          "slot": 44
+        },
+        {
+          "name": "CP928",
+          "slot": 45
+        },
+        {
+          "name": "CP772",
+          "slot": 46
+        },
+        {
+          "name": "CP774",
+          "slot": 47
+        },
+        {
+          "name": "CP874",
+          "slot": 48
+        },
+        {
+          "name": "CP1252",
+          "slot": 49
+        },
+        {
+          "name": "CP1250",
+          "slot": 50
+        },
+        {
+          "name": "CP1251",
+          "slot": 51
+        },
+        {
+          "name": "CP3840",
+          "slot": 52
+        },
+        {
+          "name": "CP3841",
+          "slot": 53
+        },
+        {
+          "name": "CP3843",
+          "slot": 54
+        },
+        {
+          "name": "CP3844",
+          "slot": 55
+        },
+        {
+          "name": "CP3845",
+          "slot": 56
+        },
+        {
+          "name": "CP3846",
+          "slot": 57
+        },
+        {
+          "name": "CP3847",
+          "slot": 58
+        },
+        {
+          "name": "CP3848",
+          "slot": 59
+        },
+        {
+          "name": "CP1001",
+          "slot": 60
+        },
+        {
+          "name": "CP2001",
+          "slot": 61
+        },
+        {
+          "name": "CP3001",
+          "slot": 62
+        },
+        {
+          "name": "CP3002",
+          "slot": 63
+        },
+        {
+          "name": "CP3011",
+          "slot": 64
+        },
+        {
+          "name": "CP3012",
+          "slot": 65
+        },
+        {
+          "name": "CP3021",
+          "slot": 66
+        },
+        {
+          "name": "CP3041",
+          "slot": 67
+        },
+        {
+          "name": "CP852",
+          "slot": 68
+        },
+        {
+          "name": "CP1256",
+          "slot": 70
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "KR-306",
+      "media": {
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "KR-306",
+      "notes": "Kefar KR-306 printer with 200mm/s speed",
+      "protocol": "escpos",
+      "vendor": "Kefar"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP747",
+          "slot": 24
+        },
+        {
+          "name": "CP1257",
+          "slot": 25
+        },
+        {
+          "name": "CP1258",
+          "slot": 27
+        },
+        {
+          "name": "CP864",
+          "slot": 28
+        },
+        {
+          "name": "CP1255",
+          "slot": 32
+        },
+        {
+          "name": "CP437",
+          "slot": 50
+        },
+        {
+          "name": "CP437",
+          "slot": 52
+        },
+        {
+          "name": "CP858",
+          "slot": 53
+        },
+        {
+          "name": "CP852",
+          "slot": 54
+        },
+        {
+          "name": "CP860",
+          "slot": 55
+        },
+        {
+          "name": "CP861",
+          "slot": 56
+        },
+        {
+          "name": "CP863",
+          "slot": 57
+        },
+        {
+          "name": "CP865",
+          "slot": 58
+        },
+        {
+          "name": "CP866",
+          "slot": 59
+        },
+        {
+          "name": "CP855",
+          "slot": 60
+        },
+        {
+          "name": "CP857",
+          "slot": 61
+        },
+        {
+          "name": "CP862",
+          "slot": 62
+        },
+        {
+          "name": "CP864",
+          "slot": 63
+        },
+        {
+          "name": "CP737",
+          "slot": 64
+        },
+        {
+          "name": "CP851",
+          "slot": 65
+        },
+        {
+          "name": "CP869",
+          "slot": 66
+        },
+        {
+          "name": "CP772",
+          "slot": 68
+        },
+        {
+          "name": "CP774",
+          "slot": 69
+        },
+        {
+          "name": "CP1252",
+          "slot": 71
+        },
+        {
+          "name": "CP1250",
+          "slot": 72
+        },
+        {
+          "name": "CP1251",
+          "slot": 73
+        },
+        {
+          "name": "CP3840",
+          "slot": 74
+        },
+        {
+          "name": "CP3843",
+          "slot": 76
+        },
+        {
+          "name": "CP3844",
+          "slot": 77
+        },
+        {
+          "name": "CP3845",
+          "slot": 78
+        },
+        {
+          "name": "CP3846",
+          "slot": 79
+        },
+        {
+          "name": "CP3847",
+          "slot": 80
+        },
+        {
+          "name": "CP3848",
+          "slot": 81
+        },
+        {
+          "name": "CP2001",
+          "slot": 83
+        },
+        {
+          "name": "CP3001",
+          "slot": 84
+        },
+        {
+          "name": "CP3002",
+          "slot": 85
+        },
+        {
+          "name": "CP3011",
+          "slot": 86
+        },
+        {
+          "name": "CP3012",
+          "slot": 87
+        },
+        {
+          "name": "CP3021",
+          "slot": 88
+        },
+        {
+          "name": "CP3041",
+          "slot": 89
+        },
+        {
+          "name": "CP1253",
+          "slot": 90
+        },
+        {
+          "name": "CP1254",
+          "slot": 91
+        },
+        {
+          "name": "CP1256",
+          "slot": 92
+        },
+        {
+          "name": "CP720",
+          "slot": 93
+        },
+        {
+          "name": "CP1258",
+          "slot": 94
+        },
+        {
+          "name": "CP775",
+          "slot": 95
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 32,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 42,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "NT-5890K",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 384,
+        "width_mm": 57.5
+      },
+      "name": "NT-5890K",
+      "protocol": "escpos",
+      "vendor": "Netum"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "ISO_8859-6",
+          "slot": 22
+        },
+        {
+          "name": "CP747",
+          "slot": 24
+        },
+        {
+          "name": "CP1257",
+          "slot": 25
+        },
+        {
+          "name": "CP864",
+          "slot": 28
+        },
+        {
+          "name": "CP1255",
+          "slot": 32
+        },
+        {
+          "name": "CP437",
+          "slot": 50
+        },
+        {
+          "name": "CP437",
+          "slot": 52
+        },
+        {
+          "name": "CP858",
+          "slot": 53
+        },
+        {
+          "name": "CP852",
+          "slot": 54
+        },
+        {
+          "name": "CP860",
+          "slot": 55
+        },
+        {
+          "name": "CP861",
+          "slot": 56
+        },
+        {
+          "name": "CP863",
+          "slot": 57
+        },
+        {
+          "name": "CP865",
+          "slot": 58
+        },
+        {
+          "name": "CP866",
+          "slot": 59
+        },
+        {
+          "name": "CP855",
+          "slot": 60
+        },
+        {
+          "name": "CP857",
+          "slot": 61
+        },
+        {
+          "name": "CP862",
+          "slot": 62
+        },
+        {
+          "name": "CP864",
+          "slot": 63
+        },
+        {
+          "name": "CP737",
+          "slot": 64
+        },
+        {
+          "name": "CP851",
+          "slot": 65
+        },
+        {
+          "name": "CP869",
+          "slot": 66
+        },
+        {
+          "name": "CP772",
+          "slot": 68
+        },
+        {
+          "name": "CP774",
+          "slot": 69
+        },
+        {
+          "name": "CP1252",
+          "slot": 71
+        },
+        {
+          "name": "CP1250",
+          "slot": 72
+        },
+        {
+          "name": "CP1251",
+          "slot": 73
+        },
+        {
+          "name": "CP3840",
+          "slot": 74
+        },
+        {
+          "name": "CP3843",
+          "slot": 76
+        },
+        {
+          "name": "CP3844",
+          "slot": 77
+        },
+        {
+          "name": "CP3845",
+          "slot": 78
+        },
+        {
+          "name": "CP3846",
+          "slot": 79
+        },
+        {
+          "name": "CP3847",
+          "slot": 80
+        },
+        {
+          "name": "CP3848",
+          "slot": 81
+        },
+        {
+          "name": "CP2001",
+          "slot": 83
+        },
+        {
+          "name": "CP3001",
+          "slot": 84
+        },
+        {
+          "name": "CP3002",
+          "slot": 85
+        },
+        {
+          "name": "CP3011",
+          "slot": 86
+        },
+        {
+          "name": "CP3012",
+          "slot": 87
+        },
+        {
+          "name": "CP3021",
+          "slot": 88
+        },
+        {
+          "name": "CP3041",
+          "slot": 89
+        },
+        {
+          "name": "CP1253",
+          "slot": 90
+        },
+        {
+          "name": "CP1254",
+          "slot": 91
+        },
+        {
+          "name": "CP1256",
+          "slot": 92
+        },
+        {
+          "name": "CP720",
+          "slot": 93
+        },
+        {
+          "name": "CP1258",
+          "slot": 94
+        },
+        {
+          "name": "CP775",
+          "slot": 95
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 12,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 9,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "NT-80-V-UL",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 80.0
+      },
+      "name": "80-V-UL",
+      "notes": "Netum 80-V-UL thermal printer series.",
+      "protocol": "escpos",
+      "vendor": "Netum"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": false,
+        "bit_image_raster": false,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": false,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP852",
+          "slot": 9
+        },
+        {
+          "name": "CP862",
+          "slot": 10
+        },
+        {
+          "name": "CP866",
+          "slot": 11
+        },
+        {
+          "name": "CP1251",
+          "slot": 12
+        },
+        {
+          "name": "CP1254",
+          "slot": 13
+        },
+        {
+          "name": "CP1255",
+          "slot": 14
+        },
+        {
+          "name": "CP1257",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP1253",
+          "slot": 17
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 20,
+          "index": 0,
+          "name": "Font A"
+        }
+      ],
+      "id": "OCD-100",
+      "media": {
+        "kind": "roll",
+        "width_dots": 100,
+        "width_mm": 180.0
+      },
+      "name": "OCD-100 Customer Display",
+      "notes": "This is a two-line, ESC/POS-aware customer display from Aures. It has some graphics support via custom fonts, but is otherwise text-only. This profile is also suitable for the OCD-150 pole-mounted display.",
+      "protocol": "escpos",
+      "vendor": "Aures"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": false,
+        "bit_image_raster": false,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": false,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP852",
+          "slot": 9
+        },
+        {
+          "name": "CP862",
+          "slot": 10
+        },
+        {
+          "name": "CP866",
+          "slot": 11
+        },
+        {
+          "name": "CP1251",
+          "slot": 12
+        },
+        {
+          "name": "CP1254",
+          "slot": 13
+        },
+        {
+          "name": "CP1255",
+          "slot": 14
+        },
+        {
+          "name": "CP1257",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP1253",
+          "slot": 17
+        },
+        {
+          "name": "CP1250",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 20,
+          "index": 0,
+          "name": "Font A"
+        }
+      ],
+      "id": "OCD-300",
+      "media": {
+        "kind": "roll",
+        "width_dots": 240,
+        "width_mm": 130.2
+      },
+      "name": "OCD-300 Customer Display",
+      "notes": "This is a two-line, ESC/POS-aware customer display from Aures. It has some graphics support via vendor-provided tools, but is otherwise text-only.",
+      "protocol": "escpos",
+      "vendor": "Aures"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP747",
+          "slot": 24
+        },
+        {
+          "name": "CP1257",
+          "slot": 25
+        },
+        {
+          "name": "CP864",
+          "slot": 28
+        },
+        {
+          "name": "CP1001",
+          "slot": 29
+        },
+        {
+          "name": "CP1255",
+          "slot": 32
+        },
+        {
+          "name": "CP720",
+          "slot": 33
+        },
+        {
+          "name": "CP1256",
+          "slot": 34
+        },
+        {
+          "name": "CP1257",
+          "slot": 35
+        },
+        {
+          "name": "CP437",
+          "slot": 50
+        },
+        {
+          "name": "CP437",
+          "slot": 52
+        },
+        {
+          "name": "CP858",
+          "slot": 53
+        },
+        {
+          "name": "CP852",
+          "slot": 54
+        },
+        {
+          "name": "CP860",
+          "slot": 55
+        },
+        {
+          "name": "CP861",
+          "slot": 56
+        },
+        {
+          "name": "CP863",
+          "slot": 57
+        },
+        {
+          "name": "CP865",
+          "slot": 58
+        },
+        {
+          "name": "CP866",
+          "slot": 59
+        },
+        {
+          "name": "CP855",
+          "slot": 60
+        },
+        {
+          "name": "CP857",
+          "slot": 61
+        },
+        {
+          "name": "CP862",
+          "slot": 62
+        },
+        {
+          "name": "CP864",
+          "slot": 63
+        },
+        {
+          "name": "CP737",
+          "slot": 64
+        },
+        {
+          "name": "CP851",
+          "slot": 65
+        },
+        {
+          "name": "CP869",
+          "slot": 66
+        },
+        {
+          "name": "CP928",
+          "slot": 67
+        },
+        {
+          "name": "CP772",
+          "slot": 68
+        },
+        {
+          "name": "CP774",
+          "slot": 69
+        },
+        {
+          "name": "CP874",
+          "slot": 70
+        },
+        {
+          "name": "CP1252",
+          "slot": 71
+        },
+        {
+          "name": "CP1250",
+          "slot": 72
+        },
+        {
+          "name": "CP1251",
+          "slot": 73
+        },
+        {
+          "name": "CP3840",
+          "slot": 74
+        },
+        {
+          "name": "CP3841",
+          "slot": 75
+        },
+        {
+          "name": "CP3843",
+          "slot": 76
+        },
+        {
+          "name": "CP3844",
+          "slot": 77
+        },
+        {
+          "name": "CP3845",
+          "slot": 78
+        },
+        {
+          "name": "CP3846",
+          "slot": 79
+        },
+        {
+          "name": "CP3847",
+          "slot": 80
+        },
+        {
+          "name": "CP3848",
+          "slot": 81
+        },
+        {
+          "name": "CP1001",
+          "slot": 82
+        },
+        {
+          "name": "CP2001",
+          "slot": 83
+        },
+        {
+          "name": "CP3001",
+          "slot": 84
+        },
+        {
+          "name": "CP3002",
+          "slot": 85
+        },
+        {
+          "name": "CP3011",
+          "slot": 86
+        },
+        {
+          "name": "CP3012",
+          "slot": 87
+        },
+        {
+          "name": "CP3021",
+          "slot": 88
+        },
+        {
+          "name": "CP3041",
+          "slot": 89
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "P822D",
+      "media": {
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 79.5
+      },
+      "name": "P822D",
+      "protocol": "escpos",
+      "vendor": "PBM"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP747",
+          "slot": 24
+        },
+        {
+          "name": "CP1257",
+          "slot": 25
+        },
+        {
+          "name": "CP1258",
+          "slot": 27
+        },
+        {
+          "name": "CP864",
+          "slot": 28
+        },
+        {
+          "name": "CP1255",
+          "slot": 32
+        },
+        {
+          "name": "CP437",
+          "slot": 50
+        },
+        {
+          "name": "CP437",
+          "slot": 52
+        },
+        {
+          "name": "CP858",
+          "slot": 53
+        },
+        {
+          "name": "CP852",
+          "slot": 54
+        },
+        {
+          "name": "CP860",
+          "slot": 55
+        },
+        {
+          "name": "CP861",
+          "slot": 56
+        },
+        {
+          "name": "CP863",
+          "slot": 57
+        },
+        {
+          "name": "CP865",
+          "slot": 58
+        },
+        {
+          "name": "CP866",
+          "slot": 59
+        },
+        {
+          "name": "CP855",
+          "slot": 60
+        },
+        {
+          "name": "CP857",
+          "slot": 61
+        },
+        {
+          "name": "CP862",
+          "slot": 62
+        },
+        {
+          "name": "CP864",
+          "slot": 63
+        },
+        {
+          "name": "CP737",
+          "slot": 64
+        },
+        {
+          "name": "CP851",
+          "slot": 65
+        },
+        {
+          "name": "CP869",
+          "slot": 66
+        },
+        {
+          "name": "CP772",
+          "slot": 68
+        },
+        {
+          "name": "CP774",
+          "slot": 69
+        },
+        {
+          "name": "CP1252",
+          "slot": 71
+        },
+        {
+          "name": "CP1250",
+          "slot": 72
+        },
+        {
+          "name": "CP1251",
+          "slot": 73
+        },
+        {
+          "name": "CP3840",
+          "slot": 74
+        },
+        {
+          "name": "CP3843",
+          "slot": 76
+        },
+        {
+          "name": "CP3844",
+          "slot": 77
+        },
+        {
+          "name": "CP3845",
+          "slot": 78
+        },
+        {
+          "name": "CP3846",
+          "slot": 79
+        },
+        {
+          "name": "CP3847",
+          "slot": 80
+        },
+        {
+          "name": "CP3848",
+          "slot": 81
+        },
+        {
+          "name": "CP2001",
+          "slot": 83
+        },
+        {
+          "name": "CP3001",
+          "slot": 84
+        },
+        {
+          "name": "CP3002",
+          "slot": 85
+        },
+        {
+          "name": "CP3011",
+          "slot": 86
+        },
+        {
+          "name": "CP3012",
+          "slot": 87
+        },
+        {
+          "name": "CP3021",
+          "slot": 88
+        },
+        {
+          "name": "CP3041",
+          "slot": 89
+        },
+        {
+          "name": "CP1253",
+          "slot": 90
+        },
+        {
+          "name": "CP1254",
+          "slot": 91
+        },
+        {
+          "name": "CP1256",
+          "slot": 92
+        },
+        {
+          "name": "CP720",
+          "slot": 93
+        },
+        {
+          "name": "CP1258",
+          "slot": 94
+        },
+        {
+          "name": "CP775",
+          "slot": 95
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 32,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 42,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "POS-5890",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 384,
+        "width_mm": 57.5
+      },
+      "name": "POS5890 Series",
+      "notes": "POS-5890 thermal printer series, also marketed under various other names.",
+      "protocol": "escpos",
+      "vendor": "Zjiang"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 36,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 54,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "RP-F10-58mm",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 432,
+        "width_mm": 54.0
+      },
+      "name": "RP-F10",
+      "notes": "Seiko RP-F10 series with 58mm paper",
+      "protocol": "escpos",
+      "vendor": "Seiko"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 72,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "RP-F10-80mm",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "RP-F10",
+      "notes": "Seiko RP-F10 series with 80mm paper",
+      "protocol": "escpos",
+      "vendor": "Seiko"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1251",
+          "slot": 6
+        },
+        {
+          "name": "CP866",
+          "slot": 7
+        },
+        {
+          "name": "CP862",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP1253",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "ISO_8859-1",
+          "slot": 23
+        },
+        {
+          "name": "CP737",
+          "slot": 24
+        },
+        {
+          "name": "CP1257",
+          "slot": 25
+        },
+        {
+          "name": "CP720",
+          "slot": 27
+        },
+        {
+          "name": "CP855",
+          "slot": 28
+        },
+        {
+          "name": "CP857",
+          "slot": 29
+        },
+        {
+          "name": "CP1250",
+          "slot": 30
+        },
+        {
+          "name": "CP775",
+          "slot": 31
+        },
+        {
+          "name": "CP1254",
+          "slot": 32
+        },
+        {
+          "name": "CP1255",
+          "slot": 33
+        },
+        {
+          "name": "CP1256",
+          "slot": 34
+        },
+        {
+          "name": "CP1258",
+          "slot": 35
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 36
+        },
+        {
+          "name": "ISO_8859-3",
+          "slot": 37
+        },
+        {
+          "name": "ISO_8859-4",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-5",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-6",
+          "slot": 40
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 41
+        },
+        {
+          "name": "ISO_8859-8",
+          "slot": 42
+        },
+        {
+          "name": "ISO_8859-9",
+          "slot": 43
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 44
+        },
+        {
+          "name": "CP856",
+          "slot": 46
+        },
+        {
+          "name": "CP874",
+          "slot": 47
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "RP326",
+      "media": {
+        "dpi": 203,
+        "kind": "roll"
+      },
+      "name": "RP326",
+      "protocol": "escpos",
+      "vendor": "Rongta"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1251",
+          "slot": 6
+        },
+        {
+          "name": "CP866",
+          "slot": 7
+        },
+        {
+          "name": "CP862",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP1253",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP864",
+          "slot": 22
+        },
+        {
+          "name": "ISO_8859-1",
+          "slot": 23
+        },
+        {
+          "name": "CP737",
+          "slot": 24
+        },
+        {
+          "name": "CP1257",
+          "slot": 25
+        },
+        {
+          "name": "CP720",
+          "slot": 27
+        },
+        {
+          "name": "CP855",
+          "slot": 28
+        },
+        {
+          "name": "CP857",
+          "slot": 29
+        },
+        {
+          "name": "CP1250",
+          "slot": 30
+        },
+        {
+          "name": "CP775",
+          "slot": 31
+        },
+        {
+          "name": "CP1254",
+          "slot": 32
+        },
+        {
+          "name": "CP1256",
+          "slot": 34
+        },
+        {
+          "name": "CP1258",
+          "slot": 35
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 36
+        },
+        {
+          "name": "ISO_8859-3",
+          "slot": 37
+        },
+        {
+          "name": "ISO_8859-4",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-5",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-6",
+          "slot": 40
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 41
+        },
+        {
+          "name": "ISO_8859-8",
+          "slot": 42
+        },
+        {
+          "name": "ISO_8859-9",
+          "slot": 43
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 44
+        },
+        {
+          "name": "CP856",
+          "slot": 46
+        },
+        {
+          "name": "CP874",
+          "slot": 47
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 21,
+          "index": 3,
+          "name": "Chinese"
+        }
+      ],
+      "id": "RP332",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_mm": 72.0
+      },
+      "name": "RP332",
+      "notes": "A low-cost ESC/POS thermal printer from Rongta with support for 80mm and 58mm paper (defaulting to 80mm). Supports USB, serial, and Ethernet-based connections.",
+      "protocol": "escpos",
+      "vendor": "Rongta"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": true
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP437",
+          "slot": 1
+        },
+        {
+          "name": "CP932",
+          "slot": 2
+        },
+        {
+          "name": "CP437",
+          "slot": 3
+        },
+        {
+          "name": "CP858",
+          "slot": 4
+        },
+        {
+          "name": "CP852",
+          "slot": 5
+        },
+        {
+          "name": "CP860",
+          "slot": 6
+        },
+        {
+          "name": "CP861",
+          "slot": 7
+        },
+        {
+          "name": "CP863",
+          "slot": 8
+        },
+        {
+          "name": "CP865",
+          "slot": 9
+        },
+        {
+          "name": "CP866",
+          "slot": 10
+        },
+        {
+          "name": "CP855",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP862",
+          "slot": 13
+        },
+        {
+          "name": "CP864",
+          "slot": 14
+        },
+        {
+          "name": "CP737",
+          "slot": 15
+        },
+        {
+          "name": "CP851",
+          "slot": 16
+        },
+        {
+          "name": "CP869",
+          "slot": 17
+        },
+        {
+          "name": "CP928",
+          "slot": 18
+        },
+        {
+          "name": "CP772",
+          "slot": 19
+        },
+        {
+          "name": "CP774",
+          "slot": 20
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "CP1252",
+          "slot": 32
+        },
+        {
+          "name": "CP1250",
+          "slot": 33
+        },
+        {
+          "name": "CP1251",
+          "slot": 34
+        },
+        {
+          "name": "CP3840",
+          "slot": 64
+        },
+        {
+          "name": "CP3841",
+          "slot": 65
+        },
+        {
+          "name": "CP3843",
+          "slot": 66
+        },
+        {
+          "name": "CP3844",
+          "slot": 67
+        },
+        {
+          "name": "CP3845",
+          "slot": 68
+        },
+        {
+          "name": "CP3846",
+          "slot": 69
+        },
+        {
+          "name": "CP3847",
+          "slot": 70
+        },
+        {
+          "name": "CP3848",
+          "slot": 71
+        },
+        {
+          "name": "CP1001",
+          "slot": 72
+        },
+        {
+          "name": "CP2001",
+          "slot": 73
+        },
+        {
+          "name": "CP3001",
+          "slot": 74
+        },
+        {
+          "name": "CP3002",
+          "slot": 75
+        },
+        {
+          "name": "CP3011",
+          "slot": 76
+        },
+        {
+          "name": "CP3012",
+          "slot": 77
+        },
+        {
+          "name": "CP3021",
+          "slot": 78
+        },
+        {
+          "name": "CP3041",
+          "slot": 79
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "SP2000",
+      "media": {
+        "dpi": 85,
+        "kind": "roll"
+      },
+      "name": "SP2000 Series",
+      "notes": "Star SP2000 impact printer series with ESC/POS emulation enabled",
+      "protocol": "escpos",
+      "vendor": "Star Micronics"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 64,
+          "index": 2,
+          "name": "Font C"
+        }
+      ],
+      "id": "SRP-S300",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 640,
+        "width_mm": 80.0
+      },
+      "name": "SRP-S300",
+      "notes": "Bixolon SRP-S300 profile",
+      "protocol": "escpos",
+      "vendor": "Bixolon"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP855",
+          "slot": 254
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 32,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 42,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "Sunmi-V2",
+      "media": {
+        "kind": "roll",
+        "width_dots": 384,
+        "width_mm": 57.5
+      },
+      "name": "Sunmi V2",
+      "notes": "Sunmi mini-POS Android device with a built-in Virtual Bluetooth thermal printer.",
+      "protocol": "escpos",
+      "vendor": "Sunmi"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "T-1",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 504,
+        "width_mm": 80.0
+      },
+      "name": "T-1",
+      "notes": "Metapace T-1 Thermal Printer Rev. 1.00",
+      "protocol": "escpos",
+      "vendor": "Metapace"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TEP-200M",
+      "media": {
+        "dpi": 203,
+        "kind": "roll"
+      },
+      "name": "TEP200M Series",
+      "protocol": "escpos",
+      "vendor": "EPOS"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": false,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP850",
+          "slot": 1
+        },
+        {
+          "name": "CP852",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP858",
+          "slot": 6
+        },
+        {
+          "name": "CP866",
+          "slot": 7
+        },
+        {
+          "name": "CP1252",
+          "slot": 8
+        },
+        {
+          "name": "CP862",
+          "slot": 9
+        },
+        {
+          "name": "CP737",
+          "slot": 10
+        },
+        {
+          "name": "CP874",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP1254",
+          "slot": 16
+        },
+        {
+          "name": "CP1250",
+          "slot": 17
+        },
+        {
+          "name": "CP864",
+          "slot": 22
+        },
+        {
+          "name": "CP720",
+          "slot": 23
+        },
+        {
+          "name": "CP1256",
+          "slot": 24
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 26
+        },
+        {
+          "name": "CP775",
+          "slot": 27
+        },
+        {
+          "name": "CP1257",
+          "slot": 28
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 44,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 57,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TH230",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "TH230",
+      "protocol": "escpos",
+      "vendor": "Wincor Nixdorf"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": false,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP850",
+          "slot": 1
+        },
+        {
+          "name": "CP852",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP858",
+          "slot": 6
+        },
+        {
+          "name": "CP866",
+          "slot": 7
+        },
+        {
+          "name": "CP1252",
+          "slot": 8
+        },
+        {
+          "name": "CP862",
+          "slot": 9
+        },
+        {
+          "name": "CP737",
+          "slot": 10
+        },
+        {
+          "name": "CP874",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP1254",
+          "slot": 16
+        },
+        {
+          "name": "CP1250",
+          "slot": 17
+        },
+        {
+          "name": "CP864",
+          "slot": 22
+        },
+        {
+          "name": "CP720",
+          "slot": 23
+        },
+        {
+          "name": "CP1256",
+          "slot": 24
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 26
+        },
+        {
+          "name": "CP775",
+          "slot": 27
+        },
+        {
+          "name": "CP1257",
+          "slot": 28
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 44,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 57,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TH230Plus",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "TH230+",
+      "notes": "TH230+ supports native qr codes and PDF417 codes",
+      "protocol": "escpos",
+      "vendor": "Wincor Nixdorf"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-L90",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 80.0
+      },
+      "name": "TM-L90",
+      "notes": "Epson TM-L90 profile. The standard 80mm paper width version was used here. The code page mapping is documented in the \"TM-L90 Technical Reference Guide\".",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 24,
+          "index": 2,
+          "name": "Kanji"
+        }
+      ],
+      "id": "TM-P80",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "TM-P80",
+      "notes": "Portable printer (48-column mode)",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 60,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 21,
+          "index": 2,
+          "name": "Kanji"
+        }
+      ],
+      "id": "TM-P80-42col",
+      "media": {
+        "kind": "roll",
+        "width_dots": 546,
+        "width_mm": 63.6
+      },
+      "name": "TM-P80 (42 column mode)",
+      "notes": "Portable printer (42-column mode)",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T20II",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "TM-T20II",
+      "notes": "Epson TM-T20II profile",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 60,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T20II-42col",
+      "media": {
+        "kind": "roll",
+        "width_dots": 546,
+        "width_mm": 68.3
+      },
+      "name": "TM-T20II (42 column mode)",
+      "notes": "Epson TM-T20II profile (42 column mode)",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T20III",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 80.0
+      },
+      "name": "TM-T20III",
+      "notes": "Epson TM-T20III, 80mm thermal receipt printer. Feature support is close to the TM-T20II/T88 generation. Default code page PC437, default international character set USA. Epson pages 11 (PC851), 20/21/26 (Thai) and 42/43 (PC1118/PC1119) are omitted for lack of an unambiguous codec mapping.",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T70",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 79.5
+      },
+      "name": "TM-T70",
+      "notes": "Epson TM-T70 ANK (alphanumeric) model.",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 48,
+          "index": 97,
+          "name": "Special Font A"
+        },
+        {
+          "columns": 64,
+          "index": 98,
+          "name": "Special Font B"
+        }
+      ],
+      "id": "TM-T70-SA",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 79.5
+      },
+      "name": "TM-T70 South Asia",
+      "notes": "Epson TM-T70 South Asia model. This model is 203dpi so it prints more columns per line than the ANK model. It also supports different character fonts (ESC M) and code pages (ESC t) than the ANK model.",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T70II",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 79.5
+      },
+      "name": "TM-T70II",
+      "notes": "Epson TM-T70II ANK (alphanumeric) model. The TM-T70II supports different code pages (ESC t) than the original TM-T70. This model does not support Kanji fonts (FS &).",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T70II-CH",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 79.5
+      },
+      "name": "TM-T70II Chinese",
+      "notes": "Epson TM-T70II Chinese models. This profile applies to both Traditional Chinese and Simplified Chinese models. These models are 203dpi so they print more columns per line than the ANK model. They also support the same character fonts (ESC M) and code pages (ESC t) as the ANK model but they each have different Kanji fonts (FS &) than the other. The Traditional Chinese model uses Big5 for Kanji encoding and the Simplified Chinese model uses GB18030-2022 Level 2.",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 34,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 46,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T70II-CH-58mm",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 416,
+        "width_mm": 57.5
+      },
+      "name": "TM-T70II Traditional Chinese",
+      "notes": "Epson TM-T70II Traditional Chinese model with 58mm paper. Only the Traditional Chinese model supports both 58mm and 80mm paper, other models support only 80mm paper.",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 48,
+          "index": 97,
+          "name": "Special Font A"
+        },
+        {
+          "columns": 64,
+          "index": 98,
+          "name": "Special Font B"
+        }
+      ],
+      "id": "TM-T70II-SA",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 79.5
+      },
+      "name": "TM-T70II South Asia",
+      "notes": "Epson TM-T70 South Asia model. This model supports different character fonts (ESC M) than the Chinese models and does not support code page 255 (User-Defined Page) or Kanji fonts (FS &).",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T88II",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 72.0
+      },
+      "name": "TM-T88II",
+      "notes": "Epson TM-T88II profile. The specs where taken from a TM-T88IIP machine (I assume the P just stands for parallel port). The standart 80mm paper width version was used here. There is also a custom 58mm factory option. If you are using the custom version change media width to 50.8mm and 360px accordingly. This printer is discontinued by the Vendor and has similar feature support to the TM-T88III. The code page mapping is documented in the \"TM-T88II/T88III Technical Reference Guide\".",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1251",
+          "slot": 6
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP862",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T88III",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 80.0
+      },
+      "name": "TM-T88III",
+      "notes": "Epson TM-T88III profile. This printer has similar feature support to the TM-T88II. The code page mapping is documented in the \"TM-T88II/T88III Technical Reference Guide\".",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T88IV",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 80.0
+      },
+      "name": "TM-T88IV",
+      "notes": "Epson TM-T88IV profile",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T88IV-SA",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 80.0
+      },
+      "name": "TM-T88IV South Asia",
+      "notes": "Epson TM-T88IV profile (South Asia models)",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-T88V",
+      "media": {
+        "dpi": 180,
+        "kind": "roll",
+        "width_dots": 512,
+        "width_mm": 80.0
+      },
+      "name": "TM-T88V",
+      "notes": "Epson TM-T88V profile",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": true,
+        "bit_image_raster": false,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-U220",
+      "media": {
+        "kind": "roll",
+        "width_dots": 400,
+        "width_mm": 63.4
+      },
+      "name": "TM-U220",
+      "notes": "Two-color impact printer with 80mm output",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": true,
+        "bit_image_raster": false,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TM-U220B",
+      "media": {
+        "kind": "roll",
+        "width_dots": 400,
+        "width_mm": 63.4
+      },
+      "name": "TM-U220B",
+      "notes": "Two-color impact printer with 76mm output",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 57,
+          "index": 1,
+          "name": "Font B"
+        },
+        {
+          "columns": 64,
+          "index": 2,
+          "name": "Font C"
+        }
+      ],
+      "id": "TM-m30III",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 80.0
+      },
+      "name": "TM-m30III",
+      "notes": "Epson TM-m30III profile. Tested with a TM-m30III (112) (SKU C31CK50112), which is the standard model, black, EU, without WiFi/Bluetooth support, using 80mm paper.",
+      "protocol": "escpos",
+      "vendor": "Epson"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": true
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP437",
+          "slot": 1
+        },
+        {
+          "name": "CP932",
+          "slot": 2
+        },
+        {
+          "name": "CP437",
+          "slot": 3
+        },
+        {
+          "name": "CP858",
+          "slot": 4
+        },
+        {
+          "name": "CP852",
+          "slot": 5
+        },
+        {
+          "name": "CP860",
+          "slot": 6
+        },
+        {
+          "name": "CP861",
+          "slot": 7
+        },
+        {
+          "name": "CP863",
+          "slot": 8
+        },
+        {
+          "name": "CP865",
+          "slot": 9
+        },
+        {
+          "name": "CP866",
+          "slot": 10
+        },
+        {
+          "name": "CP855",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP862",
+          "slot": 13
+        },
+        {
+          "name": "CP864",
+          "slot": 14
+        },
+        {
+          "name": "CP737",
+          "slot": 15
+        },
+        {
+          "name": "CP851",
+          "slot": 16
+        },
+        {
+          "name": "CP869",
+          "slot": 17
+        },
+        {
+          "name": "CP928",
+          "slot": 18
+        },
+        {
+          "name": "CP772",
+          "slot": 19
+        },
+        {
+          "name": "CP774",
+          "slot": 20
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "CP1252",
+          "slot": 32
+        },
+        {
+          "name": "CP1250",
+          "slot": 33
+        },
+        {
+          "name": "CP1251",
+          "slot": 34
+        },
+        {
+          "name": "CP3840",
+          "slot": 64
+        },
+        {
+          "name": "CP3841",
+          "slot": 65
+        },
+        {
+          "name": "CP3843",
+          "slot": 66
+        },
+        {
+          "name": "CP3844",
+          "slot": 67
+        },
+        {
+          "name": "CP3845",
+          "slot": 68
+        },
+        {
+          "name": "CP3846",
+          "slot": 69
+        },
+        {
+          "name": "CP3847",
+          "slot": 70
+        },
+        {
+          "name": "CP3848",
+          "slot": 71
+        },
+        {
+          "name": "CP1001",
+          "slot": 72
+        },
+        {
+          "name": "CP2001",
+          "slot": 73
+        },
+        {
+          "name": "CP3001",
+          "slot": 74
+        },
+        {
+          "name": "CP3002",
+          "slot": 75
+        },
+        {
+          "name": "CP3011",
+          "slot": 76
+        },
+        {
+          "name": "CP3012",
+          "slot": 77
+        },
+        {
+          "name": "CP3021",
+          "slot": 78
+        },
+        {
+          "name": "CP3041",
+          "slot": 79
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TSP600",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 576,
+        "width_mm": 72.0
+      },
+      "name": "TSP600 Series",
+      "notes": "Star TSP600 thermal printer series with ESC/POS emulation enabled",
+      "protocol": "escpos",
+      "vendor": "Star Micronics"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": true
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP437",
+          "slot": 1
+        },
+        {
+          "name": "CP932",
+          "slot": 2
+        },
+        {
+          "name": "CP437",
+          "slot": 3
+        },
+        {
+          "name": "CP858",
+          "slot": 4
+        },
+        {
+          "name": "CP852",
+          "slot": 5
+        },
+        {
+          "name": "CP860",
+          "slot": 6
+        },
+        {
+          "name": "CP861",
+          "slot": 7
+        },
+        {
+          "name": "CP863",
+          "slot": 8
+        },
+        {
+          "name": "CP865",
+          "slot": 9
+        },
+        {
+          "name": "CP866",
+          "slot": 10
+        },
+        {
+          "name": "CP855",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP862",
+          "slot": 13
+        },
+        {
+          "name": "CP864",
+          "slot": 14
+        },
+        {
+          "name": "CP737",
+          "slot": 15
+        },
+        {
+          "name": "CP851",
+          "slot": 16
+        },
+        {
+          "name": "CP869",
+          "slot": 17
+        },
+        {
+          "name": "CP928",
+          "slot": 18
+        },
+        {
+          "name": "CP772",
+          "slot": 19
+        },
+        {
+          "name": "CP774",
+          "slot": 20
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "CP1252",
+          "slot": 32
+        },
+        {
+          "name": "CP1250",
+          "slot": 33
+        },
+        {
+          "name": "CP1251",
+          "slot": 34
+        },
+        {
+          "name": "CP3840",
+          "slot": 64
+        },
+        {
+          "name": "CP3841",
+          "slot": 65
+        },
+        {
+          "name": "CP3843",
+          "slot": 66
+        },
+        {
+          "name": "CP3844",
+          "slot": 67
+        },
+        {
+          "name": "CP3845",
+          "slot": 68
+        },
+        {
+          "name": "CP3846",
+          "slot": 69
+        },
+        {
+          "name": "CP3847",
+          "slot": 70
+        },
+        {
+          "name": "CP3848",
+          "slot": 71
+        },
+        {
+          "name": "CP1001",
+          "slot": 72
+        },
+        {
+          "name": "CP2001",
+          "slot": 73
+        },
+        {
+          "name": "CP3001",
+          "slot": 74
+        },
+        {
+          "name": "CP3002",
+          "slot": 75
+        },
+        {
+          "name": "CP3011",
+          "slot": 76
+        },
+        {
+          "name": "CP3012",
+          "slot": 77
+        },
+        {
+          "name": "CP3021",
+          "slot": 78
+        },
+        {
+          "name": "CP3041",
+          "slot": 79
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TSP800",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 833,
+        "width_mm": 104.0
+      },
+      "name": "TSP800 Series",
+      "notes": "Star TSP800 thermal printer series with ESC/POS emulation enabled",
+      "protocol": "escpos",
+      "vendor": "Star Micronics"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": true
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP437",
+          "slot": 1
+        },
+        {
+          "name": "CP932",
+          "slot": 2
+        },
+        {
+          "name": "CP437",
+          "slot": 3
+        },
+        {
+          "name": "CP858",
+          "slot": 4
+        },
+        {
+          "name": "CP852",
+          "slot": 5
+        },
+        {
+          "name": "CP860",
+          "slot": 6
+        },
+        {
+          "name": "CP861",
+          "slot": 7
+        },
+        {
+          "name": "CP863",
+          "slot": 8
+        },
+        {
+          "name": "CP865",
+          "slot": 9
+        },
+        {
+          "name": "CP866",
+          "slot": 10
+        },
+        {
+          "name": "CP855",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP862",
+          "slot": 13
+        },
+        {
+          "name": "CP864",
+          "slot": 14
+        },
+        {
+          "name": "CP737",
+          "slot": 15
+        },
+        {
+          "name": "CP851",
+          "slot": 16
+        },
+        {
+          "name": "CP869",
+          "slot": 17
+        },
+        {
+          "name": "CP928",
+          "slot": 18
+        },
+        {
+          "name": "CP772",
+          "slot": 19
+        },
+        {
+          "name": "CP774",
+          "slot": 20
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "CP1252",
+          "slot": 32
+        },
+        {
+          "name": "CP1250",
+          "slot": 33
+        },
+        {
+          "name": "CP1251",
+          "slot": 34
+        },
+        {
+          "name": "CP3840",
+          "slot": 64
+        },
+        {
+          "name": "CP3841",
+          "slot": 65
+        },
+        {
+          "name": "CP3843",
+          "slot": 66
+        },
+        {
+          "name": "CP3844",
+          "slot": 67
+        },
+        {
+          "name": "CP3845",
+          "slot": 68
+        },
+        {
+          "name": "CP3846",
+          "slot": 69
+        },
+        {
+          "name": "CP3847",
+          "slot": 70
+        },
+        {
+          "name": "CP3848",
+          "slot": 71
+        },
+        {
+          "name": "CP1001",
+          "slot": 72
+        },
+        {
+          "name": "CP2001",
+          "slot": 73
+        },
+        {
+          "name": "CP3001",
+          "slot": 74
+        },
+        {
+          "name": "CP3002",
+          "slot": 75
+        },
+        {
+          "name": "CP3011",
+          "slot": 76
+        },
+        {
+          "name": "CP3012",
+          "slot": 77
+        },
+        {
+          "name": "CP3021",
+          "slot": 78
+        },
+        {
+          "name": "CP3041",
+          "slot": 79
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "TUP500",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_mm": 80.0
+      },
+      "name": "TUP500 Series",
+      "notes": "Star TUP500 thermal printer series with ESC/POS emulation enabled",
+      "protocol": "escpos",
+      "vendor": "Star Micronics"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": true,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "KATAKANA",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 11
+        },
+        {
+          "name": "CP866",
+          "slot": 12
+        },
+        {
+          "name": "CP852",
+          "slot": 13
+        },
+        {
+          "name": "CP858",
+          "slot": 14
+        },
+        {
+          "name": "CP1251",
+          "slot": 18
+        },
+        {
+          "name": "CP1257",
+          "slot": 20
+        },
+        {
+          "name": "CP864",
+          "slot": 22
+        },
+        {
+          "name": "CP1001",
+          "slot": 23
+        },
+        {
+          "name": "CP857",
+          "slot": 24
+        },
+        {
+          "name": "CP862",
+          "slot": 25
+        },
+        {
+          "name": "CP869",
+          "slot": 27
+        },
+        {
+          "name": "CP851",
+          "slot": 28
+        },
+        {
+          "name": "CP737",
+          "slot": 29
+        },
+        {
+          "name": "CP871",
+          "slot": 30
+        },
+        {
+          "name": "CP1256",
+          "slot": 31
+        },
+        {
+          "name": "CP1258",
+          "slot": 32
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 48,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 64,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "YHD-8390",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 640,
+        "width_mm": 80.0
+      },
+      "name": "YHD-8390",
+      "notes": "YHDAA YHD-8390 thermal printer profile\nCodepage changing most likely work only with the factory/vendor provided software.",
+      "protocol": "escpos",
+      "vendor": "YHDAA Shenzhen Yuhengda Technology Co., Ltd."
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": false,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 32,
+          "index": 0,
+          "name": "Font A"
+        }
+      ],
+      "id": "ZJ-5870",
+      "media": {
+        "dpi": 203,
+        "kind": "roll",
+        "width_dots": 384,
+        "width_mm": 48.0
+      },
+      "name": "ZJ-5870 Thermal Receipt Printer",
+      "notes": "ESC/POS Profile for ZiJiang ZJ-5870 Thermal Receipt Printer, which may be branded AGPtEK or Esky, and identifies itself as a POS-58 Thermal Printer on selftest. This profile is suitable for alphanumberic character mode, but is untested on Chinese character mode. (Change modes by holding down feed button during power-on until the mode LED turns off, then release immediately.)",
+      "protocol": "escpos",
+      "vendor": "ZiJiang"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP851",
+          "slot": 11
+        },
+        {
+          "name": "CP853",
+          "slot": 12
+        },
+        {
+          "name": "CP857",
+          "slot": 13
+        },
+        {
+          "name": "CP737",
+          "slot": 14
+        },
+        {
+          "name": "ISO_8859-7",
+          "slot": 15
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        },
+        {
+          "name": "CP874",
+          "slot": 21
+        },
+        {
+          "name": "TCVN-3-1",
+          "slot": 30
+        },
+        {
+          "name": "TCVN-3-2",
+          "slot": 31
+        },
+        {
+          "name": "CP720",
+          "slot": 32
+        },
+        {
+          "name": "CP775",
+          "slot": 33
+        },
+        {
+          "name": "CP855",
+          "slot": 34
+        },
+        {
+          "name": "CP861",
+          "slot": 35
+        },
+        {
+          "name": "CP862",
+          "slot": 36
+        },
+        {
+          "name": "CP864",
+          "slot": 37
+        },
+        {
+          "name": "CP869",
+          "slot": 38
+        },
+        {
+          "name": "ISO_8859-2",
+          "slot": 39
+        },
+        {
+          "name": "ISO_8859-15",
+          "slot": 40
+        },
+        {
+          "name": "CP1098",
+          "slot": 41
+        },
+        {
+          "name": "CP774",
+          "slot": 42
+        },
+        {
+          "name": "CP772",
+          "slot": 43
+        },
+        {
+          "name": "CP1125",
+          "slot": 44
+        },
+        {
+          "name": "CP1250",
+          "slot": 45
+        },
+        {
+          "name": "CP1251",
+          "slot": 46
+        },
+        {
+          "name": "CP1253",
+          "slot": 47
+        },
+        {
+          "name": "CP1254",
+          "slot": 48
+        },
+        {
+          "name": "CP1255",
+          "slot": 49
+        },
+        {
+          "name": "CP1256",
+          "slot": 50
+        },
+        {
+          "name": "CP1257",
+          "slot": 51
+        },
+        {
+          "name": "CP1258",
+          "slot": 52
+        },
+        {
+          "name": "RK1048",
+          "slot": 53
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "default",
+      "media": {
+        "kind": "roll"
+      },
+      "name": "Default",
+      "notes": "Default ESC/POS profile, suitable for standards-compliant or Epson-branded printers. This profile allows the use of standard ESC/POS features, and can encode a variety of code pages.",
+      "protocol": "escpos",
+      "vendor": "Generic"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": true
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 1
+        },
+        {
+          "name": "CP932",
+          "slot": 2
+        },
+        {
+          "name": "CP437",
+          "slot": 3
+        },
+        {
+          "name": "CP858",
+          "slot": 4
+        },
+        {
+          "name": "CP852",
+          "slot": 5
+        },
+        {
+          "name": "CP860",
+          "slot": 6
+        },
+        {
+          "name": "CP861",
+          "slot": 7
+        },
+        {
+          "name": "CP863",
+          "slot": 8
+        },
+        {
+          "name": "CP865",
+          "slot": 9
+        },
+        {
+          "name": "CP866",
+          "slot": 10
+        },
+        {
+          "name": "CP855",
+          "slot": 11
+        },
+        {
+          "name": "CP857",
+          "slot": 12
+        },
+        {
+          "name": "CP862",
+          "slot": 13
+        },
+        {
+          "name": "CP864",
+          "slot": 14
+        },
+        {
+          "name": "CP737",
+          "slot": 15
+        },
+        {
+          "name": "CP851",
+          "slot": 16
+        },
+        {
+          "name": "CP869",
+          "slot": 17
+        },
+        {
+          "name": "CP928",
+          "slot": 18
+        },
+        {
+          "name": "CP772",
+          "slot": 19
+        },
+        {
+          "name": "CP774",
+          "slot": 20
+        },
+        {
+          "name": "CP1252",
+          "slot": 32
+        },
+        {
+          "name": "CP1250",
+          "slot": 33
+        },
+        {
+          "name": "CP1251",
+          "slot": 34
+        },
+        {
+          "name": "CP3840",
+          "slot": 64
+        },
+        {
+          "name": "CP3841",
+          "slot": 65
+        },
+        {
+          "name": "CP3843",
+          "slot": 66
+        },
+        {
+          "name": "CP3844",
+          "slot": 67
+        },
+        {
+          "name": "CP3845",
+          "slot": 68
+        },
+        {
+          "name": "CP3846",
+          "slot": 69
+        },
+        {
+          "name": "CP3847",
+          "slot": 70
+        },
+        {
+          "name": "CP3848",
+          "slot": 71
+        },
+        {
+          "name": "CP1001",
+          "slot": 72
+        },
+        {
+          "name": "CP2001",
+          "slot": 73
+        },
+        {
+          "name": "CP3001",
+          "slot": 74
+        },
+        {
+          "name": "CP3002",
+          "slot": 75
+        },
+        {
+          "name": "CP3011",
+          "slot": 76
+        },
+        {
+          "name": "CP3012",
+          "slot": 77
+        },
+        {
+          "name": "CP3021",
+          "slot": 78
+        },
+        {
+          "name": "CP3041",
+          "slot": 79
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "mcPrint",
+      "media": {
+        "kind": "roll"
+      },
+      "name": "Star mcPrint2/mcPrint3",
+      "notes": "Star mcPrint2/mcPrint3 printers. Technical documentation is in the \"StarPRNT Command specifications Rev. 2.40\" document, which can be found online.",
+      "protocol": "escpos",
+      "vendor": "Star Micronics"
+    },
+    {
+      "caps": {
+        "barcode_a": true,
+        "barcode_b": true,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "cut_full": true,
+        "cut_partial": true,
+        "graphics": true,
+        "high_density": true,
+        "pdf417": true,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": true,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        },
+        {
+          "name": "CP932",
+          "slot": 1
+        },
+        {
+          "name": "CP850",
+          "slot": 2
+        },
+        {
+          "name": "CP860",
+          "slot": 3
+        },
+        {
+          "name": "CP863",
+          "slot": 4
+        },
+        {
+          "name": "CP865",
+          "slot": 5
+        },
+        {
+          "name": "CP1252",
+          "slot": 16
+        },
+        {
+          "name": "CP866",
+          "slot": 17
+        },
+        {
+          "name": "CP852",
+          "slot": 18
+        },
+        {
+          "name": "CP858",
+          "slot": 19
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "safe",
+      "media": {
+        "kind": "roll"
+      },
+      "name": "Safe",
+      "notes": "Default \"safe\" ESC/POS profile, suitable for standards-compliant or Epson-branded printers. This profile is similar to the \"generic\" profile, but has a lot less codepages to avoid encoding errors.",
+      "protocol": "escpos",
+      "vendor": "Generic"
+    },
+    {
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "cut_full": false,
+        "cut_partial": false,
+        "graphics": false,
+        "high_density": true,
+        "pdf417": false,
+        "pulse_bel": false,
+        "pulse_standard": true,
+        "qr": false,
+        "star_commands": false
+      },
+      "code_pages": [
+        {
+          "name": "CP437",
+          "slot": 0
+        }
+      ],
+      "fonts": [
+        {
+          "columns": 42,
+          "index": 0,
+          "name": "Font A"
+        },
+        {
+          "columns": 56,
+          "index": 1,
+          "name": "Font B"
+        }
+      ],
+      "id": "simple",
+      "media": {
+        "kind": "roll"
+      },
+      "name": "Simple",
+      "notes": "A profile for use in printers with unknown or poor compatibility. This profile indicates that a small number of features are supported, so that commands are not sent a printer that is unlikely to understand them.",
+      "protocol": "escpos",
+      "vendor": "Generic"
+    }
+  ],
+  "source": "receipt-print-hq/escpos-printer-db@e5bd45da2ae535d3874f9da94f355b4db4733344 (CC-BY-4.0)"
+}

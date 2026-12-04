@@ -1,0 +1,172 @@
+//! Development tasks. Run with `cargo xtask <task>`.
+//!
+//! - `profiles [--input FILE]`: regenerate `escpos.json` from escpos-printer-db
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use serde_json::{Map, Value, json};
+
+/// escpos-printer-db commit the bundled profiles are generated from.
+const ESCPOS_DB_COMMIT: &str = "e5bd45da2ae535d3874f9da94f355b4db4733344";
+const ESCPOS_DB_REPO: &str = "receipt-print-hq/escpos-printer-db";
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("profiles") => profiles(&args[1..]),
+        _ => {
+            eprintln!("usage: cargo xtask profiles [--input FILE]");
+            return ExitCode::FAILURE;
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn core_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("crates")
+        .join("slipkit-core")
+}
+
+/// Converts escpos-printer-db's `dist/capabilities.json` into slipkit's
+/// profile format.
+fn profiles(args: &[String]) -> Result<()> {
+    let raw = match args {
+        [flag, path] if flag == "--input" => std::fs::read_to_string(path)?,
+        [] => download_capabilities()?,
+        _ => return Err("usage: cargo xtask profiles [--input FILE]".into()),
+    };
+    let database: Value = serde_json::from_str(&raw)?;
+    let source_profiles = database["profiles"]
+        .as_object()
+        .ok_or("capabilities.json has no `profiles` object")?;
+
+    let mut profiles = Vec::with_capacity(source_profiles.len());
+    for (id, source) in source_profiles {
+        profiles.push(convert_profile(id, source).map_err(|e| format!("profile {id}: {e}"))?);
+    }
+
+    let output = json!({
+        "source": format!("{ESCPOS_DB_REPO}@{ESCPOS_DB_COMMIT} (CC-BY-4.0)"),
+        "profiles": profiles,
+    });
+    let path = core_dir().join("data/profiles/escpos.json");
+    write_json(&path, &output)?;
+
+    // Fails here, not at runtime, if the conversion drifts from the Rust types.
+    let check: Vec<slipkit_core::Profile> = serde_json::from_value(output["profiles"].clone())?;
+    println!("wrote {} profiles to {}", check.len(), path.display());
+    Ok(())
+}
+
+fn download_capabilities() -> Result<String> {
+    let url = format!(
+        "https://raw.githubusercontent.com/{ESCPOS_DB_REPO}/{ESCPOS_DB_COMMIT}/dist/capabilities.json"
+    );
+    let output = Command::new("curl").args(["-fsSL", &url]).output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "curl failed for {url}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+fn convert_profile(id: &str, source: &Value) -> Result<Value> {
+    let text =
+        |key: &str| -> String { source[key].as_str().unwrap_or_default().trim().to_string() };
+    let feature = |key: &str| -> Result<bool> {
+        source["features"][key]
+            .as_bool()
+            .ok_or_else(|| format!("missing feature flag `{key}`").into())
+    };
+
+    let mut fonts: Vec<Value> = object(&source["fonts"])?
+        .iter()
+        .map(|(index, font)| -> Result<Value> {
+            Ok(json!({
+                "index": index.parse::<u8>()?,
+                "name": font["name"].as_str().unwrap_or_default(),
+                "columns": font["columns"].as_u64().ok_or("font without columns")?,
+            }))
+        })
+        .collect::<Result<_>>()?;
+    fonts.sort_by_key(|font| font["index"].as_u64());
+
+    let mut code_pages: Vec<Value> = object(&source["codePages"])?
+        .iter()
+        .filter(|(_, name)| name.as_str() != Some("Unknown"))
+        .map(|(slot, name)| -> Result<Value> {
+            Ok(json!({ "slot": slot.parse::<u8>()?, "name": name }))
+        })
+        .collect::<Result<_>>()?;
+    code_pages.sort_by_key(|page| page["slot"].as_u64());
+
+    let media = &source["media"];
+    let mut converted_media = Map::new();
+    converted_media.insert("kind".into(), json!("roll"));
+    if let Some(dpi) = media["dpi"].as_u64() {
+        converted_media.insert("dpi".into(), json!(dpi));
+    }
+    if let Some(mm) = media["width"]["mm"].as_f64() {
+        converted_media.insert("width_mm".into(), json!(mm));
+    }
+    if let Some(dots) = media["width"]["pixels"].as_u64() {
+        converted_media.insert("width_dots".into(), json!(dots));
+    }
+
+    let mut profile = json!({
+        "id": id,
+        "name": text("name"),
+        "vendor": text("vendor"),
+        "protocol": "escpos",
+        "media": converted_media,
+        "fonts": fonts,
+        "code_pages": code_pages,
+        "caps": {
+            "barcode_a": feature("barcodeA")?,
+            "barcode_b": feature("barcodeB")?,
+            "bit_image_column": feature("bitImageColumn")?,
+            "bit_image_raster": feature("bitImageRaster")?,
+            "graphics": feature("graphics")?,
+            "high_density": feature("highDensity")?,
+            "qr": feature("qrCode")?,
+            "pdf417": feature("pdf417Code")?,
+            "cut_full": feature("paperFullCut")?,
+            "cut_partial": feature("paperPartCut")?,
+            "pulse_standard": feature("pulseStandard")?,
+            "pulse_bel": feature("pulseBel")?,
+            "star_commands": feature("starCommands")?,
+        },
+    });
+    let notes = text("notes");
+    if !notes.is_empty() {
+        profile["notes"] = json!(notes);
+    }
+    Ok(profile)
+}
+
+fn object(value: &Value) -> Result<&Map<String, Value>> {
+    value.as_object().ok_or_else(|| "expected an object".into())
+}
+
+/// Writes indented JSON with a trailing newline.
+fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
+    let mut text = serde_json::to_string_pretty(value)?;
+    text.push('\n');
+    std::fs::write(path, text)?;
+    Ok(())
+}
