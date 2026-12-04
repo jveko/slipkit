@@ -1,4 +1,5 @@
-//! ESC/POS decoding, and the round-trip property `decode(encode(ops)) == ops`.
+//! ESC/POS decoding, and the round-trip property
+//! `decode(encode(ops)) == merge_text(ops)`.
 #![cfg(feature = "builtin-profiles")]
 
 use proptest::prelude::*;
@@ -76,17 +77,36 @@ fn truncated_input_does_not_panic() {
 }
 
 fn text() -> impl Strategy<Value = String> {
-    // ASCII plus characters CP437 can print.
+    // ASCII plus characters every page in `code_page` can print. Never empty:
+    // empty text encodes to no bytes, so it cannot come back.
     proptest::string::string_regex("[ -~éèüñÅ£¥ßµ±°]{1,24}").unwrap()
 }
 
-fn op() -> impl Strategy<Value = Op> {
-    let barcode = (text_ascii(), any::<u8>(), hri()).prop_map(|(data, height, hri)| Op::Barcode {
-        kind: BarcodeKind::Code128,
+/// TM-T88V slots holding CP437, CP850 and CP1252.
+fn code_page() -> impl Strategy<Value = u8> {
+    prop_oneof![Just(0u8), Just(2), Just(16)]
+}
+
+fn barcode() -> impl Strategy<Value = Op> {
+    let kind_and_data = prop_oneof![
+        (Just(BarcodeKind::Upca), "[0-9]{11,12}"),
+        (Just(BarcodeKind::Ean13), "[0-9]{12,13}"),
+        (Just(BarcodeKind::Ean8), "[0-9]{7,8}"),
+        (Just(BarcodeKind::Code39), "[0-9A-Z \\-.$/+%]{1,40}"),
+        (Just(BarcodeKind::Itf), "([0-9]{2}){1,20}"),
+        (Just(BarcodeKind::Code128), "[ -~]{1,40}"),
+    ];
+    (kind_and_data, any::<u8>(), hri()).prop_map(|((kind, data), height, hri)| Op::Barcode {
+        kind,
         data,
         height,
         hri,
-    });
+    })
+}
+
+/// Every operation the encoder emits. `Op::Unknown` is left out: its raw
+/// bytes may parse as known commands, so it has no inverse.
+fn op() -> impl Strategy<Value = Op> {
     let bitmap = (1u16..=8, 1u16..=16)
         .prop_flat_map(|(width_bytes, height)| {
             let len = usize::from(width_bytes) * usize::from(height);
@@ -109,6 +129,7 @@ fn op() -> impl Strategy<Value = Op> {
         .prop_map(Op::Align),
         any::<u8>().prop_map(Op::LineSpacing),
         Just(Op::LineSpacingDefault),
+        code_page().prop_map(Op::CodePage),
         text().prop_map(Op::Text),
         Just(Op::LineFeed),
         any::<u8>().prop_map(Op::FeedLines),
@@ -119,7 +140,7 @@ fn op() -> impl Strategy<Value = Op> {
             module,
             ecc
         }),
-        barcode,
+        barcode(),
         prop_oneof![Just(CutMode::Full), Just(CutMode::Partial)].prop_map(Op::Cut),
         (prop_oneof![Just(2u8), Just(5u8)], 0u16..=255, 0u16..=255).prop_map(|(pin, on, off)| {
             Op::Drawer {

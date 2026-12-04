@@ -609,6 +609,86 @@ mod tests {
         assert_eq!(bytes(&[Op::Align(TextAlign::Right)]), [0x1B, 0x61, 2]);
     }
 
+    /// One sample per operation. The match stops compiling when `Op` gains a
+    /// variant, and indexing fails until it has a sample here; give it a
+    /// strategy in the round-trip property in `tests/escpos.rs` too.
+    #[test]
+    fn every_operation_round_trips() {
+        let samples = vec![
+            Op::Init,
+            Op::Bold(true),
+            Op::Underline(true),
+            Op::Invert(true),
+            Op::Size {
+                width: 2,
+                height: 2,
+            },
+            Op::Font(Font::B),
+            Op::Align(TextAlign::Center),
+            Op::LineSpacing(48),
+            Op::LineSpacingDefault,
+            Op::CodePage(16),
+            Op::Text("café".into()),
+            Op::LineFeed,
+            Op::FeedLines(2),
+            Op::FeedDots(30),
+            Op::Raster(Bitmap::from_data(8, 1, vec![0xA5]).unwrap()),
+            Op::Qr {
+                data: "x".into(),
+                module: 4,
+                ecc: Ecc::H,
+            },
+            Op::Barcode {
+                kind: BarcodeKind::Ean8,
+                data: "1234567".into(),
+                height: 60,
+                hri: Hri::Below,
+            },
+            Op::Cut(CutMode::Full),
+            Op::Drawer {
+                pin: 2,
+                on_ms: 100,
+                off_ms: 500,
+            },
+        ];
+        let mut seen = [false; 19];
+        for op in &samples {
+            let index = match op {
+                Op::Init => 0,
+                Op::Bold(_) => 1,
+                Op::Underline(_) => 2,
+                Op::Invert(_) => 3,
+                Op::Size { .. } => 4,
+                Op::Font(_) => 5,
+                Op::Align(_) => 6,
+                Op::LineSpacing(_) => 7,
+                Op::LineSpacingDefault => 8,
+                Op::CodePage(_) => 9,
+                Op::Text(_) => 10,
+                Op::LineFeed => 11,
+                Op::FeedLines(_) => 12,
+                Op::FeedDots(_) => 13,
+                Op::Raster(_) => 14,
+                Op::Qr { .. } => 15,
+                Op::Barcode { .. } => 16,
+                Op::Cut(_) => 17,
+                Op::Drawer { .. } => 18,
+                // Raw bytes may parse as known commands, so there is no inverse.
+                Op::Unknown(_) => unreachable!("unknown bytes do not round-trip"),
+            };
+            seen[index] = true;
+        }
+        assert!(
+            seen.iter().all(|seen| *seen),
+            "every operation has a sample"
+        );
+        let printer = tm_t88v();
+        assert_eq!(
+            decode(&encode(&samples, &printer).unwrap(), &printer),
+            samples
+        );
+    }
+
     #[test]
     fn line_spacing_commands() {
         assert_eq!(bytes(&[Op::LineSpacing(48)]), [0x1B, 0x33, 48]);
