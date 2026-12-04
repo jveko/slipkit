@@ -1,4 +1,7 @@
-//! Grid sizing and mapping from document styles to taffy styles.
+//! Sizes the print grid and maps document styles to taffy styles.
+//!
+//! Taffy consumes these styles during layout. It never appears in slipkit's
+//! public API.
 
 use taffy::style::{
     AlignItems as TaffyAlignItems, Dimension, FlexDirection, JustifyContent, LengthPercentage,
@@ -12,7 +15,11 @@ use crate::model::{
     AlignItems, Barcode, BarcodeKind, Ecc, Font, Hri, Justify, Length, Node, Style,
 };
 
-/// Native grid width for a profile: columns of font A multiplied by its cell.
+/// Returns the native grid width for a profile, in dots.
+///
+/// Font A's column count times its cell width, capped at the paper width when
+/// the profile reports one. Without a column count for font A, the paper width
+/// or 384 dots when that is unknown sets the column count.
 pub(super) fn grid_width(profile: &Profile) -> u16 {
     let cell = profile.cell(Font::A).width.max(1);
     let width_dots = profile.media.width_dots;
@@ -30,7 +37,7 @@ pub(super) fn grid_width(profile: &Profile) -> u16 {
     }
 }
 
-/// The style carried by a node, or `None` for a control node.
+/// Returns the style carried by a node, or `None` for a control node.
 pub(super) fn node_style(node: &Node) -> Option<&Style> {
     match node {
         Node::Column(container) | Node::Row(container) => Some(&container.style),
@@ -166,7 +173,7 @@ pub(super) fn taffy_style(
     mapped
 }
 
-/// Estimated symbol width of a barcode in dots.
+/// Estimates the symbol width of a barcode in dots.
 fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
     let chars = u32::try_from(data.chars().count()).unwrap_or(u32::MAX);
     let modules = match kind {
@@ -186,7 +193,7 @@ fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
     modules.saturating_mul(3).min(u32::from(u16::MAX)) as u16
 }
 
-/// Width and height of a QR symbol in dots.
+/// Returns the side length of a square QR symbol in dots.
 fn qr_size(data: &str, ecc: Ecc, module: u8) -> u16 {
     let modules = crate::qr::module_count(ecc, data.len());
     u32::from(module)
@@ -194,7 +201,8 @@ fn qr_size(data: &str, ecc: Ecc, module: u8) -> u16 {
         .min(u32::from(u16::MAX)) as u16
 }
 
-/// Bar height plus the height reserved for the human-readable lines.
+/// Returns the bar height plus the space reserved for the human-readable
+/// lines.
 fn barcode_height(barcode: &Barcode, profile: &Profile) -> u16 {
     let lines = match barcode.hri.unwrap_or(Hri::Below) {
         Hri::None => 0,
@@ -206,7 +214,7 @@ fn barcode_height(barcode: &Barcode, profile: &Profile) -> u16 {
     bars.saturating_add(hri).min(u32::from(u16::MAX)) as u16
 }
 
-/// Taffy dimension for a width length.
+/// Converts a width length to a taffy dimension.
 fn dimension(length: Length, style: &TextStyle, profile: &Profile) -> Dimension {
     match length {
         Length::Dots(dots) => Dimension::length(f32::from(dots)),
@@ -215,7 +223,7 @@ fn dimension(length: Length, style: &TextStyle, profile: &Profile) -> Dimension 
     }
 }
 
-/// Taffy length for a gap or padding length.
+/// Converts a gap or padding length to a taffy length percentage.
 fn length_percentage(length: Length, style: &TextStyle, profile: &Profile) -> LengthPercentage {
     match length {
         Length::Dots(dots) => LengthPercentage::length(f32::from(dots)),
@@ -226,14 +234,15 @@ fn length_percentage(length: Length, style: &TextStyle, profile: &Profile) -> Le
     }
 }
 
-/// Dots for a character-cell length at the node's resolved font and size.
+/// Converts a character-cell length to dots at the node's resolved font and
+/// size.
 fn chars_dots(chars: u16, style: &TextStyle, profile: &Profile) -> u16 {
     let cell = u64::from(profile.cell(style.font).width);
     let dots = u64::from(chars) * cell * u64::from(style.size[0]);
     dots.min(u64::from(u16::MAX)) as u16
 }
 
-/// Taffy alignment for a document alignment keyword.
+/// Converts a document alignment keyword to its taffy equivalent.
 fn taffy_align(align: AlignItems) -> TaffyAlignItems {
     match align {
         AlignItems::Start => TaffyAlignItems::START,
@@ -243,7 +252,7 @@ fn taffy_align(align: AlignItems) -> TaffyAlignItems {
     }
 }
 
-/// Taffy distribution for a document justification keyword.
+/// Converts a document justification keyword to its taffy equivalent.
 fn taffy_justify(justify: Justify) -> JustifyContent {
     match justify {
         Justify::Start => JustifyContent::START,

@@ -1,4 +1,4 @@
-//! Measurement requests, intrinsic sizes and line wrapping for text.
+//! Measures text leaves: size requests, intrinsic sizes and line wrapping.
 //!
 //! Lengths count characters, never bytes. Wrapping is greedy and splits words
 //! that are longer than the column count at character boundaries.
@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use super::TextStyle;
 
-/// What a container is asking of a leaf while it sizes it.
+/// The request a container makes of a leaf while sizing it.
 pub(super) enum MeasureRequest {
     /// The narrowest the leaf can be without splitting inside a word.
     MinContent,
@@ -18,7 +18,7 @@ pub(super) enum MeasureRequest {
     Definite(u16),
 }
 
-/// A size in printer dots.
+/// A width and height in printer dots.
 pub(super) struct Size {
     /// Width in dots.
     pub width: u16,
@@ -26,7 +26,7 @@ pub(super) struct Size {
     pub height: u16,
 }
 
-/// The measurement inputs of a text leaf.
+/// The inputs used to measure a text leaf.
 pub(super) struct TextInput<'a> {
     /// Raw text content.
     pub content: &'a str,
@@ -63,7 +63,8 @@ pub(super) fn wrap(text: &TextInput<'_>, style: &TextStyle, cols: usize) -> Vec<
     }
 }
 
-/// Wrap column count for a definite box width, at least one.
+/// Returns the wrap column count for a definite box width. At least one, so a
+/// box narrower than one cell still holds a character.
 pub(super) fn columns_for_width(width: u16, char_width: u32) -> usize {
     if char_width == 0 {
         return 1;
@@ -71,7 +72,8 @@ pub(super) fn columns_for_width(width: u16, char_width: u32) -> usize {
     (u32::from(width) / char_width).max(1) as usize
 }
 
-/// Wrap column count for min-content: the longest word, at least one.
+/// Returns the wrap column count for min-content: the longest word, at least
+/// one.
 fn min_content_columns(content: &str) -> usize {
     content
         .split('\n')
@@ -82,7 +84,7 @@ fn min_content_columns(content: &str) -> usize {
         .max(1)
 }
 
-/// Width of the longest line in dots.
+/// Returns the width of the widest line in dots.
 fn line_width(lines: &[String], char_width: u32) -> u16 {
     let longest = lines
         .iter()
@@ -92,17 +94,17 @@ fn line_width(lines: &[String], char_width: u32) -> u16 {
     (longest as u64 * u64::from(char_width)).min(u64::from(u16::MAX)) as u16
 }
 
-/// Height of `lines` lines in dots.
+/// Returns the height of `lines` lines in dots.
 fn line_height(lines: usize, advance: u16) -> u16 {
     (lines as u64 * u64::from(advance)).min(u64::from(u16::MAX)) as u16
 }
 
-/// Splits paragraphs, preserving each one byte for byte.
+/// Splits text into paragraphs, preserving each one byte for byte.
 fn split_paragraphs(content: &str) -> Vec<String> {
     content.split('\n').map(String::from).collect()
 }
 
-/// Wraps every paragraph at `cols` columns, normalising whitespace.
+/// Wraps every paragraph at `cols` columns, normalizing whitespace.
 fn wrap_paragraphs(content: &str, cols: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in content.split('\n') {

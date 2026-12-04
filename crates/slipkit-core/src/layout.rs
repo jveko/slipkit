@@ -1,12 +1,28 @@
 //! Positions the leaves of a document for a printer profile.
 //!
-//! Layout turns a validated [`Document`] and a [`Profile`] into a flat,
-//! depth-first list of placed leaves in printer dots. It is the only source of
-//! geometry: widths, heights, absolute positions, wrapping and inherited text
-//! styles all come from here.
+//! A leaf is any node that is not a container (column or row): text, a divider,
+//! a spacer, an image, a QR code, a barcode, or a control node.
 //!
-//! QR boxes are sized from byte-mode capacity, so they are an upper bound on the
-//! symbol a printer may draw: numeric and alphanumeric modes can produce a
+//! Layout turns a [`Document`] and a [`Profile`] into a flat, depth-first list
+//! of placed leaves in printer dots. It is the only source of geometry: widths,
+//! heights, absolute positions, wrapping and inherited text styles all come
+//! from here. Coordinates are absolute printer dots from the top-left corner of
+//! the grid, where the document starts.
+//!
+//! The grid is the width the layout fills: font A's column count times its cell
+//! width, capped at the paper width the profile reports.
+//!
+//! Layout does not validate. It clamps out-of-range values such as percentages,
+//! magnification and zero cell overrides, and it saturates arithmetic, so every
+//! document reachable through public fields produces a result. Containers are
+//! sized by the taffy flexbox engine, which stays out of the public API.
+//!
+//! Control nodes (feed, cut, drawer) take no space. They appear in the output
+//! as zero-size leaves at x = 0, at the bottom of the previous sibling, or at
+//! the top of the container's content when no sibling comes before them.
+//!
+//! QR boxes are sized from byte-mode capacity, so they are an upper bound on
+//! the symbol a printer may draw: numeric and alphanumeric modes can produce a
 //! smaller symbol.
 
 mod measure;
@@ -24,37 +40,41 @@ use taffy::{AvailableSpace, NodeId, TaffyTree, compute_leaf_layout};
 use crate::Profile;
 use crate::model::{Document, Node};
 
-/// Result of laying out a document: the grid and every placed leaf.
+/// The grid and every placed leaf of a laid-out document.
+///
+/// Coordinates are absolute printer dots from the grid's top-left corner.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout<'a> {
     /// Native grid width in dots, the implicit root column.
     pub width: u16,
     /// Total content height in dots.
     pub height: u16,
-    /// Placed leaves in document order (depth-first pre-order).
+    /// Every leaf in document order (depth-first, parents before children).
+    /// Control nodes are included with a zero-size box.
     pub leaves: Vec<Placed<'a>>,
 }
 
-/// One leaf of the document with its absolute box.
+/// A leaf of a document, with its absolute box in printer dots.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placed<'a> {
-    /// The node this leaf came from.
+    /// The [`Node`] this leaf came from.
     pub node: &'a crate::Node,
-    /// Absolute left edge in printer dots.
+    /// The left edge, in printer dots from the grid's left edge.
     pub x: u16,
-    /// Absolute top edge in printer dots.
+    /// The top edge, in printer dots from the document's start.
     pub y: u16,
     /// Box width in printer dots.
     pub width: u16,
     /// Box height in printer dots.
     pub height: u16,
-    /// Inherited text style resolved for this node.
+    /// The [`TextStyle`] resolved for this leaf.
     pub style: TextStyle,
-    /// Wrapped lines for text leaves; empty for every other node.
+    /// Wrapped lines for text leaves. Empty for every other node.
     pub lines: Vec<String>,
 }
 
-/// Text style inherited by a leaf.
+/// The resolved text style of a leaf: its own style merged over the styles it
+/// inherits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextStyle {
     /// Bold text.
@@ -63,11 +83,12 @@ pub struct TextStyle {
     pub underline: bool,
     /// White text on black.
     pub invert: bool,
-    /// Character magnification `[width, height]`, each 1–8.
+    /// Character magnification `[width, height]`, each from 1 to 8.
     pub size: [u8; 2],
-    /// Printer font.
+    /// Printer font: a [`Font`](crate::model::Font).
     pub font: crate::model::Font,
-    /// Horizontal alignment inside the box.
+    /// Horizontal alignment inside the box: a
+    /// [`TextAlign`](crate::model::TextAlign).
     pub align: crate::model::TextAlign,
     /// Whether long text wraps onto more lines.
     pub wrap: bool,
@@ -110,7 +131,52 @@ enum Entry<'a> {
     },
 }
 
-/// Lays out every leaf of `document` for `profile`.
+/// Lays out every leaf of a document for a printer profile.
+///
+/// Coordinates are absolute printer dots. Text is wrapped at the final box
+/// width, and control nodes become zero-size leaves in document order.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::layout::layout;
+/// use slipkit_core::model::Text;
+/// use slipkit_core::{Document, Node};
+/// # use slipkit_core::profile::{
+/// #     Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol,
+/// # };
+/// # let profile = Profile {
+/// #     id: String::from("demo"),
+/// #     name: String::from("Demo"),
+/// #     vendor: String::new(),
+/// #     notes: String::new(),
+/// #     protocol: Protocol::EscPos,
+/// #     media: Media {
+/// #         kind: MediaKind::Roll,
+/// #         dpi: Some(203),
+/// #         width_mm: None,
+/// #         width_dots: Some(384),
+/// #     },
+/// #     fonts: vec![PrinterFont {
+/// #         index: 0,
+/// #         name: String::from("Font A"),
+/// #         columns: 32,
+/// #         cell_width: None,
+/// #         cell_height: None,
+/// #     }],
+/// #     code_pages: Vec::new(),
+/// #     caps: Capabilities::default(),
+/// # };
+/// // A profile usually comes from `profile::by_id`.
+/// let document = Document::new(Node::Text(Text {
+///     content: String::from("Hello"),
+///     style: Default::default(),
+/// }));
+///
+/// let laid_out = layout(&document, &profile);
+/// assert_eq!((laid_out.width, laid_out.leaves[0].width), (384, 384));
+/// assert_eq!(laid_out.leaves[0].lines, ["Hello"]);
+/// ```
 pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
     let grid = style::grid_width(profile);
     let default_style = TextStyle::default();
@@ -319,10 +385,10 @@ fn clamp_dots(value: i32) -> u16 {
     value.clamp(0, i32::from(u16::MAX)) as u16
 }
 
-/// Truncates a measure constraint to the box width in `u16`.
+/// Truncates a measure constraint to whole dots.
 ///
-/// The epsilon absorbs f32 percent error so a width that is mathematically
-/// integral is not truncated a dot below it.
+/// The epsilon absorbs f32 rounding so a width that is mathematically integral
+/// is not truncated a dot below it.
 fn truncate_dots(value: f32) -> u16 {
     (value.max(0.0) + 1e-3).min(f32::from(u16::MAX)) as u16
 }
