@@ -5,6 +5,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Layout and text style of a node, modeled on CSS flexbox.
 ///
+/// A container lays its children out along a main axis: vertically in a
+/// column, horizontally in a row. `justify` distributes children along that
+/// axis. `align_items` aligns them across it (the cross axis).
+///
 /// Text properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,
 /// `wrap`) are inherited: set them on a container and every text inside it
 /// uses them unless it overrides them.
@@ -15,7 +19,7 @@ pub struct Style {
     /// Distribution of children along the main axis (containers only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub justify: Option<Justify>,
-    /// Alignment of children across the main axis (containers only).
+    /// Alignment of children on the cross axis (containers only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align_items: Option<AlignItems>,
     /// Space between children (containers only).
@@ -34,11 +38,11 @@ pub struct Style {
     /// Share of overflow this node gives up, like CSS `flex-shrink`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flex_shrink: Option<u16>,
-    /// Alignment of this node in its container's cross axis. Not inherited.
+    /// Alignment of this node on its container's cross axis. Not inherited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align_self: Option<AlignItems>,
 
-    /// Character magnification `[width, height]`, each 1–8. Inherited.
+    /// Character magnification `[width, height]`, each from 1 to 8. Inherited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<[u8; 2]>,
     /// Bold text. Inherited.
@@ -88,7 +92,8 @@ pub enum Justify {
     SpaceEvenly,
 }
 
-/// Alignment of children across a container's main axis.
+/// Alignment on a container's cross axis. `align_items` applies it to every
+/// child, `align_self` to one node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]

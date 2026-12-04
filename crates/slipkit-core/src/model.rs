@@ -30,7 +30,7 @@ pub struct Document {
     pub root: Node,
 }
 
-/// The shape of a [`Document`] before validation.
+/// The raw JSON shape of a [`Document`], parsed before validation runs.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawDocument {
@@ -72,6 +72,13 @@ impl Document {
     /// The schema version is checked before anything else, so a document from
     /// a newer slipkit fails with [`Error::Schema`] rather than a confusing
     /// parse error about fields it does not know.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Json`] when the input is not JSON or does not match the
+    /// document shape. Returns [`Error::Schema`] when `schema` is not the
+    /// supported version. Returns [`Error::Invalid`] when a node breaks a rule
+    /// the JSON shape cannot express.
     pub fn from_json(json: &str) -> Result<Self, Error> {
         #[derive(Deserialize)]
         struct Header {
@@ -105,7 +112,13 @@ impl Document {
     /// Checks the rules the JSON structure alone cannot express, such as
     /// value ranges and where control nodes may appear.
     ///
-    /// Deserializing a `Document` through serde runs this too.
+    /// Deserializing a [`Document`] through serde runs this too.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Schema`] when `schema` is not the supported version.
+    /// Returns [`Error::Invalid`] when a node breaks a rule the JSON shape
+    /// cannot express, naming the path to the offending field.
     pub fn validate(&self) -> Result<(), Error> {
         if self.schema != SCHEMA_VERSION {
             return Err(Error::Schema {
@@ -202,10 +215,10 @@ pub struct Spacer {
 pub struct Image {
     /// PNG or JPEG bytes, base64-encoded.
     pub data: String,
-    /// Target width in dots. Defaults to the image's own width, capped at the printable grid.
+    /// Target width in dots. Defaults to the image's own width, capped at the printable width.
     ///
-    /// A generic `style.width` takes precedence, may be a percentage of the parent, and
-    /// is capped at the printable grid.
+    /// A `style.width` on the image takes precedence over `width`. It may be a
+    /// percentage of the parent, and the result is capped at the printable width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
     /// How grey levels become black and white dots. Defaults to Floyd–Steinberg.

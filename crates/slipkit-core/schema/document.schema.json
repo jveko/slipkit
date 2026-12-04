@@ -22,7 +22,7 @@
   ],
   "$defs": {
     "AlignItems": {
-      "description": "Alignment of children across a container's main axis.",
+      "description": "Alignment on a container's cross axis. `align_items` applies it to every\nchild, `align_self` to one node.",
       "oneOf": [
         {
           "description": "Aligned to the start edge.",
@@ -386,7 +386,7 @@
               "const": "image"
             },
             "width": {
-              "description": "Target width in dots. Defaults to the image's own width, capped at the printable grid.\n\nA generic `style.width` takes precedence, may be a percentage of the parent, and\nis capped at the printable grid.",
+              "description": "Target width in dots. Defaults to the image's own width, capped at the printable width.\n\nA `style.width` on the image takes precedence over `width`. It may be a\npercentage of the parent, and the result is capped at the printable width.",
               "type": [
                 "integer",
                 "null"
@@ -569,7 +569,7 @@
       ]
     },
     "Style": {
-      "description": "Layout and text style of a node, modeled on CSS flexbox.\n\nText properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,\n`wrap`) are inherited: set them on a container and every text inside it\nuses them unless it overrides them.",
+      "description": "Layout and text style of a node, modeled on CSS flexbox.\n\nA container lays its children out along a main axis: vertically in a\ncolumn, horizontally in a row. `justify` distributes children along that\naxis. `align_items` aligns them across it (the cross axis).\n\nText properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,\n`wrap`) are inherited: set them on a container and every text inside it\nuses them unless it overrides them.",
       "type": "object",
       "properties": {
         "align": {
@@ -584,7 +584,7 @@
           ]
         },
         "align_items": {
-          "description": "Alignment of children across the main axis (containers only).",
+          "description": "Alignment of children on the cross axis (containers only).",
           "anyOf": [
             {
               "$ref": "#/$defs/AlignItems"
@@ -595,7 +595,7 @@
           ]
         },
         "align_self": {
-          "description": "Alignment of this node in its container's cross axis. Not inherited.",
+          "description": "Alignment of this node on its container's cross axis. Not inherited.",
           "anyOf": [
             {
               "$ref": "#/$defs/AlignItems"
@@ -684,7 +684,7 @@
           ]
         },
         "size": {
-          "description": "Character magnification `[width, height]`, each 1–8. Inherited.",
+          "description": "Character magnification `[width, height]`, each from 1 to 8. Inherited.",
           "type": [
             "array",
             "null"
