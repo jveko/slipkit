@@ -63,8 +63,18 @@ pub(crate) const CODE128_SET_B: &[u8] = b"{B";
 
 /// Serializes operations to ESC/POS bytes for `profile`.
 ///
-/// Fails when an operation needs a feature the profile lacks (lowering never
-/// asks for those) or text has no mapping in the selected code page.
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] when an operation needs a capability the
+/// profile does not report (raster image, QR code, barcode, cut or drawer
+/// pulse), when an operation's value does not fit the command that encodes it
+/// (character size, drawer pin, drawer pulse, or a QR or barcode payload too
+/// long for the command's length field), when barcode data is not ASCII, or
+/// when text cannot be printed in the selected code page (the table that maps
+/// bytes to characters on the printer): the slot has no known table, a
+/// character has no mapping, or the text contains a control character such as
+/// a line break. Operations from [`to_ops`](crate::to_ops) for the same profile
+/// never need a missing capability.
 pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
     let mut code_page = 0;
@@ -265,8 +275,8 @@ fn unsupported(what: String) -> Error {
 /// Reconstructs operations from ESC/POS bytes.
 ///
 /// Commands it does not understand become [`Op::Unknown`] holding the whole
-/// command when its length is known, otherwise just the prefix bytes, so the
-/// emulator can show them without losing its place.
+/// command when its length is known, otherwise just the prefix bytes, so a
+/// caller can show them without losing its place.
 pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
     Decoder::new(bytes, profile).run()
 }

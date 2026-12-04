@@ -2,8 +2,9 @@
 //! serialize them.
 //!
 //! Each protocol module has an `encode` and a `decode` over the same command
-//! definitions, so `decode(encode(ops))` gives back `ops`. The decoder powers
-//! the emulator and pixel-exact previews.
+//! definitions. Decoding encoded operations gives them back, with adjacent
+//! text joined into one [`Op::Text`]. Decoders rebuild operations from printer
+//! bytes, so a caller can inspect or preview the output.
 
 pub mod escpos;
 
@@ -118,7 +119,8 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
-    /// Creates an all-white bitmap. `width` must be a multiple of 8.
+    /// Creates an all-white bitmap. Returns `None` when `width` is not a
+    /// multiple of 8.
     pub fn new(width: u16, height: u16) -> Option<Self> {
         Self::from_data(
             width,
@@ -127,8 +129,8 @@ impl Bitmap {
         )
     }
 
-    /// Wraps packed row data. `width` must be a multiple of 8 and `data` must
-    /// hold exactly `width / 8 * height` bytes.
+    /// Wraps packed row data. Returns `None` when `width` is not a multiple of
+    /// 8 or `data` does not hold exactly `width / 8 * height` bytes.
     pub fn from_data(width: u16, height: u16, data: Vec<u8>) -> Option<Self> {
         let expected = usize::from(width / 8) * usize::from(height);
         (width.is_multiple_of(8) && data.len() == expected).then_some(Self {
