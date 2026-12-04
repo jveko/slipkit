@@ -50,32 +50,32 @@
       "description": "Barcode symbology.",
       "oneOf": [
         {
-          "description": "Code 128.",
+          "description": "Code 128. Data is printable ASCII 32 to 126, at most 253 characters, with each `{` counting as two.",
           "type": "string",
           "const": "code128"
         },
         {
-          "description": "EAN-13.",
+          "description": "EAN-13. Data is 12 digits, or 13 digits with a valid check digit.",
           "type": "string",
           "const": "ean13"
         },
         {
-          "description": "EAN-8.",
+          "description": "EAN-8. Data is 7 digits, or 8 digits with a valid check digit.",
           "type": "string",
           "const": "ean8"
         },
         {
-          "description": "UPC-A.",
+          "description": "UPC-A. Data is 11 digits, or 12 digits with a valid check digit.",
           "type": "string",
           "const": "upca"
         },
         {
-          "description": "Code 39.",
+          "description": "Code 39. Data is 1 to 255 characters from A-Z, 0-9, space and `$ % + - . /`, without `*`.",
           "type": "string",
           "const": "code39"
         },
         {
-          "description": "Interleaved 2 of 5.",
+          "description": "Interleaved 2 of 5. Data is an even number of digits, from 2 to 254.",
           "type": "string",
           "const": "itf"
         }
@@ -451,7 +451,7 @@
           "type": "object",
           "properties": {
             "data": {
-              "description": "Encoded payload.",
+              "description": "Encoded payload.\n\nThe rules depend on `kind`. UPC-A takes 11 or 12 digits, EAN-13 takes\n12 or 13 digits, and EAN-8 takes 7 or 8 digits. A supplied check digit\nmust be correct. When it is missing, the printer adds it.\n\nCode 39 takes 1 to 255 characters from A-Z, 0-9, space and `$ % + - . /`.\nIt must not contain `*`.\n\nITF takes 2 to 254 digits, an even count.\n\nCode 128 takes printable ASCII from 32 to 126, at most 253 characters. Each\n`{` counts as two.",
               "type": "string"
             },
             "height": {

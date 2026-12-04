@@ -298,6 +298,18 @@ pub struct Barcode {
     /// Symbology.
     pub kind: BarcodeKind,
     /// Encoded payload.
+    ///
+    /// The rules depend on `kind`. UPC-A takes 11 or 12 digits, EAN-13 takes
+    /// 12 or 13 digits, and EAN-8 takes 7 or 8 digits. A supplied check digit
+    /// must be correct. When it is missing, the printer adds it.
+    ///
+    /// Code 39 takes 1 to 255 characters from A-Z, 0-9, space and `$ % + - . /`.
+    /// It must not contain `*`.
+    ///
+    /// ITF takes 2 to 254 digits, an even count.
+    ///
+    /// Code 128 takes printable ASCII from 32 to 126, at most 253 characters. Each
+    /// `{` counts as two.
     pub data: String,
     /// Bar height in dots, from 1 to 255. Defaults to 80.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,17 +328,17 @@ pub struct Barcode {
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum BarcodeKind {
-    /// Code 128.
+    /// Code 128. Data is printable ASCII 32 to 126, at most 253 characters, with each `{` counting as two.
     Code128,
-    /// EAN-13.
+    /// EAN-13. Data is 12 digits, or 13 digits with a valid check digit.
     Ean13,
-    /// EAN-8.
+    /// EAN-8. Data is 7 digits, or 8 digits with a valid check digit.
     Ean8,
-    /// UPC-A.
+    /// UPC-A. Data is 11 digits, or 12 digits with a valid check digit.
     Upca,
-    /// Code 39.
+    /// Code 39. Data is 1 to 255 characters from A-Z, 0-9, space and `$ % + - . /`, without `*`.
     Code39,
-    /// Interleaved 2 of 5.
+    /// Interleaved 2 of 5. Data is an even number of digits, from 2 to 254.
     Itf,
 }
 
