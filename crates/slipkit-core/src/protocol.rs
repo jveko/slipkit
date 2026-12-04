@@ -12,20 +12,35 @@ use alloc::vec::Vec;
 
 use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 
-/// One print operation. Lowering produces these from a laid-out document;
-/// encoders turn them into printer bytes; decoders reconstruct them.
+/// One print operation.
+///
+/// Lowering produces these from a laid-out document. Encoders turn them into
+/// printer bytes, and decoders reconstruct them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Op {
     /// Resets the printer to its power-on state.
     Init,
+    /// Sets the size of one motion unit.
+    ///
+    /// A motion unit is the smallest movement the printer can command. It
+    /// advances the paper and also positions the print head. This operation
+    /// sets one unit to `1/horizontal` and `1/vertical` inch. Lowering emits
+    /// the profile dpi after [`Op::Init`], so one unit equals one dot. A value
+    /// of `0` restores the printer's default unit for that axis.
+    MotionUnits {
+        /// Horizontal resolution in dots per inch.
+        horizontal: u8,
+        /// Vertical resolution in dots per inch.
+        vertical: u8,
+    },
     /// Turns bold on or off.
     Bold(bool),
     /// Turns underline on or off.
     Underline(bool),
     /// Turns white-on-black on or off.
     Invert(bool),
-    /// Sets character magnification, each 1–8.
+    /// Sets character magnification, each 1 to 8.
     Size {
         /// Horizontal magnification.
         width: u8,
@@ -36,10 +51,13 @@ pub enum Op {
     Font(Font),
     /// Sets justification for the following lines.
     Align(TextAlign),
-    /// Sets the line advance to `n` motion units (about one dot each).
-    /// Character size does not change it, so magnified text needs this.
+    /// Sets the line advance to `n` motion units.
+    ///
+    /// `n` is 0 to 255. Character size does not change the line advance, so
+    /// magnified text needs this. After [`Op::MotionUnits`] with the profile
+    /// dpi, one unit is one dot.
     LineSpacing(u8),
-    /// Restores the default line advance (about 1/6 inch).
+    /// Restores the printer's default line advance.
     LineSpacingDefault,
     /// Switches to the code page in a printer slot.
     CodePage(u8),
@@ -49,7 +67,10 @@ pub enum Op {
     LineFeed,
     /// Prints the buffered line and advances `n` lines.
     FeedLines(u8),
-    /// Advances the paper by `n` motion units (about one dot each).
+    /// Advances the paper by `n` motion units.
+    ///
+    /// `n` is 0 to 255. After [`Op::MotionUnits`] with the profile dpi, one
+    /// unit is one dot.
     FeedDots(u8),
     /// Prints a black-and-white image.
     Raster(Bitmap),

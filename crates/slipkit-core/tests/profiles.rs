@@ -155,3 +155,11 @@ fn zero_dpi_falls_back_to_203() {
     profile.media.dpi = Some(0);
     assert_eq!(profile.dpi(), 203);
 }
+
+#[test]
+fn every_builtin_dpi_fits_motion_units() {
+    for profile in profile::builtin().unwrap() {
+        let dpi = profile.dpi();
+        assert!((1..=255).contains(&dpi), "{} has dpi {dpi}", profile.id);
+    }
+}

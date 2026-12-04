@@ -74,6 +74,10 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 out.extend([ESC, b'@']);
                 code_page = 0;
             }
+            Op::MotionUnits {
+                horizontal,
+                vertical,
+            } => out.extend([GS, b'P', *horizontal, *vertical]),
             Op::Bold(on) => out.extend([ESC, b'E', u8::from(*on)]),
             Op::Underline(on) => out.extend([ESC, b'-', u8::from(*on)]),
             Op::Invert(on) => out.extend([GS, b'B', u8::from(*on)]),
@@ -452,6 +456,16 @@ impl<'a> Decoder<'a> {
             (b'v', Some(b'0')) => self.raster(),
             (b'(', Some(_)) => self.function(),
             (b'k', Some(m)) => self.barcode(m),
+            (b'P', Some(x)) => match self.bytes.get(self.at + 3) {
+                Some(&y) => self.push(
+                    Op::MotionUnits {
+                        horizontal: x,
+                        vertical: y,
+                    },
+                    4,
+                ),
+                None => self.unknown(self.bytes.len() - self.at),
+            },
             _ => self.unknown(2),
         }
     }
@@ -613,6 +627,32 @@ mod tests {
     fn line_spacing_commands() {
         assert_eq!(bytes(&[Op::LineSpacing(48)]), [0x1B, 0x33, 48]);
         assert_eq!(bytes(&[Op::LineSpacingDefault]), [0x1B, 0x32]);
+    }
+
+    #[test]
+    fn motion_unit_command() {
+        assert_eq!(
+            bytes(&[Op::MotionUnits {
+                horizontal: 180,
+                vertical: 180
+            }]),
+            [0x1D, 0x50, 180, 180]
+        );
+    }
+
+    #[test]
+    fn decodes_motion_units() {
+        assert_eq!(
+            decode(&[0x1D, 0x50, 180, 180], &tm_t88v()),
+            [Op::MotionUnits {
+                horizontal: 180,
+                vertical: 180
+            }]
+        );
+        assert_eq!(
+            decode(&[0x1D, 0x50, 180], &tm_t88v()),
+            [Op::Unknown(vec![0x1D, 0x50, 180])]
+        );
     }
 
     #[test]

@@ -116,6 +116,10 @@ fn op() -> impl Strategy<Value = Op> {
         .prop_map(Op::Raster);
     prop_oneof![
         Just(Op::Init),
+        (any::<u8>(), any::<u8>()).prop_map(|(horizontal, vertical)| Op::MotionUnits {
+            horizontal,
+            vertical
+        }),
         any::<bool>().prop_map(Op::Bold),
         any::<bool>().prop_map(Op::Underline),
         any::<bool>().prop_map(Op::Invert),
