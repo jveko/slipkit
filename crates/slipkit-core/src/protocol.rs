@@ -36,6 +36,11 @@ pub enum Op {
     Font(Font),
     /// Sets justification for the following lines.
     Align(TextAlign),
+    /// Sets the line advance to `n` motion units (about one dot each).
+    /// Character size does not change it, so magnified text needs this.
+    LineSpacing(u8),
+    /// Restores the default line advance (about 1/6 inch).
+    LineSpacingDefault,
     /// Switches to the code page in a printer slot.
     CodePage(u8),
     /// Printable text in the current code page. Never contains line breaks.

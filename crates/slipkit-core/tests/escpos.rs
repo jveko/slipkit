@@ -42,13 +42,13 @@ fn decodes_text_in_the_selected_code_page() {
 
 #[test]
 fn unknown_commands_are_kept_whole() {
-    // GS ( L (graphics) is length-prefixed; ESC 3 has one parameter.
+    // GS ( L (graphics) is length-prefixed; ESC G (double strike) has one parameter.
     let graphics = [0x1D, b'(', b'L', 2, 0, 48, 69];
     let mut bytes = graphics.to_vec();
-    bytes.extend([0x1B, b'3', 40]);
+    bytes.extend([0x1B, b'G', 1]);
     bytes.extend(b"ok");
     let mut expected_unknown = graphics.to_vec();
-    expected_unknown.extend([0x1B, b'3', 40]);
+    expected_unknown.extend([0x1B, b'G', 1]);
     assert_eq!(
         decode(&bytes, &tm_t88v()),
         [Op::Unknown(expected_unknown), Op::Text("ok".into())]
@@ -107,6 +107,8 @@ fn op() -> impl Strategy<Value = Op> {
             Just(TextAlign::Right)
         ]
         .prop_map(Op::Align),
+        any::<u8>().prop_map(Op::LineSpacing),
+        Just(Op::LineSpacingDefault),
         text().prop_map(Op::Text),
         Just(Op::LineFeed),
         any::<u8>().prop_map(Op::FeedLines),
