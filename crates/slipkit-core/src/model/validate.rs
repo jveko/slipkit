@@ -54,7 +54,7 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
                     (1..=MAX_QR_MODULE).contains(&module),
                     path,
                     "module",
-                    &format!("must be 1–{MAX_QR_MODULE}, got {module}"),
+                    &format!("must be from 1 to {MAX_QR_MODULE}, got {module}"),
                 )?;
             }
             style(&qr.style, path)
@@ -66,7 +66,7 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
                     (1..=MAX_BARCODE_HEIGHT).contains(&height),
                     path,
                     "height",
-                    &format!("must be 1–{MAX_BARCODE_HEIGHT}, got {height}"),
+                    &format!("must be from 1 to {MAX_BARCODE_HEIGHT}, got {height}"),
                 )?;
             }
             style(&barcode.style, path)
@@ -107,7 +107,7 @@ fn style(style: &Style, path: &str) -> Result<(), Error> {
             range.contains(&width) && range.contains(&height),
             path,
             "style.size",
-            &format!("each value must be 1–{MAX_MAGNIFICATION}, got [{width}, {height}]"),
+            &format!("each value must be from 1 to {MAX_MAGNIFICATION}, got [{width}, {height}]"),
         )?;
     }
     Ok(())

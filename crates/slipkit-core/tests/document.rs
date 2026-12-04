@@ -218,7 +218,7 @@ fn errors_have_readable_messages() {
     let message = parse(&json).unwrap_err().to_string();
     assert_eq!(
         message,
-        "root.children[0].style.size: each value must be 1–8, got [0, 2]"
+        "root.children[0].style.size: each value must be from 1 to 8, got [0, 2]"
     );
 }
 
