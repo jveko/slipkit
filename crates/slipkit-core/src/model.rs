@@ -202,7 +202,10 @@ pub struct Spacer {
 pub struct Image {
     /// PNG or JPEG bytes, base64-encoded.
     pub data: String,
-    /// Target width in dots. Defaults to the image's own width, capped at the paper width.
+    /// Target width in dots. Defaults to the image's own width, capped at the printable grid.
+    ///
+    /// A generic `style.width` takes precedence, may be a percentage of the parent, and
+    /// is capped at the printable grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
     /// How grey levels become black and white dots. Defaults to Floyd–Steinberg.

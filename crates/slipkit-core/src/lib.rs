@@ -12,6 +12,7 @@ extern crate std;
 
 mod codepage;
 mod error;
+pub mod layout;
 pub mod model;
 pub mod profile;
 pub mod protocol;

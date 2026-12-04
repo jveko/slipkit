@@ -1,0 +1,256 @@
+//! Grid sizing and mapping from document styles to taffy styles.
+
+use taffy::style::{
+    AlignItems as TaffyAlignItems, Dimension, FlexDirection, JustifyContent, LengthPercentage,
+    LengthPercentageAuto, Style as TaffyStyle,
+};
+use taffy::{Rect as TaffyRect, Size as TaffySize};
+
+use super::TextStyle;
+use crate::Profile;
+use crate::model::{
+    AlignItems, Barcode, BarcodeKind, Ecc, Font, Hri, Justify, Length, Node, Style,
+};
+
+/// Native grid width for a profile: columns of font A multiplied by its cell.
+pub(super) fn grid_width(profile: &Profile) -> u16 {
+    let cell = profile.cell(Font::A).width.max(1);
+    let width_dots = profile.media.width_dots;
+    let columns = match profile.columns(0) {
+        Some(columns) if columns > 0 => columns,
+        _ => match width_dots {
+            Some(width) => width / cell,
+            None => 384 / cell,
+        },
+    };
+    let grid = (u32::from(columns) * u32::from(cell)).min(u32::from(u16::MAX)) as u16;
+    match width_dots {
+        Some(width) => grid.min(width),
+        None => grid,
+    }
+}
+
+/// The style carried by a node, or `None` for a control node.
+pub(super) fn node_style(node: &Node) -> Option<&Style> {
+    match node {
+        Node::Column(container) | Node::Row(container) => Some(&container.style),
+        Node::Text(text) => Some(&text.style),
+        Node::Divider(divider) => Some(&divider.style),
+        Node::Spacer(spacer) => Some(&spacer.style),
+        Node::Image(image) => Some(&image.style),
+        Node::Qr(qr) => Some(&qr.style),
+        Node::Barcode(barcode) => Some(&barcode.style),
+        Node::Feed(_) | Node::Cut(_) | Node::Drawer(_) => None,
+    }
+}
+
+/// Resolves the inherited text style for a node.
+pub(super) fn resolve_style(parent: &TextStyle, style: &Style) -> TextStyle {
+    let size = style.size.unwrap_or(parent.size);
+    TextStyle {
+        bold: style.bold.unwrap_or(parent.bold),
+        underline: style.underline.unwrap_or(parent.underline),
+        invert: style.invert.unwrap_or(parent.invert),
+        size: [size[0].clamp(1, 8), size[1].clamp(1, 8)],
+        font: style.font.unwrap_or(parent.font),
+        align: style.align.unwrap_or(parent.align),
+        wrap: style.wrap.unwrap_or(parent.wrap),
+    }
+}
+
+/// Maps a document node onto a taffy style.
+pub(super) fn taffy_style(
+    node: &Node,
+    style: TextStyle,
+    profile: &Profile,
+    grid: u16,
+    parent_is_row: bool,
+) -> TaffyStyle {
+    let mut mapped = TaffyStyle::default();
+    if let Some(raw) = node_style(node) {
+        if let Some(width) = raw.width {
+            mapped.size.width = dimension(width, &style, profile);
+        }
+        if let Some(grow) = raw.flex_grow {
+            mapped.flex_grow = f32::from(grow);
+        }
+        if let Some(shrink) = raw.flex_shrink {
+            mapped.flex_shrink = f32::from(shrink);
+        }
+        if let Some(align_self) = raw.align_self {
+            mapped.align_self = Some(taffy_align(align_self));
+        }
+    }
+
+    if let Node::Column(container) | Node::Row(container) = node {
+        mapped.flex_direction = if matches!(node, Node::Row(_)) {
+            FlexDirection::Row
+        } else {
+            FlexDirection::Column
+        };
+        let raw = &container.style;
+        if let Some(justify) = raw.justify {
+            mapped.justify_content = taffy_justify(justify);
+        }
+        if let Some(align_items) = raw.align_items {
+            mapped.align_items = taffy_align(align_items);
+        }
+        if let Some(gap) = raw.gap {
+            let gap = length_percentage(gap, &style, profile);
+            mapped.gap = TaffySize {
+                width: gap,
+                height: gap,
+            };
+        }
+        if let Some(padding) = raw.padding {
+            let padding = length_percentage(padding, &style, profile);
+            mapped.padding = TaffyRect {
+                left: padding,
+                right: padding,
+                top: padding,
+                bottom: padding,
+            };
+        }
+    }
+
+    if let Node::Divider(divider) = node {
+        let advance = profile.line_advance(style.font, style.size[1]);
+        mapped.size.height = Dimension::length(f32::from(advance));
+        if divider.style.width.is_none() {
+            if divider.style.align_self.is_none() && !parent_is_row {
+                mapped.align_self = Some(TaffyAlignItems::STRETCH);
+            }
+            if parent_is_row && divider.style.flex_grow.is_none() {
+                mapped.flex_grow = 1.0;
+            }
+        } else if divider.style.flex_shrink.is_none() {
+            mapped.flex_shrink = 0.0;
+        }
+    }
+
+    if let Node::Spacer(spacer) = node
+        && spacer.style.width.is_none()
+    {
+        mapped.size.width = Dimension::length(0.0);
+        if spacer.style.flex_grow.is_none() {
+            mapped.flex_grow = 1.0;
+        }
+    }
+
+    if let Node::Image(image) = node {
+        mapped.size.width = match image.style.width {
+            Some(width) => dimension(width, &style, profile),
+            None => Dimension::length(f32::from(image.width.unwrap_or(grid).min(grid))),
+        };
+        mapped.max_size.width = LengthPercentageAuto::length(f32::from(grid));
+        mapped.size.height = Dimension::length(0.0);
+        mapped.flex_shrink = image.style.flex_shrink.map(f32::from).unwrap_or(0.0);
+    }
+
+    if let Node::Qr(qr) = node {
+        let size = qr_size(&qr.data, qr.ecc.unwrap_or(Ecc::M), qr.module.unwrap_or(6));
+        mapped.size.width = Dimension::length(f32::from(size));
+        mapped.size.height = Dimension::length(f32::from(size));
+        mapped.flex_shrink = qr.style.flex_shrink.map(f32::from).unwrap_or(0.0);
+    }
+
+    if let Node::Barcode(barcode) = node {
+        mapped.size.width = match barcode.style.width {
+            Some(width) => dimension(width, &style, profile),
+            None => Dimension::length(f32::from(barcode_width(barcode.kind, &barcode.data))),
+        };
+        mapped.size.height = Dimension::length(f32::from(barcode_height(barcode, profile)));
+        mapped.flex_shrink = barcode.style.flex_shrink.map(f32::from).unwrap_or(0.0);
+    }
+
+    mapped
+}
+
+/// Estimated symbol width of a barcode in dots.
+fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
+    let chars = u32::try_from(data.chars().count()).unwrap_or(u32::MAX);
+    let modules = match kind {
+        BarcodeKind::Upca | BarcodeKind::Ean13 => 95,
+        BarcodeKind::Ean8 => 67,
+        BarcodeKind::Code39 => chars.saturating_add(2).saturating_mul(16).saturating_sub(1),
+        BarcodeKind::Itf => chars
+            .saturating_add(1)
+            .saturating_div(2)
+            .saturating_mul(18)
+            .saturating_add(9),
+        BarcodeKind::Code128 => chars
+            .saturating_add(2)
+            .saturating_mul(11)
+            .saturating_add(13),
+    };
+    modules.saturating_mul(3).min(u32::from(u16::MAX)) as u16
+}
+
+/// Width and height of a QR symbol in dots.
+fn qr_size(data: &str, ecc: Ecc, module: u8) -> u16 {
+    let modules = crate::qr::modules(ecc, data.len());
+    u32::from(module)
+        .saturating_mul(u32::from(modules))
+        .min(u32::from(u16::MAX)) as u16
+}
+
+/// Bar height plus the height reserved for the human-readable lines.
+fn barcode_height(barcode: &Barcode, profile: &Profile) -> u16 {
+    let lines = match barcode.hri.unwrap_or(Hri::Below) {
+        Hri::None => 0,
+        Hri::Above | Hri::Below => 1,
+        Hri::Both => 2,
+    };
+    let bars = u32::from(barcode.height.unwrap_or(80));
+    let hri = u32::from(profile.cell(Font::A).height) * lines;
+    bars.saturating_add(hri).min(u32::from(u16::MAX)) as u16
+}
+
+/// Taffy dimension for a width length.
+fn dimension(length: Length, style: &TextStyle, profile: &Profile) -> Dimension {
+    match length {
+        Length::Dots(dots) => Dimension::length(f32::from(dots)),
+        Length::Percent(percent) => Dimension::percent(f32::from(percent.min(100)) / 100.0),
+        Length::Chars(chars) => Dimension::length(f32::from(chars_dots(chars, style, profile))),
+    }
+}
+
+/// Taffy length for a gap or padding length.
+fn length_percentage(length: Length, style: &TextStyle, profile: &Profile) -> LengthPercentage {
+    match length {
+        Length::Dots(dots) => LengthPercentage::length(f32::from(dots)),
+        Length::Percent(percent) => LengthPercentage::percent(f32::from(percent.min(100)) / 100.0),
+        Length::Chars(chars) => {
+            LengthPercentage::length(f32::from(chars_dots(chars, style, profile)))
+        }
+    }
+}
+
+/// Dots for a character-cell length at the node's resolved font and size.
+fn chars_dots(chars: u16, style: &TextStyle, profile: &Profile) -> u16 {
+    let cell = u64::from(profile.cell(style.font).width);
+    let dots = u64::from(chars) * cell * u64::from(style.size[0]);
+    dots.min(u64::from(u16::MAX)) as u16
+}
+
+/// Taffy alignment for a document alignment keyword.
+fn taffy_align(align: AlignItems) -> TaffyAlignItems {
+    match align {
+        AlignItems::Start => TaffyAlignItems::START,
+        AlignItems::End => TaffyAlignItems::END,
+        AlignItems::Center => TaffyAlignItems::CENTER,
+        AlignItems::Stretch => TaffyAlignItems::STRETCH,
+    }
+}
+
+/// Taffy distribution for a document justification keyword.
+fn taffy_justify(justify: Justify) -> JustifyContent {
+    match justify {
+        Justify::Start => JustifyContent::START,
+        Justify::End => JustifyContent::END,
+        Justify::Center => JustifyContent::CENTER,
+        Justify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
+        Justify::SpaceAround => JustifyContent::SPACE_AROUND,
+        Justify::SpaceEvenly => JustifyContent::SPACE_EVENLY,
+    }
+}

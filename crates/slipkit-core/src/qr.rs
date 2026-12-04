@@ -26,7 +26,7 @@ const H: [u16; 40] = [
     1273,
 ];
 
-pub(crate) fn capacities(ecc: Ecc) -> &'static [u16; 40] {
+fn capacities(ecc: Ecc) -> &'static [u16; 40] {
     match ecc {
         Ecc::L => &L,
         Ecc::M => &M,
@@ -37,6 +37,22 @@ pub(crate) fn capacities(ecc: Ecc) -> &'static [u16; 40] {
 
 pub(crate) fn max_bytes(ecc: Ecc) -> u16 {
     capacities(ecc)[39]
+}
+
+/// Smallest version whose byte-mode capacity at `ecc` holds `bytes` bytes.
+///
+/// Payloads beyond version 40 clamp to 40.
+pub(crate) fn version(ecc: Ecc, bytes: usize) -> u8 {
+    capacities(ecc)
+        .iter()
+        .position(|capacity| usize::from(*capacity) >= bytes)
+        .map(|index| (index + 1) as u8)
+        .unwrap_or(40)
+}
+
+/// Module count of the symbol holding `bytes` bytes at `ecc`.
+pub(crate) fn modules(ecc: Ecc, bytes: usize) -> u16 {
+    21 + 4 * (u16::from(version(ecc, bytes)) - 1)
 }
 
 #[cfg(test)]
@@ -60,5 +76,15 @@ mod tests {
         assert_eq!(max_bytes(Ecc::M), 2331);
         assert_eq!(max_bytes(Ecc::Q), 1663);
         assert_eq!(max_bytes(Ecc::H), 1273);
+    }
+
+    #[test]
+    fn version_boundaries_and_clamp() {
+        assert_eq!(version(Ecc::L, 17), 1);
+        assert_eq!(version(Ecc::L, 18), 2);
+        assert_eq!(version(Ecc::M, 2331), 40);
+        assert_eq!(version(Ecc::M, 2332), 40);
+        assert_eq!(modules(Ecc::M, 2), 21);
+        assert_eq!(modules(Ecc::M, 5000), 177);
     }
 }

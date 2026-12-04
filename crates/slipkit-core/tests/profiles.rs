@@ -148,3 +148,10 @@ fn line_advance_and_dpi_use_the_profile() {
     assert_eq!(u220.line_advance(Font::A, 1), 34);
     assert_eq!(u220.line_advance(Font::B, 1), 34);
 }
+
+#[test]
+fn zero_dpi_falls_back_to_203() {
+    let mut profile = profile::by_id("TM-T88V").unwrap();
+    profile.media.dpi = Some(0);
+    assert_eq!(profile.dpi(), 203);
+}

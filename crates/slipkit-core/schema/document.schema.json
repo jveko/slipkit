@@ -386,7 +386,7 @@
               "const": "image"
             },
             "width": {
-              "description": "Target width in dots. Defaults to the image's own width, capped at the paper width.",
+              "description": "Target width in dots. Defaults to the image's own width, capped at the printable grid.\n\nA generic `style.width` takes precedence, may be a percentage of the parent, and\nis capped at the printable grid.",
               "type": [
                 "integer",
                 "null"
