@@ -138,6 +138,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "slipkit"
+version = "0.0.0"
+dependencies = [
+ "slipkit-core",
+]
+
+[[package]]
 name = "slipkit-core"
 version = "0.0.0"
 dependencies = [
