@@ -219,7 +219,7 @@ impl Painter {
 }
 
 /// Encodes a barcode and returns its module matrix.
-fn barcode_matrix(spec: &BarcodeSpec<'_>) -> Result<BitMatrix, Error> {
+pub(crate) fn barcode_matrix(spec: &BarcodeSpec<'_>) -> Result<BitMatrix, Error> {
     if spec.height == 0 {
         return Err(Error::Symbol(String::from(
             "barcode height must be from 1 to 255",

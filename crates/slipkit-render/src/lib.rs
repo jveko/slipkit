@@ -6,11 +6,28 @@
 //!
 //! The crate is `std` only. It performs no I/O and keeps its font, image and
 //! barcode dependencies private, so the public API uses only slipkit types.
+//!
+//! # Preview fidelity
+//!
+//! The page renderer produces a print, not a screenshot. It draws barcode
+//! modules three dots wide, puts no quiet zone around symbols, and sets
+//! human-readable barcode text in font A. A cut becomes a dashed marker
+//! followed by eight dots of paper. Text pending before a graphic prints on
+//! its own line, and raster images honor the current alignment. A line feeds
+//! at least the tallest character height, so taller characters keep their full
+//! height, and mixed sizes on one line share a baseline. Text still pending
+//! when the operations end is dropped.
+//!
+//! Two foreign-stream limitations remain: a Code 128 stream that switches sets
+//! with `{A` or `{C` draws those switches as literal set B data, and an
+//! overlong text line is clipped at the page edge where a printer wraps.
 
 mod error;
 mod geometry;
+mod page;
 mod painter;
 
 pub use error::Error;
 pub use geometry::{Point, Rect, Size, TextOptions, fill_rect};
+pub use page::{render, render_png, render_png_with, render_with};
 pub use painter::{BarcodeSpec, Painter};

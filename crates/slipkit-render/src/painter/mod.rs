@@ -21,6 +21,7 @@ use slipkit_core::protocol::Bitmap;
 use crate::Error;
 use crate::geometry::Rect;
 pub use codes::BarcodeSpec;
+pub(crate) use codes::{barcode_matrix, qr_matrix};
 use fonts::{FaceRef, bundled_db, face_attrs, fonts_from, select_primary};
 
 /// The shaping and glyph caches of a [`Painter`].
