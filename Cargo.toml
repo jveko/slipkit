@@ -11,6 +11,15 @@ publish = false
 
 [workspace.dependencies]
 slipkit-core = { version = "0.0.0", path = "crates/slipkit-core", default-features = false }
+slipkit-render = { version = "0.0.0", path = "crates/slipkit-render" }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+rxing = { version = "0.9", default-features = false, features = ["encoders", "oned", "qrcode", "encoding_rs"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = "0.18"
+unicode-script = "0.5"
+unicode-width = { version = "0.2", default-features = false }
+unicode-segmentation = "1"
+insta = "1"
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 thiserror = { version = "2.0", default-features = false }

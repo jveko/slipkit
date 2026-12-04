@@ -39,6 +39,9 @@ deny-advisories:
 test:
     cargo test --workspace --all-features --locked
     cargo test -p slipkit-core --no-default-features --locked
+    cargo test -p slipkit-render --no-default-features --locked
+    cargo test -p slipkit --no-default-features --locked
+    cargo test --workspace --no-default-features --doc --locked
 
 # Prove slipkit-core builds without the standard library
 no-std:

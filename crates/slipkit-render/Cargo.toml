@@ -1,0 +1,33 @@
+[package]
+name = "slipkit-render"
+description = "Bitmap drawing and print preview for slipkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND OFL-1.1"
+publish.workspace = true
+repository = "https://github.com/jveko/slipkit"
+documentation = "https://docs.rs/slipkit-render"
+
+[features]
+default = ["bundled-font"]
+bundled-font = []
+
+[dependencies]
+slipkit-core = { workspace = true, features = ["std"] }
+cosmic-text.workspace = true
+rxing.workspace = true
+image.workspace = true
+png.workspace = true
+unicode-script.workspace = true
+unicode-width.workspace = true
+unicode-segmentation.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+slipkit-core = { workspace = true, features = ["std", "builtin-profiles"] }
+rxing = { workspace = true, features = ["decoders"] }
+insta.workspace = true
+
+[lints]
+workspace = true
