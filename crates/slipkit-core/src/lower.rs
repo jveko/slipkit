@@ -3,14 +3,30 @@
 //! Lowering is the bridge between the geometry from [`layout`](crate::layout)
 //! and the printer command languages: every position and size comes from the
 //! layout, and this module only decides which [`Op`]s reproduce them.
+//!
+//! A *band* is a group of content boxes that overlap vertically, such as the
+//! cells of one row. The printer prints a band in one pass, so the ops for a
+//! band are emitted together and then the paper moves down by the height the
+//! band printed.
+//!
+//! The *grid* is the printer's fixed character grid. One cell is the width and
+//! height of a character in the selected font. Text starts on cell boundaries,
+//! and a code box must sit close to the left edge, the center or the right
+//! edge of the grid. A box that does not fit the grid cannot be printed.
+//!
+//! Positions and sizes are in motion units: the smallest movement the printer
+//! can command. Lowering sets one unit to one dot by sending the profile dpi in
+//! [`Op::MotionUnits`] right after [`Op::Init`].
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::Document;
 use crate::Error;
-use crate::layout;
-use crate::model::{CutMode, Node};
+use crate::codepage;
+use crate::layout::{self, Placed, TextStyle};
+use crate::model::{CutMode, Font, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 
@@ -31,15 +47,119 @@ pub enum RenderMode {
     Raster,
 }
 
-/// One emission point: a printable leaf at an absolute vertical position.
+/// One emission point in the print stream.
 ///
-/// Leaves are ordered by `(y, index)`, where `index` is the leaf's position in
-/// the layout, so position decides first and document order breaks ties.
-struct Event {
+/// Bands and controls are ordered by `(top, minimum document index)`, so
+/// position decides first and document order breaks ties.
+enum Emit {
+    /// Content leaves sharing one band of strictly overlapping intervals.
+    Band(Band),
+    /// A control node at its placement.
+    Control {
+        /// Absolute top edge in printer dots.
+        y: u16,
+        /// Index of the leaf in the layout.
+        index: usize,
+    },
+}
+
+impl Emit {
+    /// Absolute top edge of this emission point in printer dots.
+    fn position(&self) -> u32 {
+        u32::from(match self {
+            Self::Band(band) => band.top,
+            Self::Control { y, .. } => *y,
+        })
+    }
+
+    /// Sort key: position first, document order second.
+    fn key(&self) -> (u16, usize) {
+        match self {
+            Self::Band(band) => (band.top, band.index),
+            Self::Control { y, index } => (*y, *index),
+        }
+    }
+}
+
+/// Content leaves whose vertical intervals strictly overlap.
+struct Band {
     /// Absolute top edge in printer dots.
-    y: u16,
-    /// Index of the leaf in the layout.
+    top: u16,
+    /// Current bottom edge in printer dots, used while the band grows.
+    bottom: u32,
+    /// Smallest layout index among the members. Always a member.
     index: usize,
+    /// Layout indices of the members, ascending by y, then document order.
+    members: Vec<usize>,
+}
+
+impl Band {
+    /// Starts a band at `placed`.
+    fn start(placed: &Placed<'_>, index: usize) -> Self {
+        Self {
+            top: placed.y,
+            bottom: u32::from(placed.y) + u32::from(placed.height),
+            index,
+            members: alloc::vec![index],
+        }
+    }
+
+    /// Absorbs a leaf whose interval overlaps this band.
+    fn grow(&mut self, placed: &Placed<'_>, index: usize) {
+        self.bottom = self
+            .bottom
+            .max(u32::from(placed.y) + u32::from(placed.height));
+        self.index = self.index.min(index);
+        self.members.push(index);
+    }
+}
+
+/// Printer state tracked between bands.
+///
+/// Values start at the defaults set by [`Op::Init`]. Text bands never emit
+/// [`Op::Align`] because runs and gaps place the text. The code page starts
+/// unknown because the power-on page is not trusted.
+struct State {
+    /// Bold is active.
+    bold: bool,
+    /// Underline is active.
+    underline: bool,
+    /// White-on-black is active.
+    invert: bool,
+    /// Character magnification.
+    size: [u8; 2],
+    /// Selected font.
+    font: Font,
+    /// Selected code page slot. `None` until one is set.
+    page: Option<u8>,
+    /// Custom line advance. `None` means the printer default.
+    advance: Option<u8>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            bold: false,
+            underline: false,
+            invert: false,
+            size: [1, 1],
+            font: Font::A,
+            page: None,
+            advance: None,
+        }
+    }
+}
+
+/// One printed line within a band row.
+struct Run {
+    /// First normal cell the run occupies.
+    col: u32,
+    /// Number of normal cells the run covers.
+    cells: u32,
+    /// Text to print.
+    text: String,
+    /// Text style of the run.
+    style: TextStyle,
 }
 
 /// Lowers `document` to the operations `profile` executes.
@@ -112,48 +232,378 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 
     let laid = layout::layout(document, profile);
     let mut cursor = 0_u32;
-    for event in events(&laid.leaves) {
-        if u32::from(event.y) > cursor {
-            feed_dots(&mut ops, u32::from(event.y) - cursor);
+    let mut state = State::default();
+    for emit in emits(&laid.leaves) {
+        let position = emit.position();
+        if position > cursor {
+            feed_dots(&mut ops, position - cursor);
         }
-        let placed = &laid.leaves[event.index];
-        match placed.node {
-            Node::Feed(feed) => {
-                if feed.lines > 0 {
-                    ops.push(Op::FeedLines(feed.lines));
-                }
+        match emit {
+            Emit::Band(band) => {
+                let advance = emit_text_band(&mut ops, &laid, &band, profile, &mut state)?;
+                // A band starts at the later of its top edge and the cursor.
+                // Rounding a line to the next row can print past the band's
+                // bottom edge, so the next band starts from the cursor instead
+                // of moving the paper backwards.
+                cursor = advance_cursor(cursor, band.top, advance);
             }
-            Node::Cut(node) => cut(&mut ops, node.mode.unwrap_or(CutMode::Partial), profile),
-            Node::Drawer(drawer) => {
-                if profile.caps.pulse_standard {
-                    ops.push(Op::Drawer {
-                        pin: drawer.pin.unwrap_or(2),
-                        on_ms: 100,
-                        off_ms: 500,
-                    });
+            Emit::Control { y, index } => {
+                match laid.leaves[index].node {
+                    Node::Feed(feed) => {
+                        if feed.lines > 0 {
+                            restore_spacing(&mut ops, &mut state);
+                            ops.push(Op::FeedLines(feed.lines));
+                        }
+                    }
+                    Node::Cut(node) => {
+                        restore_spacing(&mut ops, &mut state);
+                        cut(&mut ops, node.mode.unwrap_or(CutMode::Partial), profile);
+                    }
+                    Node::Drawer(drawer) => {
+                        if profile.caps.pulse_standard {
+                            ops.push(Op::Drawer {
+                                pin: drawer.pin.unwrap_or(2),
+                                on_ms: 100,
+                                off_ms: 500,
+                            });
+                        }
+                    }
+                    _ => unreachable!("controls are the only leaves outside a band"),
                 }
+                cursor = advance_cursor(cursor, y, 0);
             }
-            _ => return Err(unsupported("printing this node is not supported")),
         }
-        cursor = advance_cursor(cursor, event.y, 0);
     }
 
+    restore_spacing(&mut ops, &mut state);
     Ok(ops)
 }
 
-/// Collects printable leaves in emission order; spacers take no part.
-fn events(leaves: &[layout::Placed<'_>]) -> Vec<Event> {
-    let mut events: Vec<Event> = leaves
+/// Collects bands and controls in emission order. Spacers take no part.
+///
+/// A band is a connected component of strictly overlapping vertical intervals
+/// over content leaves. Intervals that only touch stay in separate bands, and
+/// controls never join one.
+fn emits(leaves: &[Placed<'_>]) -> Vec<Emit> {
+    let mut content: Vec<usize> = leaves
         .iter()
         .enumerate()
-        .filter(|(_, placed)| !matches!(placed.node, Node::Spacer(_)))
-        .map(|(index, placed)| Event { y: placed.y, index })
+        .filter(|(_, placed)| {
+            matches!(
+                placed.node,
+                Node::Text(_) | Node::Divider(_) | Node::Image(_) | Node::Qr(_) | Node::Barcode(_)
+            )
+        })
+        .map(|(index, _)| index)
         .collect();
-    events.sort_unstable_by_key(|event| (event.y, event.index));
-    events
+    content.sort_unstable_by_key(|&index| (leaves[index].y, index));
+
+    let mut emits = Vec::new();
+    let mut open: Option<Band> = None;
+    for index in content {
+        let placed = &leaves[index];
+        let top = u32::from(placed.y);
+        if let Some(band) = open.as_mut()
+            && placed.height > 0
+            && top < band.bottom
+        {
+            band.grow(placed, index);
+        } else {
+            if let Some(band) = open.take() {
+                emits.push(Emit::Band(band));
+            }
+            open = Some(Band::start(placed, index));
+        }
+    }
+    if let Some(band) = open {
+        emits.push(Emit::Band(band));
+    }
+
+    for (index, placed) in leaves.iter().enumerate() {
+        if matches!(placed.node, Node::Feed(_) | Node::Cut(_) | Node::Drawer(_)) {
+            emits.push(Emit::Control { y: placed.y, index });
+        }
+    }
+
+    emits.sort_unstable_by_key(Emit::key);
+    emits
 }
 
-/// Moves the cursor to `top`, never backwards, and adds the printed height.
+/// Emits one text band and returns the vertical advance it printed, in dots.
+///
+/// Every line is placed by snapping the layout box onto the printer's cell
+/// grid. The printer cannot honor a line outside its box or the print grid,
+/// nor two lines in one cell, so those cases fail with [`Error::Unsupported`].
+fn emit_text_band(
+    ops: &mut Vec<Op>,
+    laid: &layout::Layout<'_>,
+    band: &Band,
+    profile: &Profile,
+    state: &mut State,
+) -> Result<u32, Error> {
+    // Bands start from one content leaf and only grow, so `index` is always a
+    // member and there is always at least one member to read the style from.
+    let first = band.index;
+
+    for &index in &band.members {
+        if !matches!(laid.leaves[index].node, Node::Text(_) | Node::Divider(_)) {
+            return Err(unsupported("printing this node is not supported"));
+        }
+    }
+
+    let font = laid.leaves[first].style.font;
+    let size = laid.leaves[first].style.size;
+    for &index in &band.members {
+        let style = laid.leaves[index].style;
+        if style.font != font || style.size != size {
+            return Err(unsupported("a line mixes fonts or character sizes"));
+        }
+    }
+
+    let cell = profile.cell(font);
+    let char_width = u32::from(cell.width) * u32::from(size[0]);
+    let advance = profile.line_advance(font, size[1]);
+    let advance_byte =
+        u8::try_from(advance).map_err(|_| unsupported("line advance exceeds 255 motion units"))?;
+    let advance_dots = u32::from(advance);
+
+    // Complex scripts may encode in the printer's pages but print unjoined or
+    // in the wrong order, so they are rejected before a page is chosen.
+    let mut fills: Vec<String> = Vec::new();
+    for &index in &band.members {
+        match laid.leaves[index].node {
+            Node::Text(_) => {
+                for line in &laid.leaves[index].lines {
+                    if line.chars().any(is_complex_script) {
+                        return Err(unsupported(COMPLEX_SCRIPT));
+                    }
+                }
+            }
+            Node::Divider(divider) => {
+                let fill = divider.fill.unwrap_or('-');
+                if is_complex_script(fill) {
+                    return Err(unsupported(COMPLEX_SCRIPT));
+                }
+                let mut text = String::new();
+                text.push(fill);
+                fills.push(text);
+            }
+            _ => unreachable!("text bands hold text and dividers only"),
+        }
+    }
+
+    let cell_width = u32::from(cell.width);
+    let grid_cells = u32::from(laid.width) / cell_width;
+    let mut rows: BTreeMap<u32, Vec<Run>> = BTreeMap::new();
+    for &index in &band.members {
+        let placed = &laid.leaves[index];
+        let first_row = snap(u32::from(placed.y) - u32::from(band.top), advance_dots);
+        match placed.node {
+            Node::Text(_) => {
+                for (offset, line) in placed.lines.iter().enumerate() {
+                    let row = first_row + u32::try_from(offset).unwrap_or(u32::MAX);
+                    let runs = rows.entry(row).or_default();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let line_cells = u32::try_from(line.chars().count()).unwrap_or(u32::MAX)
+                        * u32::from(size[0]);
+                    let box_cells = (u32::from(placed.width) / cell_width).max(1);
+                    if line_cells > box_cells {
+                        return Err(unsupported("a text line is wider than its box"));
+                    }
+                    let inset = match placed.style.align {
+                        TextAlign::Left => 0,
+                        TextAlign::Center => (box_cells - line_cells) / 2,
+                        TextAlign::Right => box_cells.saturating_sub(line_cells),
+                    };
+                    let col = snap(u32::from(placed.x), cell_width) + inset;
+                    if col > grid_cells || col + line_cells > grid_cells {
+                        return Err(unsupported("a text line is wider than the print grid"));
+                    }
+                    runs.push(Run {
+                        col,
+                        cells: line_cells,
+                        text: line.clone(),
+                        style: placed.style,
+                    });
+                }
+            }
+            Node::Divider(divider) => {
+                let runs = rows.entry(first_row).or_default();
+                let col = snap(u32::from(placed.x), cell_width);
+                let count = (u32::from(placed.width) / char_width)
+                    .min(grid_cells.saturating_sub(col) / u32::from(size[0]));
+                if count > 0 {
+                    let text: String = core::iter::repeat_n(
+                        divider.fill.unwrap_or('-'),
+                        usize::try_from(count).unwrap_or(usize::MAX),
+                    )
+                    .collect();
+                    runs.push(Run {
+                        col,
+                        cells: count * u32::from(size[0]),
+                        text,
+                        style: placed.style,
+                    });
+                }
+            }
+            _ => unreachable!("text bands hold text and dividers only"),
+        }
+    }
+
+    for runs in rows.values_mut() {
+        runs.sort_unstable_by_key(|run| run.col);
+        let mut end = 0_u32;
+        for run in runs.iter() {
+            if run.col < end {
+                return Err(unsupported("text overlaps after snapping to the cell grid"));
+            }
+            end = run.col + run.cells;
+        }
+    }
+
+    let mut texts: Vec<&str> = Vec::new();
+    for &index in &band.members {
+        if matches!(laid.leaves[index].node, Node::Text(_)) {
+            texts.extend(laid.leaves[index].lines.iter().map(String::as_str));
+        }
+    }
+    texts.extend(fills.iter().map(String::as_str));
+    let Some(page) = codepage::choose(profile, &texts) else {
+        return Err(unsupported(
+            "text cannot be encoded in any code page of this printer",
+        ));
+    };
+
+    if state.font != font {
+        ops.push(Op::Font(font));
+        state.font = font;
+        state.page = None;
+    }
+    if state.page != Some(page) {
+        ops.push(Op::CodePage(page));
+        state.page = Some(page);
+    }
+    if state.advance != Some(advance_byte) {
+        ops.push(Op::LineSpacing(advance_byte));
+        state.advance = Some(advance_byte);
+    }
+
+    let row_count = rows.keys().next_back().map_or(0, |&row| row + 1);
+    for row in 0..row_count {
+        if let Some(runs) = rows.remove(&row) {
+            emit_row(ops, state, runs);
+        }
+        ops.push(Op::LineFeed);
+    }
+    Ok(row_count * advance_dots)
+}
+
+/// Turns off bold, underline and inverted text.
+fn clear_styles(ops: &mut Vec<Op>, state: &mut State) {
+    if state.bold {
+        ops.push(Op::Bold(false));
+        state.bold = false;
+    }
+    if state.underline {
+        ops.push(Op::Underline(false));
+        state.underline = false;
+    }
+    if state.invert {
+        ops.push(Op::Invert(false));
+        state.invert = false;
+    }
+}
+
+/// Emits one row: padding gaps with unstyled spaces and runs with their style.
+fn emit_row(ops: &mut Vec<Op>, state: &mut State, runs: Vec<Run>) {
+    let mut cursor = 0_u32;
+    for run in runs {
+        let end = run.col + run.cells;
+        if run.col > cursor {
+            emit_padding(ops, state, run.col - cursor, run.style.size[1]);
+        }
+        emit_run(ops, state, run);
+        cursor = end;
+    }
+}
+
+/// Emits unstyled single-width spaces filling `cells` normal cells.
+fn emit_padding(ops: &mut Vec<Op>, state: &mut State, cells: u32, height: u8) {
+    clear_styles(ops, state);
+    let size = [1, height];
+    if state.size != size {
+        ops.push(Op::Size {
+            width: size[0],
+            height: size[1],
+        });
+        state.size = size;
+    }
+    let spaces = " ".repeat(usize::try_from(cells).unwrap_or(usize::MAX));
+    ops.push(Op::Text(spaces));
+}
+
+/// Emits one run after applying its size and style differences.
+fn emit_run(ops: &mut Vec<Op>, state: &mut State, run: Run) {
+    let style = run.style;
+    if state.size != style.size {
+        ops.push(Op::Size {
+            width: style.size[0],
+            height: style.size[1],
+        });
+        state.size = style.size;
+    }
+    if state.bold != style.bold {
+        ops.push(Op::Bold(style.bold));
+        state.bold = style.bold;
+    }
+    if state.underline != style.underline {
+        ops.push(Op::Underline(style.underline));
+        state.underline = style.underline;
+    }
+    if state.invert != style.invert {
+        ops.push(Op::Invert(style.invert));
+        state.invert = style.invert;
+    }
+    ops.push(Op::Text(run.text));
+}
+
+/// Restores the default line advance if a custom one is active.
+fn restore_spacing(ops: &mut Vec<Op>, state: &mut State) {
+    if state.advance.take().is_some() {
+        ops.push(Op::LineSpacingDefault);
+    }
+}
+
+/// Whether `character` belongs to a script that needs shaped raster output.
+fn is_complex_script(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0x0590..=0x05FF
+            | 0xFB1D..=0xFB4F
+            | 0x0600..=0x06FF
+            | 0x0750..=0x077F
+            | 0x08A0..=0x08FF
+            | 0xFB50..=0xFDFF
+            | 0xFE70..=0xFEFF
+            | 0x0E00..=0x0E7F
+    )
+}
+
+/// Error message for text in a script that needs shaped output.
+const COMPLEX_SCRIPT: &str = "Hebrew, Arabic and Thai text needs shaped raster output";
+
+/// Integer round-half-up: `(value + unit / 2) / unit`.
+fn snap(value: u32, unit: u32) -> u32 {
+    (value + unit / 2) / unit
+}
+
+/// Moves the cursor after printing at `top`, never backwards.
+///
+/// Rounding a line to the next row can print past the band's bottom edge, so
+/// the next band's top edge may sit above the cursor. The band starts at the
+/// cursor and adds its printed height.
 fn advance_cursor(cursor: u32, top: u16, advance: u32) -> u32 {
     cursor.max(u32::from(top)) + advance
 }
@@ -195,4 +645,25 @@ fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) {
 /// Builds an unsupported-feature error.
 fn unsupported(message: &str) -> Error {
     Error::Unsupported(String::from(message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{advance_cursor, snap};
+
+    #[test]
+    fn half_row_offsets_round_up() {
+        assert_eq!(snap(15, 30), 1);
+        assert_eq!(snap(14, 30), 0);
+        assert_eq!(snap(45, 30), 2);
+    }
+
+    #[test]
+    fn a_half_row_overrun_advances_from_the_cursor() {
+        // Rounding a line to the next row can leave a band's top half a row
+        // above the cursor. The next band then prints from the cursor.
+        assert_eq!(advance_cursor(60, 45, 30), 90);
+        // A control never adds height, so it only keeps the cursor in place.
+        assert_eq!(advance_cursor(60, 45, 0), 60);
+    }
 }

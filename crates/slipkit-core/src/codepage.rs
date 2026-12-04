@@ -80,6 +80,28 @@ pub(crate) fn decode(profile: &Profile, slot: u8, bytes: &[u8]) -> String {
     }
 }
 
+/// Chooses the first code page that encodes every text in `texts`.
+///
+/// Slot 0 comes first and falls back to CP437 when the profile omits it: the
+/// ESC/POS power-on page. The profile's other slots follow in order,
+/// deduplicated. A candidate qualifies when its slot maps to a table and every
+/// text encodes without control bytes.
+pub(crate) fn choose(profile: &Profile, texts: &[&str]) -> Option<u8> {
+    let mut candidates = Vec::new();
+    candidates.push(0);
+    for page in &profile.code_pages {
+        if !candidates.contains(&page.slot) {
+            candidates.push(page.slot);
+        }
+    }
+    candidates.into_iter().find(|&slot| {
+        slot_table(profile, slot).is_some()
+            && texts
+                .iter()
+                .all(|text| encode(profile, slot, text).is_some())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +131,27 @@ mod tests {
                 .collect(),
             caps: Capabilities::default(),
         }
+    }
+
+    #[test]
+    fn choose_uses_slot_zero_then_profile_order() {
+        let printer = profile(&[(0, "CP437"), (16, "CP1252")]);
+        assert_eq!(choose(&printer, &["plain"]), Some(0));
+        assert_eq!(choose(&printer, &["€"]), Some(16));
+    }
+
+    #[test]
+    fn choose_returns_none_when_no_page_fits() {
+        let printer = profile(&[(0, "CP437")]);
+        assert_eq!(choose(&printer, &["漢"]), None);
+    }
+
+    #[test]
+    fn choose_skips_slots_without_a_yore_table() {
+        let printer = profile(&[(0, "CP437"), (5, "CP858"), (16, "CP1252")]);
+        assert_eq!(choose(&printer, &["€"]), Some(16));
+        let only_unknown = profile(&[(0, "CP437"), (5, "CP858")]);
+        assert_eq!(choose(&only_unknown, &["€"]), None);
     }
 
     #[test]
