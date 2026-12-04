@@ -282,6 +282,47 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
     Ok(ops)
 }
 
+/// Encodes `document` as printer bytes for `profile`.
+///
+/// Lowers the document with [`to_ops`] and serializes the operations with the
+/// profile's protocol encoder.
+///
+/// # Errors
+///
+/// Returns the same errors as [`to_ops`].
+///
+/// # Examples
+///
+/// ```
+/// # use slipkit_core::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
+/// let profile = Profile {
+///     id: "example".into(),
+///     name: "Example".into(),
+///     vendor: "Example".into(),
+///     notes: String::new(),
+///     protocol: Protocol::EscPos,
+///     media: Media {
+///         kind: MediaKind::Roll,
+///         dpi: Some(203),
+///         width_mm: None,
+///         width_dots: Some(576),
+///     },
+///     fonts: Vec::new(),
+///     code_pages: Vec::new(),
+///     caps: Capabilities::default(),
+/// };
+/// let document = slipkit_core::Document::from_json(
+///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+/// )?;
+/// let bytes = slipkit_core::encode(&document, &profile, slipkit_core::RenderMode::Auto)?;
+/// assert!(bytes.starts_with(b"\x1B@"));
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Result<Vec<u8>, Error> {
+    let ops = to_ops(document, profile, mode)?;
+    crate::protocol::escpos::encode(&ops, profile)
+}
+
 /// Collects bands and controls in emission order. Spacers take no part.
 ///
 /// A band is a connected component of strictly overlapping vertical intervals

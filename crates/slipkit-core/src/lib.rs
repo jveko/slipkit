@@ -20,6 +20,6 @@ pub mod protocol;
 mod qr;
 
 pub use error::Error;
-pub use lower::{RenderMode, to_ops};
+pub use lower::{RenderMode, encode, to_ops};
 pub use model::{Document, Node, SCHEMA_VERSION};
 pub use profile::Profile;

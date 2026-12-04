@@ -5,7 +5,7 @@ use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Style, Text, Tex
 use slipkit_core::profile::{self, Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol};
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos;
-use slipkit_core::{Document, Error, Node, RenderMode, to_ops};
+use slipkit_core::{Document, Error, Node, RenderMode, encode, to_ops};
 
 fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
@@ -1105,4 +1105,20 @@ fn merge_text(ops: Vec<Op>) -> Vec<Op> {
         }
     }
     merged
+}
+
+#[test]
+fn encode_is_to_ops_then_the_escpos_encoder() {
+    let document = doc(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+    let profile = tm_t88v();
+    let expected = slipkit_core::protocol::escpos::encode(
+        &to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        &profile,
+    )
+    .unwrap();
+    assert_eq!(
+        encode(&document, &profile, RenderMode::Auto).unwrap(),
+        expected
+    );
+    assert!(expected.windows(2).any(|pair| pair == [0x1B, 0x74]));
 }
