@@ -21,8 +21,23 @@ fmt:
 
 # Lint Rust code, warnings are errors
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # Run the test suite
 test:
-    cargo test --workspace
+    cargo test --workspace --all-features
+
+# Prove slipkit-core builds without the standard library
+no-std:
+    cargo build -p slipkit-core --no-default-features --features builtin-profiles --target thumbv7em-none-eabihf
+
+# Regenerate bundled ESC/POS profiles from the pinned escpos-printer-db commit
+profiles *args:
+    cargo xtask profiles {{ args }}
+
+# Regenerate the document JSON Schema
+schema:
+    cargo xtask schema
+
+# Everything CI runs
+ci: check lint test no-std
