@@ -1,6 +1,6 @@
 use alloc::string::String;
 
-/// Errors produced while reading documents.
+/// Errors produced while reading documents or looking up profiles.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -27,4 +27,8 @@ pub enum Error {
         /// What is wrong with it.
         reason: String,
     },
+
+    /// No profile with this id exists.
+    #[error("unknown printer profile `{0}`")]
+    UnknownProfile(String),
 }

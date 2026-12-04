@@ -8,8 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["std"]
+default = ["std", "builtin-profiles"]
 std = ["serde/std", "serde_json/std", "thiserror/std"]
+# Bundles the printer profile database (escpos-printer-db + generic profiles).
+builtin-profiles = []
 # Derives JSON Schema for the document format.
 schema = ["std", "dep:schemars"]
 

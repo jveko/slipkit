@@ -1,0 +1,61 @@
+{
+  "source": "slipkit",
+  "profiles": [
+    {
+      "id": "generic-80mm",
+      "name": "Generic 80mm ESC/POS",
+      "vendor": "Generic",
+      "notes": "Conservative defaults for unknown 80mm ESC/POS printers: QR codes and barcodes print as images.",
+      "protocol": "escpos",
+      "media": { "kind": "roll", "dpi": 203, "width_mm": 72.0, "width_dots": 576 },
+      "fonts": [
+        { "index": 0, "name": "Font A", "columns": 48 },
+        { "index": 1, "name": "Font B", "columns": 64 }
+      ],
+      "code_pages": [{ "slot": 0, "name": "CP437" }],
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "graphics": false,
+        "high_density": true,
+        "qr": false,
+        "pdf417": false,
+        "cut_full": false,
+        "cut_partial": true,
+        "pulse_standard": true,
+        "pulse_bel": false,
+        "star_commands": false
+      }
+    },
+    {
+      "id": "generic-58mm",
+      "name": "Generic 58mm ESC/POS",
+      "vendor": "Generic",
+      "notes": "Conservative defaults for unknown 58mm ESC/POS printers: no cutter or drawer assumed; QR codes and barcodes print as images.",
+      "protocol": "escpos",
+      "media": { "kind": "roll", "dpi": 203, "width_mm": 48.0, "width_dots": 384 },
+      "fonts": [
+        { "index": 0, "name": "Font A", "columns": 32 },
+        { "index": 1, "name": "Font B", "columns": 42 }
+      ],
+      "code_pages": [{ "slot": 0, "name": "CP437" }],
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": false,
+        "bit_image_column": true,
+        "bit_image_raster": true,
+        "graphics": false,
+        "high_density": true,
+        "qr": false,
+        "pdf417": false,
+        "cut_full": false,
+        "cut_partial": false,
+        "pulse_standard": false,
+        "pulse_bel": false,
+        "star_commands": false
+      }
+    }
+  ]
+}
