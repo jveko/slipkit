@@ -13,4 +13,4 @@ mod painter;
 
 pub use error::Error;
 pub use geometry::{Point, Rect, Size, TextOptions, fill_rect};
-pub use painter::Painter;
+pub use painter::{BarcodeSpec, Painter};

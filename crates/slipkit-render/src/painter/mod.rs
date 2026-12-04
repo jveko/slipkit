@@ -1,5 +1,6 @@
 //! Font shaping, glyph rasterization and text drawing.
 
+mod codes;
 mod fonts;
 mod text;
 
@@ -18,6 +19,7 @@ use slipkit_core::protocol::Bitmap;
 
 use crate::Error;
 use crate::geometry::Rect;
+pub use codes::BarcodeSpec;
 use fonts::{FaceRef, bundled_db, face_attrs, fonts_from, select_primary};
 
 /// The shaping and glyph caches of a [`Painter`].
