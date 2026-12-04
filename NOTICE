@@ -1,0 +1,23 @@
+slipkit
+Copyright (c) 2026 slipkit contributors
+Licensed under the MIT License (see LICENSE).
+
+This project includes data derived from third-party sources:
+
+escpos-printer-db
+  https://github.com/receipt-print-hq/escpos-printer-db
+  Licensed under the Creative Commons Attribution 4.0 International License
+  (CC-BY-4.0), https://creativecommons.org/licenses/by/4.0/
+  Used for: ESC/POS printer profiles and code page mappings in data/profiles/.
+  Changes: converted to slipkit's profile format by `cargo xtask profiles`.
+
+IBM Plex Mono
+  https://github.com/IBM/plex
+  Copyright IBM Corp.
+  Licensed under the SIL Open Font License, Version 1.1
+  Used for: default raster text when the `bundled-font` feature is enabled.
+  The full license text ships alongside the font file.
+
+Third-party Rust crates are distributed under their own licenses; see each
+crate's metadata. Applications that ship slipkit must include the notices
+required by those licenses (e.g. Apache-2.0 for rxing).
