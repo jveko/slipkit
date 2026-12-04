@@ -35,7 +35,7 @@ fn capacities(ecc: Ecc) -> &'static [u16; 40] {
     }
 }
 
-pub(crate) fn max_bytes(ecc: Ecc) -> u16 {
+pub(crate) fn max_payload_bytes(ecc: Ecc) -> u16 {
     capacities(ecc)[39]
 }
 
@@ -51,7 +51,7 @@ pub(crate) fn version(ecc: Ecc, bytes: usize) -> u8 {
 }
 
 /// Module count of the symbol holding `bytes` bytes at `ecc`.
-pub(crate) fn modules(ecc: Ecc, bytes: usize) -> u16 {
+pub(crate) fn module_count(ecc: Ecc, bytes: usize) -> u16 {
     21 + 4 * (u16::from(version(ecc, bytes)) - 1)
 }
 
@@ -72,10 +72,10 @@ mod tests {
 
     #[test]
     fn v40_capacities_match_iso() {
-        assert_eq!(max_bytes(Ecc::L), 2953);
-        assert_eq!(max_bytes(Ecc::M), 2331);
-        assert_eq!(max_bytes(Ecc::Q), 1663);
-        assert_eq!(max_bytes(Ecc::H), 1273);
+        assert_eq!(max_payload_bytes(Ecc::L), 2953);
+        assert_eq!(max_payload_bytes(Ecc::M), 2331);
+        assert_eq!(max_payload_bytes(Ecc::Q), 1663);
+        assert_eq!(max_payload_bytes(Ecc::H), 1273);
     }
 
     #[test]
@@ -84,7 +84,7 @@ mod tests {
         assert_eq!(version(Ecc::L, 18), 2);
         assert_eq!(version(Ecc::M, 2331), 40);
         assert_eq!(version(Ecc::M, 2332), 40);
-        assert_eq!(modules(Ecc::M, 2), 21);
-        assert_eq!(modules(Ecc::M, 5000), 177);
+        assert_eq!(module_count(Ecc::M, 2), 21);
+        assert_eq!(module_count(Ecc::M, 5000), 177);
     }
 }

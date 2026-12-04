@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 const ESCPOS_DB_COMMIT: &str = "e5bd45da2ae535d3874f9da94f355b4db4733344";
 const ESCPOS_DB_REPO: &str = "receipt-print-hq/escpos-printer-db";
 
-/// Upstream column counts for these models are wrong; keep the default cells.
+/// Upstream column counts for these models are wrong. Keep the default cell widths.
 const CELL_WIDTH_EXCEPTIONS: [&str; 2] = ["NT-80-V-UL", "TSP800"];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -99,7 +99,7 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
             .ok_or_else(|| format!("missing feature flag `{key}`").into())
     };
 
-    let width_dots = source["media"]["width"]["pixels"].as_u64();
+    let paper_width_dots = source["media"]["width"]["pixels"].as_u64();
     let mut fonts: Vec<Value> = object(&source["fonts"])?
         .iter()
         .map(|(index, font)| -> Result<Value> {
@@ -111,12 +111,13 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
                 "columns": columns,
             });
             if !CELL_WIDTH_EXCEPTIONS.contains(&id)
-                && let (Some(width_dots), Some(default)) = (width_dots, default_cell_width(index))
+                && let (Some(paper_width_dots), Some(default)) =
+                    (paper_width_dots, default_cell_width(index))
                 && columns != 0
             {
-                let derived = width_dots / columns;
-                if derived != 0 && derived != default {
-                    converted["cell_width"] = json!(derived);
+                let cell_width = paper_width_dots / columns;
+                if cell_width != 0 && cell_width != default {
+                    converted["cell_width"] = json!(cell_width);
                 }
             }
             Ok(converted)

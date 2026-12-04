@@ -39,7 +39,7 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
             let ecc = qr.ecc.unwrap_or(Ecc::M);
             // Byte-mode capacity of a version 40 symbol, the largest any
             // printer can print.
-            let capacity = usize::from(crate::qr::max_bytes(ecc));
+            let capacity = usize::from(crate::qr::max_payload_bytes(ecc));
             require(
                 qr.data.len() <= capacity,
                 path,

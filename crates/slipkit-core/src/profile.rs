@@ -196,9 +196,9 @@ impl Profile {
     /// The multiplier is clamped to `1..=8`; a zero cell override counts as
     /// the font's default.
     pub fn line_advance(&self, font: Font, size_height: u8) -> u16 {
-        let snap = (u32::from(self.dpi()) + 3) / 6;
+        let default_advance = (u32::from(self.dpi()) + 3) / 6;
         let cell = u32::from(self.cell(font).height) * u32::from(size_height.clamp(1, 8));
-        snap.max(cell).min(u32::from(u16::MAX)) as u16
+        default_advance.max(cell).min(u32::from(u16::MAX)) as u16
     }
 }
 
