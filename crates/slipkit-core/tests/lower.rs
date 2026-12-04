@@ -1,7 +1,7 @@
 //! Lowering documents to protocol-neutral print operations.
 #![cfg(feature = "builtin-profiles")]
 
-use slipkit_core::model::{CutMode, Font, Style, Text};
+use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Style, Text, TextAlign};
 use slipkit_core::profile::{self, Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol};
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos;
@@ -151,15 +151,322 @@ fn drawer_without_pulse_is_skipped() {
 }
 
 #[test]
-fn content_is_unsupported() {
-    let error = to_ops(
-        &doc(r#"{"schema":1,"root":{"type":"qr","data":"x"}}"#),
-        &tm_t88v(),
+fn qr_prints_natively_and_restores_alignment() {
+    assert_eq!(
+        ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"center"}}}"#),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::Align(TextAlign::Center),
+            Op::Qr {
+                data: "hi".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+            Op::Align(TextAlign::Left),
+        ]
+    );
+}
+
+#[test]
+fn qr_on_the_right_emits_align_right_then_left() {
+    assert_eq!(
+        ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"end"}}}"#),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::Align(TextAlign::Right),
+            Op::Qr {
+                data: "hi".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+            Op::Align(TextAlign::Left),
+        ]
+    );
+}
+
+#[test]
+fn qr_on_the_left_emits_no_align() {
+    let printed = ops(r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
+    assert_eq!(
+        printed,
+        vec![
+            Op::Init,
+            init_180(),
+            Op::Qr {
+                data: "hi".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+        ]
+    );
+    assert!(!printed.iter().any(|op| matches!(op, Op::Align(_))));
+}
+
+#[test]
+fn qr_is_unsupported_without_the_capability() {
+    let generic = profile::by_id("generic-80mm").unwrap();
+    assert_eq!(
+        unsupported_on(&generic, r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#),
+        "a QR code needs raster output on this printer"
+    );
+}
+
+#[test]
+fn qr_off_grid_is_unsupported() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"column","style":{"padding":100},"children":[
+                {"type":"qr","data":"hi"}
+            ]}}"#
+        ),
+        "a code is not left-, centered or right-aligned on the print grid"
+    );
+}
+
+#[test]
+fn a_code_within_half_a_cell_of_the_edge_is_accepted() {
+    // The alignment tolerance is half a Font A cell, 6 dots on the TM-T88V.
+    let printed = ops(
+        r#"{"schema":1,"root":{"type":"column","style":{"padding":6},"children":[
+            {"type":"qr","data":"hi"}
+        ]}}"#,
+    );
+    assert!(printed.iter().any(|op| matches!(op, Op::Qr { .. })));
+    assert!(!printed.iter().any(|op| matches!(op, Op::Align(_))));
+
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"column","style":{"padding":7},"children":[
+                {"type":"qr","data":"hi"}
+            ]}}"#
+        ),
+        "a code is not left-, centered or right-aligned on the print grid"
+    );
+}
+
+#[test]
+fn barcode_prints_natively() {
+    assert_eq!(
+        ops(r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"4006381333931"}}"#),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: "4006381333931".into(),
+                height: 80,
+                hri: Hri::Below,
+            },
+        ]
+    );
+    assert_eq!(
+        ops(
+            r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"4006381333931","height":120}}"#
+        ),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: "4006381333931".into(),
+                height: 120,
+                hri: Hri::Below,
+            },
+        ]
+    );
+}
+
+#[test]
+fn barcode_rejects_non_ascii_and_oversize_payloads() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ä"}}"#
+        ),
+        "a barcode payload must be ASCII"
+    );
+
+    let oversized = "A".repeat(260);
+    assert_eq!(
+        unsupported_message(&format!(
+            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{oversized}"}}}}"#
+        )),
+        "a barcode payload exceeds 255 bytes"
+    );
+
+    // 252 letters plus one brace is 253 raw bytes but 256 escaped, so
+    // dropping the brace-doubling term would wrongly accept it.
+    let escaped = format!("{}{{", "A".repeat(252));
+    assert_eq!(
+        unsupported_message(&format!(
+            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{escaped}"}}}}"#
+        )),
+        "a barcode payload exceeds 255 bytes"
+    );
+
+    // 251 letters plus one brace is 252 raw bytes and 255 escaped, exactly on
+    // the limit. The estimated symbol is far wider than a typical print head,
+    // so use a profile with a wide grid instead of rejecting it on alignment.
+    let fitting = format!("{}{{", "A".repeat(251));
+    let mut wide = profile_with(
+        Capabilities {
+            barcode_b: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        vec![PrinterFont {
+            index: 0,
+            name: "Font A".into(),
+            columns: 800,
+            cell_width: Some(12),
+            cell_height: None,
+        }],
+    );
+    wide.media.width_dots = Some(u16::MAX);
+    let printed = to_ops(
+        &doc(&format!(
+            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{fitting}"}}}}"#
+        )),
+        &wide,
         RenderMode::Auto,
     )
-    .unwrap_err();
-    assert!(matches!(error, Error::Unsupported(message)
-            if message == "printing this node is not supported"));
+    .expect("a payload on the limit lowers");
+    assert!(
+        printed
+            .iter()
+            .any(|op| matches!(op, Op::Barcode { data, .. } if data == &fitting)),
+        "expected the barcode at the limit, got {printed:?}"
+    );
+}
+
+#[test]
+fn barcode_without_the_capability_is_unsupported() {
+    let printer = profile_with(
+        Capabilities::default(),
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    assert_eq!(
+        unsupported_on(
+            &printer,
+            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"A"}}"#
+        ),
+        "a barcode needs raster output on this printer"
+    );
+}
+
+#[test]
+fn image_needs_raster_output() {
+    assert_eq!(
+        unsupported_message(r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#),
+        "an image needs raster output"
+    );
+}
+
+#[test]
+fn barcode_wider_than_the_grid_is_unsupported() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"12345678901234567890"}}"#
+        ),
+        "a code is not left-, centered or right-aligned on the print grid"
+    );
+}
+
+#[test]
+fn two_codes_or_text_beside_a_code_are_unsupported() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"row","children":[
+                {"type":"qr","data":"hi"},
+                {"type":"qr","data":"hi"}
+            ]}}"#
+        ),
+        "a line contains more than one code"
+    );
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"row","children":[
+                {"type":"text","content":"A"},
+                {"type":"qr","data":"hi"}
+            ]}}"#
+        ),
+        "a line mixes text with another node kind"
+    );
+}
+
+#[test]
+fn size_is_reset_before_qr() {
+    assert_eq!(
+        ops(r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"A","style":{"size":[2,2]}},
+            {"type":"qr","data":"hi"}
+        ]}}"#),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::CodePage(0),
+            Op::LineSpacing(48),
+            Op::Size {
+                width: 2,
+                height: 2
+            },
+            Op::Text("A".into()),
+            Op::LineFeed,
+            Op::Size {
+                width: 1,
+                height: 1
+            },
+            Op::Qr {
+                data: "hi".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+            Op::LineSpacingDefault,
+        ]
+    );
+}
+
+#[test]
+fn text_around_a_code_band_repeats_only_size() {
+    assert_eq!(
+        ops(r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"A","style":{"size":[2,2]}},
+            {"type":"qr","data":"hi"},
+            {"type":"text","content":"B","style":{"size":[2,2]}}
+        ]}}"#),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::CodePage(0),
+            Op::LineSpacing(48),
+            Op::Size {
+                width: 2,
+                height: 2
+            },
+            Op::Text("A".into()),
+            Op::LineFeed,
+            Op::Size {
+                width: 1,
+                height: 1
+            },
+            Op::Qr {
+                data: "hi".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+            Op::Size {
+                width: 2,
+                height: 2
+            },
+            Op::Text("B".into()),
+            Op::LineFeed,
+            Op::LineSpacingDefault,
+        ]
+    );
 }
 
 #[test]
@@ -204,12 +511,17 @@ fn invalid_documents_are_rejected() {
     assert!(matches!(error, Error::Invalid { .. }));
 }
 
-/// Runs a document expected to fail and returns its unsupported message.
-fn unsupported_message(json: &str) -> String {
-    match to_ops(&doc(json), &tm_t88v(), RenderMode::Auto) {
+/// Runs a document on `printer` and returns its unsupported message.
+fn unsupported_on(printer: &Profile, json: &str) -> String {
+    match to_ops(&doc(json), printer, RenderMode::Auto) {
         Err(Error::Unsupported(message)) => message,
         other => panic!("expected an unsupported error, got {other:?}"),
     }
+}
+
+/// Runs a document expected to fail and returns its unsupported message.
+fn unsupported_message(json: &str) -> String {
+    unsupported_on(&tm_t88v(), json)
 }
 
 #[test]
@@ -679,4 +991,118 @@ fn a_row_rounding_to_the_next_row_carries_the_cursor_forward() {
         "the gap to D starts from the cursor, not the band bottom"
     );
     assert!(ops[after_c..].iter().any(|op| *op == Op::Text("D".into())));
+}
+
+/// A full TM-T88V receipt with text, a row, a QR code and a barcode.
+const FIXTURE: &str = r#"{
+    "schema": 1,
+    "root": {
+        "type": "column",
+        "style": { "gap": 8 },
+        "children": [
+            { "type": "text", "content": "KOPI SENJA", "style": { "size": [2, 2], "bold": true, "align": "center" } },
+            { "type": "divider", "char": "=" },
+            { "type": "row", "style": { "justify": "space-between" }, "children": [
+                { "type": "text", "content": "Latte x2", "style": { "width": "70%" } },
+                { "type": "text", "content": "56.000", "style": { "width": "12ch", "align": "right" } }
+            ] },
+            { "type": "qr", "data": "https://example.com/r/123", "module": 6, "ecc": "m" },
+            { "type": "barcode", "kind": "code128", "data": "ABC-123", "height": 80, "hri": "below" },
+            { "type": "feed", "lines": 2 },
+            { "type": "cut", "mode": "partial" },
+            { "type": "drawer", "pin": 2 }
+        ]
+    }
+}"#;
+
+#[test]
+fn receipt_fixture_lowers_to_the_hand_derived_operations() {
+    assert_eq!(
+        ops(FIXTURE),
+        vec![
+            Op::Init,
+            init_180(),
+            Op::CodePage(0),
+            Op::LineSpacing(48),
+            Op::Size {
+                width: 1,
+                height: 2
+            },
+            Op::Text(" ".repeat(11)),
+            Op::Size {
+                width: 2,
+                height: 2
+            },
+            Op::Bold(true),
+            Op::Text("KOPI SENJA".into()),
+            Op::LineFeed,
+            Op::FeedDots(8),
+            Op::LineSpacing(30),
+            Op::Size {
+                width: 1,
+                height: 1
+            },
+            Op::Bold(false),
+            Op::Text("=".repeat(42)),
+            Op::LineFeed,
+            Op::FeedDots(8),
+            Op::Text("Latte x2".into()),
+            Op::Text(" ".repeat(28)),
+            Op::Text("56.000".into()),
+            Op::LineFeed,
+            Op::FeedDots(8),
+            Op::Qr {
+                data: "https://example.com/r/123".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+            Op::FeedDots(8),
+            Op::Barcode {
+                kind: BarcodeKind::Code128,
+                data: "ABC-123".into(),
+                height: 80,
+                hri: Hri::Below,
+            },
+            Op::LineSpacingDefault,
+            Op::FeedLines(2),
+            Op::FeedLines(3),
+            Op::Cut(CutMode::Partial),
+            Op::Drawer {
+                pin: 2,
+                on_ms: 100,
+                off_ms: 500,
+            },
+        ]
+    );
+}
+
+#[test]
+fn receipt_fixture_encodes_and_round_trips() {
+    let printed = ops(FIXTURE);
+    let printer = tm_t88v();
+    let bytes = escpos::encode(&printed, &printer).unwrap();
+
+    assert_eq!(&bytes[..6], &[0x1B, 0x40, 0x1D, 0x50, 0xB4, 0xB4]);
+    assert!(bytes.windows(3).any(|window| window == [0x1B, 0x33, 48]));
+    let esc_t = bytes
+        .windows(2)
+        .position(|window| window == [0x1B, 0x74])
+        .unwrap();
+    let first_text_byte = bytes.iter().position(|&byte| byte == 0x20).unwrap();
+    assert!(esc_t < first_text_byte);
+
+    let decoded = escpos::decode(&bytes, &printer);
+    assert_eq!(decoded, merge_text(printed));
+}
+
+/// Adjacent text ops print the same as one, so the decoder merges them.
+fn merge_text(ops: Vec<Op>) -> Vec<Op> {
+    let mut merged: Vec<Op> = Vec::with_capacity(ops.len());
+    for op in ops {
+        match (merged.last_mut(), op) {
+            (Some(Op::Text(previous)), Op::Text(next)) => previous.push_str(&next),
+            (_, op) => merged.push(op),
+        }
+    }
+    merged
 }

@@ -26,7 +26,7 @@ use crate::Document;
 use crate::Error;
 use crate::codepage;
 use crate::layout::{self, Placed, TextStyle};
-use crate::model::{CutMode, Font, Node, TextAlign};
+use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 
@@ -130,6 +130,8 @@ struct State {
     size: [u8; 2],
     /// Selected font.
     font: Font,
+    /// Selected line justification.
+    align: TextAlign,
     /// Selected code page slot. `None` until one is set.
     page: Option<u8>,
     /// Custom line advance. `None` means the printer default.
@@ -144,6 +146,7 @@ impl Default for State {
             invert: false,
             size: [1, 1],
             font: Font::A,
+            align: TextAlign::Left,
             page: None,
             advance: None,
         }
@@ -240,7 +243,7 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
         }
         match emit {
             Emit::Band(band) => {
-                let advance = emit_text_band(&mut ops, &laid, &band, profile, &mut state)?;
+                let advance = emit_band(&mut ops, &laid, &band, profile, &mut state)?;
                 // A band starts at the later of its top edge and the cursor.
                 // Rounding a line to the next row can print past the band's
                 // bottom edge, so the next band starts from the cursor instead
@@ -329,6 +332,41 @@ fn emits(leaves: &[Placed<'_>]) -> Vec<Emit> {
     emits
 }
 
+/// Emits one content band and returns the vertical advance it printed, in dots.
+///
+/// A band holds either text and dividers or exactly one native code. The
+/// printer cannot mix the two, nor print an image natively, so those bands
+/// fail with [`Error::Unsupported`].
+fn emit_band(
+    ops: &mut Vec<Op>,
+    laid: &layout::Layout<'_>,
+    band: &Band,
+    profile: &Profile,
+    state: &mut State,
+) -> Result<u32, Error> {
+    let mut code = None;
+    let mut has_text = false;
+    for &index in &band.members {
+        match laid.leaves[index].node {
+            Node::Text(_) | Node::Divider(_) => has_text = true,
+            Node::Qr(_) | Node::Barcode(_) => {
+                if code.replace(index).is_some() {
+                    return Err(unsupported("a line contains more than one code"));
+                }
+            }
+            Node::Image(_) => return Err(unsupported("an image needs raster output")),
+            _ => unreachable!("bands hold content leaves only"),
+        }
+    }
+    if let Some(index) = code {
+        if has_text {
+            return Err(unsupported("a line mixes text with another node kind"));
+        }
+        return emit_code_band(ops, laid, index, profile, state);
+    }
+    emit_text_band(ops, laid, band, profile, state)
+}
+
 /// Emits one text band and returns the vertical advance it printed, in dots.
 ///
 /// Every line is placed by snapping the layout box onto the printer's cell
@@ -344,12 +382,6 @@ fn emit_text_band(
     // Bands start from one content leaf and only grow, so `index` is always a
     // member and there is always at least one member to read the style from.
     let first = band.index;
-
-    for &index in &band.members {
-        if !matches!(laid.leaves[index].node, Node::Text(_) | Node::Divider(_)) {
-            return Err(unsupported("printing this node is not supported"));
-        }
-    }
 
     let font = laid.leaves[first].style.font;
     let size = laid.leaves[first].style.size;
@@ -500,6 +532,104 @@ fn emit_text_band(
     Ok(row_count * advance_dots)
 }
 
+/// Emits one native code band and returns the drawn height in dots.
+///
+/// The symbol replaces the line, so the cursor advances by the box height and
+/// no line feed follows. Alignment comes from the placed box because the
+/// printer only knows left, center and right.
+fn emit_code_band(
+    ops: &mut Vec<Op>,
+    laid: &layout::Layout<'_>,
+    index: usize,
+    profile: &Profile,
+    state: &mut State,
+) -> Result<u32, Error> {
+    let placed = &laid.leaves[index];
+    let op = match placed.node {
+        Node::Qr(qr) => {
+            if !profile.caps.qr {
+                return Err(unsupported("a QR code needs raster output on this printer"));
+            }
+            Op::Qr {
+                data: qr.data.clone(),
+                module: qr.module.unwrap_or(6),
+                ecc: qr.ecc.unwrap_or(Ecc::M),
+            }
+        }
+        Node::Barcode(barcode) => {
+            if !profile.caps.barcode_b {
+                return Err(unsupported("a barcode needs raster output on this printer"));
+            }
+            if !barcode.data.is_ascii() {
+                return Err(unsupported("a barcode payload must be ASCII"));
+            }
+            if barcode_payload_len(barcode.kind, &barcode.data) > 255 {
+                return Err(unsupported("a barcode payload exceeds 255 bytes"));
+            }
+            // `to_ops` validates the height to 1 to 255 first, so this
+            // conversion cannot fail. `map_err` keeps it total without a panic.
+            let height = u8::try_from(barcode.height.unwrap_or(80))
+                .map_err(|_| unsupported("barcode height is outside 1 to 255"))?;
+            Op::Barcode {
+                kind: barcode.kind,
+                data: barcode.data.clone(),
+                height,
+                hri: barcode.hri.unwrap_or(Hri::Below),
+            }
+        }
+        _ => unreachable!("code bands hold one code leaf"),
+    };
+
+    let tolerance = u32::from(profile.cell(Font::A).width) / 2;
+    let align = code_alignment(placed, laid.width, tolerance)?;
+
+    reset_style(ops, state);
+    if state.align != align {
+        ops.push(Op::Align(align));
+        state.align = align;
+    }
+    ops.push(op);
+    if state.align != TextAlign::Left {
+        ops.push(Op::Align(TextAlign::Left));
+        state.align = TextAlign::Left;
+    }
+    Ok(u32::from(placed.height))
+}
+
+/// Error message for a code box the print grid cannot classify.
+const CODE_ALIGNMENT: &str = "a code is not left-, centered or right-aligned on the print grid";
+
+/// Classifies a code box as left, center or right on the native grid.
+///
+/// The nearest keyword within `tolerance` wins, ties keeping the
+/// left/center/right order. A box wider than the grid, or one no keyword fits,
+/// is unsupported.
+fn code_alignment(placed: &Placed<'_>, grid: u16, tolerance: u32) -> Result<TextAlign, Error> {
+    let width = u32::from(placed.width);
+    let grid = u32::from(grid);
+    if width > grid {
+        return Err(unsupported(CODE_ALIGNMENT));
+    }
+    let x = u32::from(placed.x);
+    let mut best: Option<(u32, TextAlign)> = None;
+    for (distance, align) in [
+        (x, TextAlign::Left),
+        (((grid - width) / 2).abs_diff(x), TextAlign::Center),
+    ] {
+        if distance <= tolerance && best.is_none_or(|(nearest, _)| distance < nearest) {
+            best = Some((distance, align));
+        }
+    }
+    if let Some(distance) = grid.checked_sub(x.saturating_add(width))
+        && distance <= tolerance
+        && best.is_none_or(|(nearest, _)| distance < nearest)
+    {
+        best = Some((distance, TextAlign::Right));
+    }
+    best.map(|(_, align)| align)
+        .ok_or_else(|| unsupported(CODE_ALIGNMENT))
+}
+
 /// Turns off bold, underline and inverted text.
 fn clear_styles(ops: &mut Vec<Op>, state: &mut State) {
     if state.bold {
@@ -514,6 +644,28 @@ fn clear_styles(ops: &mut Vec<Op>, state: &mut State) {
         ops.push(Op::Invert(false));
         state.invert = false;
     }
+}
+
+/// Resets size and run styles so a code draws at its deterministic extent.
+fn reset_style(ops: &mut Vec<Op>, state: &mut State) {
+    clear_styles(ops, state);
+    if state.size != [1, 1] {
+        ops.push(Op::Size {
+            width: 1,
+            height: 1,
+        });
+        state.size = [1, 1];
+    }
+}
+
+/// Bytes a barcode payload occupies after the encoder's Code 128 escaping.
+fn barcode_payload_len(kind: BarcodeKind, data: &str) -> usize {
+    let mut len = data.len();
+    if kind == BarcodeKind::Code128 {
+        len += 2;
+        len += data.bytes().filter(|byte| *byte == b'{').count();
+    }
+    len
 }
 
 /// Emits one row: padding gaps with unstyled spaces and runs with their style.
