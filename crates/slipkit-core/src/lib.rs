@@ -13,11 +13,13 @@ extern crate std;
 mod codepage;
 mod error;
 pub mod layout;
+mod lower;
 pub mod model;
 pub mod profile;
 pub mod protocol;
 mod qr;
 
 pub use error::Error;
+pub use lower::{RenderMode, to_ops};
 pub use model::{Document, Node, SCHEMA_VERSION};
 pub use profile::Profile;
