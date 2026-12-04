@@ -256,6 +256,326 @@ fn unsupported(what: String) -> Error {
     Error::Unsupported(what)
 }
 
+/// Reconstructs operations from ESC/POS bytes.
+///
+/// Commands it does not understand become [`Op::Unknown`] holding the whole
+/// command when its length is known, otherwise just the prefix bytes, so the
+/// emulator can show them without losing its place.
+pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
+    Decoder::new(bytes, profile).run()
+}
+
+struct Decoder<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    profile: &'a Profile,
+    ops: Vec<Op>,
+    code_page: u8,
+    qr_module: u8,
+    qr_ecc: Ecc,
+    qr_data: Option<String>,
+    barcode_height: u8,
+    barcode_hri: Hri,
+}
+
+/// ESC commands slipkit does not model, with their parameter byte counts.
+const ESC_SKIP: &[(u8, usize)] = &[
+    (b'!', 1),  // print mode
+    (b'2', 0),  // default line spacing
+    (b'3', 1),  // line spacing
+    (b'$', 2),  // absolute position
+    (b'\\', 2), // relative position
+    (b'G', 1),  // double strike
+    (b'R', 1),  // international character set
+    (b'V', 1),  // 90° rotation
+    (b'{', 1),  // upside down
+    (b' ', 1),  // right-side character spacing
+];
+
+impl<'a> Decoder<'a> {
+    fn new(bytes: &'a [u8], profile: &'a Profile) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            profile,
+            ops: Vec::new(),
+            code_page: 0,
+            qr_module: 3,
+            qr_ecc: Ecc::L,
+            qr_data: None,
+            barcode_height: 162,
+            barcode_hri: Hri::None,
+        }
+    }
+
+    fn run(mut self) -> Vec<Op> {
+        while self.at < self.bytes.len() {
+            let byte = self.bytes[self.at];
+            match byte {
+                ESC => self.esc(),
+                GS => self.gs(),
+                LF => {
+                    self.at += 1;
+                    self.ops.push(Op::LineFeed);
+                }
+                0x20.. if byte != 0x7F => self.text(),
+                _ => self.unknown(1),
+            }
+        }
+        self.ops
+    }
+
+    /// Consumes `count` bytes (or what is left) as an unknown command.
+    fn unknown(&mut self, count: usize) {
+        let end = (self.at + count).min(self.bytes.len());
+        let bytes = self.bytes[self.at..end].to_vec();
+        self.at = end;
+        match self.ops.last_mut() {
+            Some(Op::Unknown(previous)) => previous.extend(bytes),
+            _ => self.ops.push(Op::Unknown(bytes)),
+        }
+    }
+
+    fn text(&mut self) {
+        let start = self.at;
+        while self.at < self.bytes.len()
+            && self.bytes[self.at] >= 0x20
+            && self.bytes[self.at] != 0x7F
+        {
+            self.at += 1;
+        }
+        let text = codepage::decode(self.profile, self.code_page, &self.bytes[start..self.at]);
+        match self.ops.last_mut() {
+            Some(Op::Text(previous)) => previous.push_str(&text),
+            _ => self.ops.push(Op::Text(text)),
+        }
+    }
+
+    fn esc(&mut self) {
+        let Some(&command) = self.bytes.get(self.at + 1) else {
+            return self.unknown(1);
+        };
+        let one = |decoder: &Self| decoder.bytes.get(decoder.at + 2).copied();
+        let op = match command {
+            b'@' => Some((Op::Init, 2)),
+            b'E' => one(self).map(|n| (Op::Bold(n & 1 == 1), 3)),
+            b'-' => one(self).map(|n| (Op::Underline(n & 0x03 != 0), 3)),
+            b'M' => one(self).and_then(|n| match n {
+                0 | 48 => Some((Op::Font(Font::A), 3)),
+                1 | 49 => Some((Op::Font(Font::B), 3)),
+                _ => None,
+            }),
+            b'a' => one(self).and_then(|n| match n {
+                0 | 48 => Some((Op::Align(TextAlign::Left), 3)),
+                1 | 49 => Some((Op::Align(TextAlign::Center), 3)),
+                2 | 50 => Some((Op::Align(TextAlign::Right), 3)),
+                _ => None,
+            }),
+            b't' => one(self).map(|n| (Op::CodePage(n), 3)),
+            b'd' => one(self).map(|n| (Op::FeedLines(n), 3)),
+            b'J' => one(self).map(|n| (Op::FeedDots(n), 3)),
+            b'p' => self.bytes.get(self.at + 2..self.at + 5).map(|p| {
+                let op = Op::Drawer {
+                    pin: if p[0] & 1 == 0 { 2 } else { 5 },
+                    on_ms: u16::from(p[1]) * 2,
+                    off_ms: u16::from(p[2]) * 2,
+                };
+                (op, 5)
+            }),
+            _ => None,
+        };
+        match op {
+            Some((op, length)) => {
+                if op == Op::Init {
+                    self.reset();
+                }
+                if let Op::CodePage(slot) = op {
+                    self.code_page = slot;
+                }
+                self.at += length;
+                self.ops.push(op);
+            }
+            None => {
+                let params = ESC_SKIP
+                    .iter()
+                    .find(|(code, _)| *code == command)
+                    .map_or(0, |(_, params)| *params);
+                self.unknown(2 + params);
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.code_page = 0;
+        self.qr_data = None;
+        self.barcode_height = 162;
+        self.barcode_hri = Hri::None;
+    }
+
+    fn gs(&mut self) {
+        let Some(&command) = self.bytes.get(self.at + 1) else {
+            return self.unknown(1);
+        };
+        let one = self.bytes.get(self.at + 2).copied();
+        match (command, one) {
+            (b'B', Some(n)) => self.push(Op::Invert(n & 1 == 1), 3),
+            (b'!', Some(n)) => self.push(
+                Op::Size {
+                    width: (n >> 4) + 1,
+                    height: (n & 0x0F) + 1,
+                },
+                3,
+            ),
+            (b'V', Some(0 | 48)) => self.push(Op::Cut(CutMode::Full), 3),
+            (b'V', Some(1 | 49)) => self.push(Op::Cut(CutMode::Partial), 3),
+            (b'V', Some(65)) if self.bytes.len() > self.at + 3 => {
+                self.push(Op::Cut(CutMode::Full), 4)
+            }
+            (b'V', Some(66)) if self.bytes.len() > self.at + 3 => {
+                self.push(Op::Cut(CutMode::Partial), 4)
+            }
+            (b'h', Some(n)) => {
+                self.barcode_height = n;
+                self.at += 3;
+            }
+            (b'H', Some(n)) => {
+                self.barcode_hri = match n & 0x0F {
+                    1 => Hri::Above,
+                    2 => Hri::Below,
+                    3 => Hri::Both,
+                    _ => Hri::None,
+                };
+                self.at += 3;
+            }
+            (b'v', Some(b'0')) => self.raster(),
+            (b'(', Some(_)) => self.function(),
+            (b'k', Some(m)) => self.barcode(m),
+            _ => self.unknown(2),
+        }
+    }
+
+    fn push(&mut self, op: Op, length: usize) {
+        self.at += length;
+        self.ops.push(op);
+    }
+
+    fn raster(&mut self) {
+        let Some(header) = self.bytes.get(self.at + 4..self.at + 8) else {
+            return self.unknown(self.bytes.len() - self.at);
+        };
+        let width_bytes = u16::from_le_bytes([header[0], header[1]]);
+        let height = u16::from_le_bytes([header[2], header[3]]);
+        let size = usize::from(width_bytes) * usize::from(height);
+        let start = self.at + 8;
+        let bitmap = width_bytes.checked_mul(8).and_then(|width| {
+            let data = self.bytes.get(start..start + size)?.to_vec();
+            Bitmap::from_data(width, height, data)
+        });
+        match bitmap {
+            Some(bitmap) => self.push(Op::Raster(bitmap), 8 + size),
+            None => self.unknown(self.bytes.len() - self.at),
+        }
+    }
+
+    /// `GS ( x pL pH ...`: length-prefixed functions. Only QR (`GS ( k`, cn 49)
+    /// is modeled; the rest are kept whole as unknown.
+    fn function(&mut self) {
+        let Some(&[kind, low, high]) = self.bytes.get(self.at + 2..self.at + 5) else {
+            return self.unknown(self.bytes.len() - self.at);
+        };
+        let length = usize::from(u16::from_le_bytes([low, high]));
+        let total = 5 + length;
+        let Some(params) = self.bytes.get(self.at + 5..self.at + total) else {
+            return self.unknown(self.bytes.len() - self.at);
+        };
+        if kind != b'k' || params.len() < 2 || params[0] != qr::CN {
+            return self.unknown(total);
+        }
+        let argument = params.get(2).copied();
+        match (params[1], argument) {
+            (qr::MODEL, _) => self.at += total,
+            (qr::MODULE, Some(module)) => {
+                self.qr_module = module;
+                self.at += total;
+            }
+            (qr::ECC, Some(level)) => {
+                self.qr_ecc = match level {
+                    49 => Ecc::M,
+                    50 => Ecc::Q,
+                    51 => Ecc::H,
+                    _ => Ecc::L,
+                };
+                self.at += total;
+            }
+            (qr::STORE, Some(qr::STORE_SYMBOL)) => {
+                self.qr_data = Some(String::from_utf8_lossy(&params[3..]).into_owned());
+                self.at += total;
+            }
+            (qr::PRINT, _) => match self.qr_data.take() {
+                Some(data) => {
+                    let op = Op::Qr {
+                        data,
+                        module: self.qr_module,
+                        ecc: self.qr_ecc,
+                    };
+                    self.push(op, total);
+                }
+                None => self.unknown(total),
+            },
+            _ => self.unknown(total),
+        }
+    }
+
+    fn barcode(&mut self, symbology: u8) {
+        let kind = match symbology {
+            65 => BarcodeKind::Upca,
+            67 => BarcodeKind::Ean13,
+            68 => BarcodeKind::Ean8,
+            69 => BarcodeKind::Code39,
+            70 => BarcodeKind::Itf,
+            73 => BarcodeKind::Code128,
+            0..=6 => {
+                // Function A: data ends with NUL.
+                let end = self.bytes[self.at..]
+                    .iter()
+                    .skip(3)
+                    .position(|&byte| byte == 0)
+                    .map_or(self.bytes.len() - self.at, |nul| nul + 4);
+                return self.unknown(end);
+            }
+            _ => return self.unknown(3),
+        };
+        let Some(&length) = self.bytes.get(self.at + 3) else {
+            return self.unknown(self.bytes.len() - self.at);
+        };
+        let start = self.at + 4;
+        let Some(payload) = self.bytes.get(start..start + usize::from(length)) else {
+            return self.unknown(self.bytes.len() - self.at);
+        };
+        let mut data = String::new();
+        let mut bytes = payload;
+        if kind == BarcodeKind::Code128 {
+            bytes = bytes.strip_prefix(CODE128_SET_B).unwrap_or(bytes);
+            let mut iter = bytes.iter().copied().peekable();
+            while let Some(byte) = iter.next() {
+                if byte == b'{' && iter.peek() == Some(&b'{') {
+                    iter.next();
+                }
+                data.push(char::from(byte));
+            }
+        } else {
+            data.extend(bytes.iter().copied().map(char::from));
+        }
+        let op = Op::Barcode {
+            kind,
+            data,
+            height: self.barcode_height,
+            hri: self.barcode_hri,
+        };
+        self.push(op, 4 + usize::from(length));
+    }
+}
+
 #[cfg(all(test, feature = "builtin-profiles"))]
 mod tests {
     use super::*;
