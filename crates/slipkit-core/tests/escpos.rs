@@ -43,7 +43,7 @@ fn decodes_text_in_the_selected_code_page() {
 
 #[test]
 fn unknown_commands_are_kept_whole() {
-    // GS ( L (graphics) is length-prefixed; ESC G (double strike) has one parameter.
+    // GS ( L (graphics) is length-prefixed. ESC G (double strike) has one parameter.
     let graphics = [0x1D, b'(', b'L', 2, 0, 48, 69];
     let mut bytes = graphics.to_vec();
     bytes.extend([0x1B, b'G', 1]);
