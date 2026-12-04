@@ -285,7 +285,7 @@ struct Decoder<'a> {
 }
 
 /// ESC commands slipkit does not model, with their parameter byte counts.
-const ESC_SKIP: &[(u8, usize)] = &[
+const ESC_PARAMETER_COUNTS: &[(u8, usize)] = &[
     (b'!', 1),  // print mode
     (b'$', 2),  // absolute position
     (b'\\', 2), // relative position
@@ -402,7 +402,7 @@ impl<'a> Decoder<'a> {
                 self.ops.push(op);
             }
             None => {
-                let params = ESC_SKIP
+                let params = ESC_PARAMETER_COUNTS
                     .iter()
                     .find(|(code, _)| *code == command)
                     .map_or(0, |(_, params)| *params);
