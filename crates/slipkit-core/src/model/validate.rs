@@ -11,17 +11,6 @@ const MAX_QR_MODULE: u8 = 16;
 const MAX_BARCODE_HEIGHT: u16 = 255;
 const DRAWER_PINS: [u8; 2] = [2, 5];
 
-/// Bytes a version 40 QR code holds in byte mode (ISO/IEC 18004), the most
-/// any printer can print.
-fn qr_byte_capacity(ecc: Ecc) -> usize {
-    match ecc {
-        Ecc::L => 2953,
-        Ecc::M => 2331,
-        Ecc::Q => 1663,
-        Ecc::H => 1273,
-    }
-}
-
 pub(super) fn document(document: &Document) -> Result<(), Error> {
     node(&document.root, "root", false)
 }
@@ -48,7 +37,14 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
         Node::Qr(qr) => {
             require(!qr.data.is_empty(), path, "data", "must not be empty")?;
             let ecc = qr.ecc.unwrap_or(Ecc::M);
-            let capacity = qr_byte_capacity(ecc);
+            // Byte-mode capacity of a version 40 symbol (ISO/IEC 18004), the
+            // largest any printer can print.
+            let capacity = match ecc {
+                Ecc::L => 2953,
+                Ecc::M => 2331,
+                Ecc::Q => 1663,
+                Ecc::H => 1273,
+            };
             require(
                 qr.data.len() <= capacity,
                 path,
