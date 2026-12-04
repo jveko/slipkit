@@ -1,8 +1,8 @@
 //! Turns laid-out documents into protocol-neutral print operations.
 //!
-//! Lowering is the bridge between the geometry from [`layout`]
-//! and the printer command languages: every position and size comes from the
-//! layout, and this module only decides which [`Op`]s reproduce them.
+//! Lowering is the bridge between the geometry from [`layout`] and the printer
+//! command languages: every position and size comes from the layout, and this
+//! module only decides which [`Op`]s reproduce them.
 //!
 //! A *band* is a group of content boxes that overlap vertically, such as the
 //! cells of one row. The printer prints a band in one pass, so the ops for a
@@ -168,10 +168,10 @@ struct Run {
 
 /// Lowers `document` to the operations `profile` executes.
 ///
-/// Every position and size comes from [`layout`]. Each band
-/// becomes the ops that print it, and gaps between bands become
-/// [`Op::FeedDots`] moves. The document is validated first, because documents
-/// built in code bypass the checks [`Document::from_json`] performs.
+/// Every position and size comes from [`layout`]. Each band becomes the ops
+/// that print it, and gaps between bands become [`Op::FeedDots`] moves. The
+/// document is validated first, because documents built in code bypass the
+/// checks [`Document::from_json`] performs.
 ///
 /// # Errors
 ///
@@ -180,9 +180,10 @@ struct Run {
 /// when the profile is not ESC/POS, when its dpi is outside 1 to 255, the
 /// range of [`Op::MotionUnits`], or when a band cannot be printed with the
 /// native commands. Examples are mixed fonts or sizes, a line wider than the
-/// grid, overlapping text, unencodable text, Hebrew, Arabic or Thai text
-/// (these scripts need shaping, which joins and reorders letters), and a QR
-/// code or barcode that the profile cannot print.
+/// grid, overlapping text, unencodable text, an image (images need raster
+/// output, which is not implemented), Hebrew, Arabic or Thai text (these
+/// scripts need shaping, which joins and reorders letters), and a QR code or
+/// barcode that the profile cannot print.
 ///
 /// # Examples
 ///

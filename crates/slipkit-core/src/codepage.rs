@@ -70,8 +70,8 @@ pub(crate) fn encode(profile: &Profile, slot: u8, text: &str) -> Option<Vec<u8>>
     Some(bytes.into_owned())
 }
 
-/// Decodes printable bytes received in `slot`. Unknown slots decode as CP437;
-/// bytes without a mapping become U+FFFD.
+/// Decodes printable bytes received in `slot`. Unknown slots decode as CP437.
+/// Bytes without a mapping become U+FFFD.
 pub(crate) fn decode(profile: &Profile, slot: u8, bytes: &[u8]) -> String {
     let table = slot_table(profile, slot).unwrap_or(&cp::CP437);
     match table.decode_lossy(bytes) {

@@ -58,7 +58,7 @@ pub(crate) fn hri_byte(hri: Hri) -> u8 {
     }
 }
 
-/// Code 128 data starts with a code set selector; a literal `{` is doubled.
+/// Code 128 data starts with a code set selector. A literal `{` is doubled.
 pub(crate) const CODE128_SET_B: &[u8] = b"{B";
 
 /// Serializes operations to ESC/POS bytes for `profile`.
@@ -504,7 +504,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// `GS ( x pL pH ...`: length-prefixed functions. Only QR (`GS ( k`, cn 49)
-    /// is modeled; the rest are kept whole as unknown.
+    /// is modeled. The rest are kept whole as unknown.
     fn function(&mut self) {
         let Some(&[kind, low, high]) = self.bytes.get(self.at + 2..self.at + 5) else {
             return self.unknown(self.bytes.len() - self.at);

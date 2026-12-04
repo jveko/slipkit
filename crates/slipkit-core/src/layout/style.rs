@@ -20,7 +20,7 @@ use crate::model::{
 /// Font A's column count times its cell width, capped at the paper width when
 /// the profile reports one. Without a column count for font A (or with zero),
 /// the paper width divided by the cell width, rounded down, sets the column
-/// count, or 384 divided by the cell width when the paper width is unknown.
+/// count, or 384 dots divided by the cell width when the paper width is unknown.
 pub(super) fn grid_width(profile: &Profile) -> u16 {
     let cell = profile.cell(Font::A).width.max(1);
     let width_dots = profile.media.width_dots;

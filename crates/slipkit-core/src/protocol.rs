@@ -2,9 +2,11 @@
 //! serialize them.
 //!
 //! Each protocol module has an `encode` and a `decode` over the same command
-//! definitions. Decoding encoded operations gives them back, with adjacent
-//! text joined into one [`Op::Text`]. Decoders rebuild operations from printer
-//! bytes, so a caller can inspect or preview the output.
+//! definitions. Decoding the encoded bytes gives the operations back, with
+//! adjacent text joined into one [`Op::Text`] and empty text dropped.
+//! [`Op::Unknown`] is the exception: its raw bytes may decode as known
+//! commands. Decoders rebuild operations from printer bytes, so a caller can
+//! inspect or preview the output.
 
 pub mod escpos;
 
