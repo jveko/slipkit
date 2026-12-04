@@ -17,6 +17,7 @@ use slipkit_core::profile::Cell;
 use slipkit_core::protocol::Bitmap;
 
 use crate::Error;
+use crate::geometry::Rect;
 use fonts::{FaceRef, bundled_db, face_attrs, fonts_from, select_primary};
 
 /// The shaping and glyph caches of a [`Painter`].
@@ -51,6 +52,16 @@ struct ShapedRun {
     glyphs: Vec<PhysicalGlyph>,
 }
 
+/// One shaped line of a whole string.
+struct ShapedLine {
+    /// Index of the source text line.
+    index: usize,
+    /// Advance width in pixels.
+    width: f32,
+    /// Glyphs in visual order.
+    glyphs: Vec<PhysicalGlyph>,
+}
+
 /// Half-open dot bounds `[x0, x1) × [y0, y1)`.
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -78,6 +89,20 @@ impl Bounds {
             y0: self.y0.max(other.y0),
             x1: self.x1.min(other.x1),
             y1: self.y1.min(other.y1),
+        }
+    }
+
+    /// The dot bounds of a rectangle, saturated to the `i32` range.
+    fn of_rect(rect: Rect) -> Self {
+        Self {
+            x0: rect.x,
+            y0: rect.y,
+            x1: rect
+                .x
+                .saturating_add(i32::try_from(rect.width).unwrap_or(i32::MAX)),
+            y1: rect
+                .y
+                .saturating_add(i32::try_from(rect.height).unwrap_or(i32::MAX)),
         }
     }
 }
@@ -332,14 +357,7 @@ fn shape_text(
     px: f32,
     line_height: f32,
 ) -> Option<ShapedRun> {
-    let family = primary.family.clone();
-    let attrs = face_attrs(&family, primary);
-    let mut buffer = Buffer::new_empty(Metrics::new(px, line_height.max(1.0)));
-    buffer.set_hinting(Hinting::Disabled);
-    buffer.set_wrap(Wrap::None);
-    buffer.set_size(None, None);
-    buffer.set_text(text, &attrs, Shaping::Advanced, Some(Align::Left));
-    buffer.shape_until_scroll(fonts, false);
+    let buffer = shape_buffer(fonts, primary, text, px, line_height);
     let run = buffer.layout_runs().next()?;
     Some(ShapedRun {
         advance: run.line_w,
@@ -350,6 +368,48 @@ fn shape_text(
             .map(|glyph| glyph.physical((0.0, 0.0), 1.0))
             .collect(),
     })
+}
+
+/// Shapes every line of a whole string.
+fn shape_lines(
+    fonts: &mut FontSystem,
+    primary: &FaceRef,
+    text: &str,
+    px: f32,
+    line_height: f32,
+) -> Vec<ShapedLine> {
+    let buffer = shape_buffer(fonts, primary, text, px, line_height);
+    buffer
+        .layout_runs()
+        .map(|run| ShapedLine {
+            index: run.line_i,
+            width: run.line_w,
+            glyphs: run
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.physical((0.0, 0.0), 1.0))
+                .collect(),
+        })
+        .collect()
+}
+
+/// Builds and shapes a buffer with the primary face's attributes.
+fn shape_buffer(
+    fonts: &mut FontSystem,
+    primary: &FaceRef,
+    text: &str,
+    px: f32,
+    line_height: f32,
+) -> Buffer {
+    let family = primary.family.clone();
+    let attrs = face_attrs(&family, primary);
+    let mut buffer = Buffer::new_empty(Metrics::new(px, line_height.max(1.0)));
+    buffer.set_hinting(Hinting::Disabled);
+    buffer.set_wrap(Wrap::None);
+    buffer.set_size(None, None);
+    buffer.set_text(text, &attrs, Shaping::Advanced, Some(Align::Left));
+    buffer.shape_until_scroll(fonts, false);
+    buffer
 }
 
 /// The advance of "M" at 100 px over 100, with a sane fallback.

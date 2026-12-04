@@ -7,8 +7,8 @@ use slipkit_core::protocol::Bitmap;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::{Bounds, GlyphPen, Painter, dot, fill_box};
-use crate::geometry::{Point, Size};
+use super::{Bounds, GlyphPen, Painter, ShapedLine, dot, fill_box, shape_lines};
+use crate::geometry::{Point, Size, TextOptions};
 
 /// The cell grid of one line of text.
 struct CellLayout {
@@ -42,6 +42,47 @@ impl CellLayout {
             cell_height,
             total,
             size,
+        }
+    }
+}
+
+/// The shaped lines of a whole string and its unclipped size.
+struct ShapedLayout {
+    lines: Vec<ShapedLine>,
+    scale_x: u32,
+    scale_y: u32,
+    cell_height: u32,
+    size: Size,
+}
+
+impl Painter {
+    /// Shapes a whole string and computes its unclipped size.
+    fn shaped_layout(&self, text: &str, style: &TextStyle, profile: &Profile) -> ShapedLayout {
+        let cell = profile.cell(style.font);
+        let scale_x = u32::from(style.size[0].clamp(1, 8));
+        let scale_y = u32::from(style.size[1].clamp(1, 8));
+        let px = self.cell_px(cell);
+        let lines = {
+            let mut state = self.state.borrow_mut();
+            let primary = state.primary.clone();
+            shape_lines(&mut state.fonts, &primary, text, px, f32::from(cell.height))
+        };
+        let mut line_count = 0u32;
+        let mut widest = 0.0f32;
+        for line in &lines {
+            line_count = line_count.max(u32::try_from(line.index + 1).unwrap_or(u32::MAX));
+            widest = widest.max(line.width);
+        }
+        let width = (widest * scale_x as f32).ceil() as u32;
+        let height = line_count
+            .saturating_mul(u32::from(cell.height))
+            .saturating_mul(scale_y);
+        ShapedLayout {
+            lines,
+            scale_x,
+            scale_y,
+            cell_height: u32::from(cell.height),
+            size: Size { width, height },
         }
     }
 }
@@ -145,6 +186,109 @@ impl Painter {
         }
 
         layout.size
+    }
+
+    /// Draws shaped text into a bitmap.
+    ///
+    /// The whole string is shaped at once, so joining, reordering, marks and
+    /// fallback work across cluster boundaries. Glyphs keep their shaped
+    /// advances instead of the cell grid. Each line starts one cell height
+    /// below the previous one. Bold, underline, invert and magnification follow
+    /// the cell-grid rules.
+    ///
+    /// When [`TextOptions::clip`] is set, every dot and fill is also clipped to
+    /// that rectangle. The returned size is the unclipped extent of the text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use slipkit_core::layout::TextStyle;
+    /// use slipkit_core::profile::by_id;
+    /// use slipkit_core::protocol::Bitmap;
+    /// use slipkit_render::{Painter, Point, TextOptions};
+    ///
+    /// let profile = by_id("TM-T88V").unwrap();
+    /// # let Ok(painter) = Painter::new() else { return };
+    /// let mut bitmap = Bitmap::new(64, 24).unwrap();
+    /// let size = painter.draw_shaped_text(
+    ///     &mut bitmap,
+    ///     "Kopi",
+    ///     &TextStyle::default(),
+    ///     &profile,
+    ///     Point { x: 0, y: 0 },
+    ///     TextOptions::default(),
+    /// );
+    /// assert!(size.height > 0);
+    /// ```
+    pub fn draw_shaped_text(
+        &self,
+        target: &mut Bitmap,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        at: Point,
+        options: TextOptions,
+    ) -> Size {
+        let layout = self.shaped_layout(text, style, profile);
+        let cell = profile.cell(style.font);
+        let primary = i64::from(self.primary_baseline(self.cell_px(cell), cell.height));
+        let mut bounds = Bounds::of_bitmap(target);
+        if let Some(clip) = options.clip {
+            bounds = bounds.intersection(Bounds::of_rect(clip));
+        }
+        for line in &layout.lines {
+            let advance = dot((line.width * layout.scale_x as f32).ceil() as i64);
+            let line_index = i64::try_from(line.index).unwrap_or(i64::MAX);
+            let baseline = dot(i64::from(at.y)
+                + (primary + line_index * i64::from(cell.height)) * i64::from(layout.scale_y));
+            if style.invert {
+                let top = dot(i64::from(at.y)
+                    + line_index * i64::from(layout.cell_height) * i64::from(layout.scale_y));
+                let height = dot(i64::from(layout.cell_height) * i64::from(layout.scale_y));
+                fill_box(
+                    target,
+                    bounds,
+                    i64::from(at.x),
+                    i64::from(top),
+                    i64::from(at.x) + i64::from(advance),
+                    i64::from(top) + i64::from(height),
+                    true,
+                );
+            }
+            let pen = GlyphPen {
+                x: at.x,
+                baseline_y: baseline,
+                scale_x: layout.scale_x,
+                scale_y: layout.scale_y,
+                ink_white: style.invert,
+                bold: style.bold,
+                bounds,
+            };
+            self.draw_glyph_masks(target, &line.glyphs, &pen);
+            if style.underline {
+                let row = i64::from(baseline) + 2;
+                fill_box(
+                    target,
+                    bounds,
+                    i64::from(at.x),
+                    row,
+                    i64::from(at.x) + i64::from(advance),
+                    row + 1,
+                    !style.invert,
+                );
+            }
+        }
+        layout.size
+    }
+
+    /// Measures shaped text without drawing it.
+    ///
+    /// The width is the widest shaped line times the horizontal magnification,
+    /// rounded up to whole dots. The height is the line count times the cell
+    /// height and the vertical magnification. These are the values
+    /// [`Painter::draw_shaped_text`] returns.
+    pub fn measure_shaped_text(&self, text: &str, style: &TextStyle, profile: &Profile) -> Size {
+        self.shaped_layout(text, style, profile).size
     }
 
     /// Measures one line of cell-grid text without drawing it.

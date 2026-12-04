@@ -6,7 +6,7 @@ mod common;
 use slipkit_core::layout::TextStyle;
 use slipkit_core::profile::by_id;
 use slipkit_core::protocol::Bitmap;
-use slipkit_render::{Error, Painter, Point, Size, fill_rect};
+use slipkit_render::{Error, Painter, Point, Rect, Size, TextOptions, fill_rect};
 use unicode_width::UnicodeWidthStr;
 
 use crate::common::{art, style};
@@ -43,6 +43,144 @@ fn cell_text_draws_three_cells() {
         }
     );
     insta::assert_snapshot!("cell_text_three_cells", art(&bitmap));
+}
+
+#[test]
+fn shaped_text_draws_latin() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    let style = style([1, 1]);
+    let mut bitmap = Bitmap::new(64, 24).unwrap();
+    let size = painter.draw_shaped_text(
+        &mut bitmap,
+        "Kopi",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions::default(),
+    );
+    assert_eq!(
+        size.width,
+        painter.measure_shaped_text("Kopi", &style, &profile).width
+    );
+    assert!(ink(&bitmap) > 0, "shaped text drew no ink");
+    insta::assert_snapshot!("shaped_text_latin", art(&bitmap));
+}
+
+#[test]
+fn shaped_text_counts_lines() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    let style = style([1, 1]);
+    let mut bitmap = Bitmap::new(64, 48).unwrap();
+    let size = painter.draw_shaped_text(
+        &mut bitmap,
+        "A\nB",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions::default(),
+    );
+    assert_eq!(size.height, 48);
+    assert_eq!(
+        size.width,
+        painter.measure_shaped_text("A\nB", &style, &profile).width
+    );
+    let has_ink = |rows: std::ops::Range<u16>| {
+        rows.into_iter()
+            .any(|y| (0..bitmap.width()).any(|x| bitmap.get(x, y)))
+    };
+    assert!(has_ink(0..24), "the first line must draw ink");
+    assert!(has_ink(24..48), "the second line must draw ink");
+}
+
+#[test]
+fn shaped_text_clips_to_the_box() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    let style = style([1, 1]);
+    let mut bitmap = Bitmap::new(64, 24).unwrap();
+    let size = painter.draw_shaped_text(
+        &mut bitmap,
+        "Kopi",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions {
+            clip: Some(Rect {
+                x: 0,
+                y: 0,
+                width: 20,
+                height: 24,
+            }),
+        },
+    );
+    assert_eq!(size, painter.measure_shaped_text("Kopi", &style, &profile));
+    assert!(size.width > 20, "the measured width must be unclipped");
+    assert!(ink(&bitmap) > 0, "clipped shaped text drew no ink");
+    for y in 0..24 {
+        for x in 0..64 {
+            if bitmap.get(x, y) {
+                assert!(x < 20, "dot ({x}, {y}) is outside the clip");
+            }
+        }
+    }
+}
+
+#[test]
+fn shaped_text_shares_the_cell_baseline() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    let style = style([1, 1]);
+    let mut cell = Bitmap::new(24, 24).unwrap();
+    let mut shaped = Bitmap::new(24, 24).unwrap();
+    painter.draw_cell_text(&mut cell, "A", &style, &profile, Point { x: 0, y: 0 });
+    painter.draw_shaped_text(
+        &mut shaped,
+        "A",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions::default(),
+    );
+    let rows = |bitmap: &Bitmap| {
+        (0..bitmap.height())
+            .filter(|&y| (0..bitmap.width()).any(|x| bitmap.get(x, y)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&shaped), rows(&cell));
+}
+
+#[test]
+fn shaped_text_keeps_the_primary_baseline_with_fallback() {
+    let profile = profile();
+    let painter = Painter::with_system_fonts().unwrap();
+    let style = style([1, 1]);
+    let a_width = painter.measure_shaped_text("A", &style, &profile).width;
+    let rows_in = |bitmap: &Bitmap, width: u32| {
+        (0..bitmap.height())
+            .filter(|&y| (0..width).any(|x| bitmap.get(x as u16, y)))
+            .collect::<Vec<_>>()
+    };
+    let mut a = Bitmap::new(64, 24).unwrap();
+    let mut a_han = Bitmap::new(64, 24).unwrap();
+    painter.draw_shaped_text(
+        &mut a,
+        "A",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions::default(),
+    );
+    painter.draw_shaped_text(
+        &mut a_han,
+        "A漢",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions::default(),
+    );
+    assert_eq!(rows_in(&a, a_width), rows_in(&a_han, a_width));
 }
 
 #[test]
