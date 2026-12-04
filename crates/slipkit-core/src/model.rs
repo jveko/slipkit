@@ -20,7 +20,7 @@ use crate::Error;
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// A receipt: the root of the document format.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Document {
@@ -28,6 +28,34 @@ pub struct Document {
     pub schema: u32,
     /// Top-level node, usually a column.
     pub root: Node,
+}
+
+/// The shape of a [`Document`] before validation.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDocument {
+    schema: u32,
+    root: Node,
+}
+
+impl<'de> Deserialize<'de> for Document {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawDocument::deserialize(deserializer)?;
+        Self::try_from(raw).map_err(serde::de::Error::custom)
+    }
+}
+
+impl TryFrom<RawDocument> for Document {
+    type Error = Error;
+
+    fn try_from(raw: RawDocument) -> Result<Self, Error> {
+        let document = Self {
+            schema: raw.schema,
+            root: raw.root,
+        };
+        document.validate()?;
+        Ok(document)
+    }
 }
 
 impl Document {
@@ -58,9 +86,10 @@ impl Document {
             });
         }
 
-        let document: Self = serde_json::from_str(json)?;
-        document.validate()?;
-        Ok(document)
+        // Parse the raw shape so validation errors keep their own variant
+        // instead of being wrapped in a JSON error.
+        let raw: RawDocument = serde_json::from_str(json)?;
+        Self::try_from(raw)
     }
 
     /// Serializes the document to compact JSON.
@@ -75,6 +104,8 @@ impl Document {
 
     /// Checks the rules the JSON structure alone cannot express, such as
     /// value ranges and where control nodes may appear.
+    ///
+    /// Deserializing a `Document` through serde runs this too.
     pub fn validate(&self) -> Result<(), Error> {
         if self.schema != SCHEMA_VERSION {
             return Err(Error::Schema {

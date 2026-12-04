@@ -185,6 +185,16 @@ fn control_nodes_cannot_sit_in_a_column_nested_in_a_row() {
 }
 
 #[test]
+fn deserializing_through_serde_also_validates() {
+    let json = with_children(r#"{"type": "text", "content": "x", "style": {"size": [9, 1]}}"#);
+    let error = serde_json::from_str::<Document>(&json).unwrap_err();
+    assert!(
+        error.to_string().contains("root.children[0].style.size"),
+        "{error}"
+    );
+}
+
+#[test]
 fn errors_have_readable_messages() {
     let json = with_children(r#"{"type": "text", "content": "x", "style": {"size": [0, 2]}}"#);
     let message = parse(&json).unwrap_err().to_string();
