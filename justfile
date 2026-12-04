@@ -23,6 +23,18 @@ fmt:
 lint:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+# Check dependency licenses, advisories, bans and sources
+deny:
+    cargo deny --locked check
+
+# Check dependency policy without advisories
+deny-policy:
+    cargo deny --locked check bans licenses sources
+
+# Check dependency advisories
+deny-advisories:
+    cargo deny --locked check advisories
+
 # Run the test suite
 test:
     cargo test --workspace --all-features
