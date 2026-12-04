@@ -8,5 +8,9 @@
 //! barcode dependencies private, so the public API uses only slipkit types.
 
 mod error;
+mod geometry;
+mod painter;
 
 pub use error::Error;
+pub use geometry::{Point, Rect, Size, TextOptions, fill_rect};
+pub use painter::Painter;

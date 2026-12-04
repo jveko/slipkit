@@ -1,0 +1,397 @@
+//! Font shaping, glyph rasterization and text drawing.
+
+mod fonts;
+mod text;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
+
+use cosmic_text::fontdb::{self, Source};
+use cosmic_text::{
+    Align, Buffer, FontSystem, Hinting, Metrics, PhysicalGlyph, Shaping, SwashCache, SwashContent,
+    Wrap,
+};
+use slipkit_core::profile::Cell;
+use slipkit_core::protocol::Bitmap;
+
+use crate::Error;
+use fonts::{FaceRef, bundled_db, face_attrs, fonts_from, select_primary};
+
+/// The shaping and glyph caches of a [`Painter`].
+struct State {
+    fonts: FontSystem,
+    cache: SwashCache,
+    primary: FaceRef,
+    advance_ratio: f32,
+    clusters: HashMap<ClusterKey, ShapedCluster>,
+    baselines: HashMap<(u32, u16), i32>,
+}
+
+/// A cluster cache key.
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+struct ClusterKey {
+    text: String,
+    px_bits: u32,
+    cell_height: u16,
+}
+
+/// One shaped grapheme cluster.
+#[derive(Clone)]
+struct ShapedCluster {
+    advance: f32,
+    glyphs: Vec<PhysicalGlyph>,
+}
+
+/// One shaped run, before it is split into a cluster.
+struct ShapedRun {
+    advance: f32,
+    baseline: f32,
+    glyphs: Vec<PhysicalGlyph>,
+}
+
+/// Half-open dot bounds `[x0, x1) × [y0, y1)`.
+#[derive(Clone, Copy)]
+struct Bounds {
+    x0: i32,
+    y0: i32,
+    x1: i32,
+    y1: i32,
+}
+
+impl Bounds {
+    /// The bounds of a bitmap.
+    fn of_bitmap(bitmap: &Bitmap) -> Self {
+        Self {
+            x0: 0,
+            y0: 0,
+            x1: i32::from(bitmap.width()),
+            y1: i32::from(bitmap.height()),
+        }
+    }
+
+    /// The overlap of two bounds.
+    fn intersection(self, other: Self) -> Self {
+        Self {
+            x0: self.x0.max(other.x0),
+            y0: self.y0.max(other.y0),
+            x1: self.x1.min(other.x1),
+            y1: self.y1.min(other.y1),
+        }
+    }
+}
+
+/// How one glyph mask is scaled and inked.
+struct GlyphPen {
+    /// Left edge of the cluster box in target dots.
+    x: i32,
+    /// Baseline row in target dots.
+    baseline_y: i32,
+    /// Horizontal magnification, 1 to 8.
+    scale_x: u32,
+    /// Vertical magnification, 1 to 8.
+    scale_y: u32,
+    /// Draw the mask white instead of black.
+    ink_white: bool,
+    /// Draw a second strike one dot to the right.
+    bold: bool,
+    /// Dot bounds that every write is clipped to.
+    bounds: Bounds,
+}
+
+/// Draws text and symbols into printer bitmaps.
+///
+/// A painter owns its font system and its shaping and glyph caches.
+///
+/// `Painter` is `Send` but not `Sync`. Wrap it in a `Mutex` to share it between
+/// threads.
+///
+/// With the `bundled-font` feature the painter is deterministic: it draws with
+/// the bundled IBM Plex Mono face, fixes the locale to `en-US`, disables layout
+/// hinting, rasterizes hinted glyph masks, and inks a mask dot when its coverage
+/// reaches 50 percent. [`Painter::with_system_fonts`] adds the installed system
+/// fonts as fallback for symbols the bundled face lacks.
+pub struct Painter {
+    state: RefCell<State>,
+}
+
+impl fmt::Debug for Painter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Painter").finish_non_exhaustive()
+    }
+}
+
+impl Painter {
+    /// Creates a painter that uses only the bundled font.
+    ///
+    /// This is the deterministic route. Use [`Painter::with_font_data`] to add
+    /// another face from bytes, or [`Painter::with_system_fonts`] when the
+    /// picture should draw symbols outside the bundled face, such as CJK text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Font`] when the crate is built without the
+    /// `bundled-font` feature, because no deterministic face is available.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use slipkit_render::Painter;
+    ///
+    /// # let Ok(painter) = Painter::new() else { return };
+    /// println!("{painter:?}");
+    /// ```
+    pub fn new() -> Result<Self, Error> {
+        #[cfg(feature = "bundled-font")]
+        {
+            Self::from_db(bundled_db(false))
+        }
+
+        #[cfg(not(feature = "bundled-font"))]
+        {
+            Err(Error::Font(String::from("no bundled font")))
+        }
+    }
+
+    /// Creates a painter from the bundled font and every installed system font.
+    ///
+    /// The bundled face stays first, so a system copy of IBM Plex Mono cannot
+    /// shadow it. System faces are only fallback.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Font`] when the database holds no usable face.
+    pub fn with_system_fonts() -> Result<Self, Error> {
+        Self::from_db(bundled_db(true))
+    }
+
+    /// Creates a painter from the bundled font and the given face data.
+    ///
+    /// `data` holds a TrueType or OpenType file, or a font collection. When the
+    /// `bundled-font` feature is off the given face is the only face.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Font`] when the bytes hold no usable face.
+    pub fn with_font_data(data: Vec<u8>) -> Result<Self, Error> {
+        let mut db = bundled_db(false);
+        let ids = db.load_font_source(Source::Binary(Arc::new(data)));
+        if ids.is_empty() {
+            return Err(Error::Font(String::from("font data could not be parsed")));
+        }
+        Self::from_db(db)
+    }
+
+    /// Adds another fallback face to this painter.
+    ///
+    /// The caches are cleared so a cluster that used to fall back to
+    /// `.notdef` can resolve against the new face.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Font`] when the bytes hold no usable face. The painter
+    /// keeps its previous faces in that case.
+    pub fn add_font_data(&mut self, data: Vec<u8>) -> Result<(), Error> {
+        let loaded = {
+            let mut state = self.state.borrow_mut();
+            !state
+                .fonts
+                .db_mut()
+                .load_font_source(Source::Binary(Arc::new(data)))
+                .is_empty()
+        };
+        if !loaded {
+            return Err(Error::Font(String::from("font data could not be parsed")));
+        }
+        let mut state = self.state.borrow_mut();
+        state.clusters.clear();
+        state.baselines.clear();
+        Ok(())
+    }
+
+    /// Builds a painter from an already populated database.
+    fn from_db(db: fontdb::Database) -> Result<Self, Error> {
+        let primary =
+            select_primary(&db).ok_or_else(|| Error::Font(String::from("no font is loaded")))?;
+        let mut fonts = fonts_from(db);
+        let advance_ratio = advance_ratio(&mut fonts, &primary);
+        Ok(Self {
+            state: RefCell::new(State {
+                fonts,
+                cache: SwashCache::new(),
+                primary,
+                advance_ratio,
+                clusters: HashMap::new(),
+                baselines: HashMap::new(),
+            }),
+        })
+    }
+
+    /// The pixel size that fits a cell.
+    fn cell_px(&self, cell: Cell) -> f32 {
+        let ratio = self.state.borrow().advance_ratio;
+        let by_width = f32::from(cell.width) / ratio;
+        let by_height = f32::from(cell.height) * 0.75;
+        by_width.min(by_height).floor().max(6.0)
+    }
+
+    /// Shapes one grapheme cluster at `px`, caching the result.
+    fn shape_cluster(&self, text: &str, px: f32, cell_height: u16) -> Option<ShapedCluster> {
+        let key = ClusterKey {
+            text: text.to_owned(),
+            px_bits: px.to_bits(),
+            cell_height,
+        };
+        {
+            let state = self.state.borrow();
+            if let Some(shaped) = state.clusters.get(&key) {
+                return Some(shaped.clone());
+            }
+        }
+        let mut state = self.state.borrow_mut();
+        let primary = state.primary.clone();
+        let run = shape_text(&mut state.fonts, &primary, text, px, f32::from(cell_height))?;
+        let shaped = ShapedCluster {
+            advance: run.advance,
+            glyphs: run.glyphs,
+        };
+        state.clusters.insert(key, shaped.clone());
+        Some(shaped)
+    }
+
+    /// The primary face's baseline at `px`, cached per pixel size and cell height.
+    fn primary_baseline(&self, px: f32, cell_height: u16) -> i32 {
+        let key = (px.to_bits(), cell_height);
+        {
+            let state = self.state.borrow();
+            if let Some(baseline) = state.baselines.get(&key) {
+                return *baseline;
+            }
+        }
+        let baseline = {
+            let mut state = self.state.borrow_mut();
+            let primary = state.primary.clone();
+            shape_text(&mut state.fonts, &primary, "M", px, f32::from(cell_height))
+                .map_or(0, |run| run.baseline.round() as i32)
+        };
+        self.state.borrow_mut().baselines.insert(key, baseline);
+        baseline
+    }
+
+    /// Draws glyph masks scaled by the pen's magnification.
+    fn draw_glyph_masks(&self, target: &mut Bitmap, glyphs: &[PhysicalGlyph], pen: &GlyphPen) {
+        let mut state = self.state.borrow_mut();
+        let state = &mut *state;
+        for glyph in glyphs {
+            let cache_key = glyph.cache_key;
+            let Some(image) = state.cache.get_image(&mut state.fonts, cache_key) else {
+                continue;
+            };
+            let (step, alpha_offset) = match image.content {
+                SwashContent::Mask => (1, 0),
+                SwashContent::Color | SwashContent::SubpixelMask => (4, 3),
+            };
+            let mask_width = image.placement.width as usize;
+            for row in 0..image.placement.height {
+                for col in 0..image.placement.width {
+                    let pixel = row as usize * mask_width + col as usize;
+                    let Some(&alpha) = image.data.get(pixel * step + alpha_offset) else {
+                        continue;
+                    };
+                    if alpha < 128 {
+                        continue;
+                    }
+                    let dx = i64::from(pen.x)
+                        + (i64::from(glyph.x) + i64::from(image.placement.left) + i64::from(col))
+                            * i64::from(pen.scale_x);
+                    let dy = i64::from(pen.baseline_y)
+                        - i64::from(image.placement.top) * i64::from(pen.scale_y)
+                        + (i64::from(glyph.y) + i64::from(row)) * i64::from(pen.scale_y);
+                    for oy in 0..pen.scale_y {
+                        for ox in 0..pen.scale_x {
+                            let x = dx + i64::from(ox);
+                            let y = dy + i64::from(oy);
+                            plot(target, pen.bounds, x, y, !pen.ink_white);
+                            if pen.bold {
+                                plot(target, pen.bounds, x + 1, y, !pen.ink_white);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Shapes a string with the primary face's attributes.
+fn shape_text(
+    fonts: &mut FontSystem,
+    primary: &FaceRef,
+    text: &str,
+    px: f32,
+    line_height: f32,
+) -> Option<ShapedRun> {
+    let family = primary.family.clone();
+    let attrs = face_attrs(&family, primary);
+    let mut buffer = Buffer::new_empty(Metrics::new(px, line_height.max(1.0)));
+    buffer.set_hinting(Hinting::Disabled);
+    buffer.set_wrap(Wrap::None);
+    buffer.set_size(None, None);
+    buffer.set_text(text, &attrs, Shaping::Advanced, Some(Align::Left));
+    buffer.shape_until_scroll(fonts, false);
+    let run = buffer.layout_runs().next()?;
+    Some(ShapedRun {
+        advance: run.line_w,
+        baseline: run.line_y,
+        glyphs: run
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.physical((0.0, 0.0), 1.0))
+            .collect(),
+    })
+}
+
+/// The advance of "M" at 100 px over 100, with a sane fallback.
+fn advance_ratio(fonts: &mut FontSystem, primary: &FaceRef) -> f32 {
+    let ratio =
+        shape_text(fonts, primary, "M", 100.0, 100.0).map_or(0.6, |run| run.advance / 100.0);
+    if (0.1..=3.0).contains(&ratio) {
+        ratio
+    } else {
+        0.6
+    }
+}
+
+/// Sets one dot when it is inside `bounds` and the bitmap.
+fn plot(target: &mut Bitmap, bounds: Bounds, x: i64, y: i64, black: bool) {
+    if x < i64::from(bounds.x0)
+        || x >= i64::from(bounds.x1)
+        || y < i64::from(bounds.y0)
+        || y >= i64::from(bounds.y1)
+    {
+        return;
+    }
+    target.set(x as u16, y as u16, black);
+}
+
+/// Fills a rectangle, clipped to `bounds` and the bitmap.
+fn fill_box(target: &mut Bitmap, bounds: Bounds, x0: i64, y0: i64, x1: i64, y1: i64, black: bool) {
+    let x0 = x0.max(i64::from(bounds.x0));
+    let y0 = y0.max(i64::from(bounds.y0));
+    let x1 = x1.min(i64::from(bounds.x1));
+    let y1 = y1.min(i64::from(bounds.y1));
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    for y in y0..y1 {
+        for x in x0..x1 {
+            target.set(x as u16, y as u16, black);
+        }
+    }
+}
+
+/// Clamps a dot position to the `i32` range.
+fn dot(value: i64) -> i32 {
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
