@@ -11,12 +11,12 @@ fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
 }
 
-fn doc(json: &str) -> Document {
+fn document(json: &str) -> Document {
     Document::from_json(json).unwrap()
 }
 
 fn ops(json: &str) -> Vec<Op> {
-    to_ops(&doc(json), &tm_t88v(), RenderMode::Auto).unwrap()
+    to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap()
 }
 
 fn profile_with(
@@ -43,7 +43,7 @@ fn profile_with(
     }
 }
 
-fn init_180() -> Op {
+fn motion_units_180() -> Op {
     Op::MotionUnits {
         horizontal: 180,
         vertical: 180,
@@ -66,7 +66,7 @@ fn empty_document_is_init_and_motion_units() {
 
 #[test]
 fn controls_are_emitted_once_and_gaps_are_chunked() {
-    let document = doc(
+    let controls = document(
         r#"{"schema":1,"root":{"type":"column","style":{"padding":600},"children":[
             {"type":"feed","lines":2},
             {"type":"cut","mode":"partial"},
@@ -74,10 +74,10 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
         ]}}"#,
     );
     assert_eq!(
-        to_ops(&document, &tm_t88v(), RenderMode::Auto).unwrap(),
+        to_ops(&controls, &tm_t88v(), RenderMode::Auto).unwrap(),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::FeedDots(255),
             Op::FeedDots(255),
             Op::FeedDots(90),
@@ -97,7 +97,7 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
 fn feed_zero_is_skipped() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"column","children":[{"type":"feed","lines":0}]}}"#),
-        vec![Op::Init, init_180()]
+        vec![Op::Init, motion_units_180()]
     );
 }
 
@@ -108,12 +108,12 @@ fn cut_mode_falls_back_to_what_the_profile_has() {
         ..Capabilities::default()
     };
     let profile = profile_with(caps, Protocol::EscPos, Some(180), Vec::new());
-    let document = doc(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
+    let requested = document(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
     assert_eq!(
-        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        to_ops(&requested, &profile, RenderMode::Auto).unwrap(),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::FeedLines(3),
             Op::Cut(CutMode::Partial),
         ]
@@ -128,10 +128,10 @@ fn cut_without_a_cutter_only_feeds() {
         Some(180),
         Vec::new(),
     );
-    let document = doc(r#"{"schema":1,"root":{"type":"cut"}}"#);
+    let cut = document(r#"{"schema":1,"root":{"type":"cut"}}"#);
     assert_eq!(
-        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
-        vec![Op::Init, init_180(), Op::FeedLines(4)]
+        to_ops(&cut, &profile, RenderMode::Auto).unwrap(),
+        vec![Op::Init, motion_units_180(), Op::FeedLines(4)]
     );
 }
 
@@ -143,10 +143,10 @@ fn drawer_without_pulse_is_skipped() {
         Some(180),
         Vec::new(),
     );
-    let document = doc(r#"{"schema":1,"root":{"type":"drawer","pin":2}}"#);
+    let drawer = document(r#"{"schema":1,"root":{"type":"drawer","pin":2}}"#);
     assert_eq!(
-        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
-        vec![Op::Init, init_180()]
+        to_ops(&drawer, &profile, RenderMode::Auto).unwrap(),
+        vec![Op::Init, motion_units_180()]
     );
 }
 
@@ -156,7 +156,7 @@ fn qr_prints_natively_and_restores_alignment() {
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"center"}}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::Align(TextAlign::Center),
             Op::Qr {
                 data: "hi".into(),
@@ -174,7 +174,7 @@ fn qr_on_the_right_emits_align_right_then_left() {
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"end"}}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::Align(TextAlign::Right),
             Op::Qr {
                 data: "hi".into(),
@@ -193,7 +193,7 @@ fn qr_on_the_left_emits_no_align() {
         printed,
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::Qr {
                 data: "hi".into(),
                 module: 6,
@@ -252,7 +252,7 @@ fn barcode_prints_natively() {
         ops(r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"4006381333931"}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::Barcode {
                 kind: BarcodeKind::Ean13,
                 data: "4006381333931".into(),
@@ -267,7 +267,7 @@ fn barcode_prints_natively() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::Barcode {
                 kind: BarcodeKind::Ean13,
                 data: "4006381333931".into(),
@@ -326,7 +326,7 @@ fn barcode_rejects_non_ascii_and_oversize_payloads() {
     );
     wide.media.width_dots = Some(u16::MAX);
     let printed = to_ops(
-        &doc(&format!(
+        &document(&format!(
             r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{fitting}"}}}}"#
         )),
         &wide,
@@ -407,7 +407,7 @@ fn size_is_reset_before_qr() {
         ]}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -440,7 +440,7 @@ fn text_around_a_code_band_repeats_only_size() {
         ]}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -471,7 +471,7 @@ fn text_around_a_code_band_repeats_only_size() {
 
 #[test]
 fn raster_mode_star_and_bad_dpi_are_unsupported() {
-    let empty = doc(r#"{"schema":1,"root":{"type":"column","children":[]}}"#);
+    let empty = document(r#"{"schema":1,"root":{"type":"column","children":[]}}"#);
 
     let raster = to_ops(&empty, &tm_t88v(), RenderMode::Raster).unwrap_err();
     assert!(matches!(raster, Error::Unsupported(message)
@@ -499,7 +499,7 @@ fn raster_mode_star_and_bad_dpi_are_unsupported() {
 }
 
 #[test]
-fn invalid_documents_are_rejected() {
+fn a_document_built_in_code_is_validated_before_lowering() {
     let document = Document::new(Node::Text(Text {
         content: "Hi".into(),
         style: Style {
@@ -513,7 +513,7 @@ fn invalid_documents_are_rejected() {
 
 /// Runs a document on `printer` and returns its unsupported message.
 fn unsupported_on(printer: &Profile, json: &str) -> String {
-    match to_ops(&doc(json), printer, RenderMode::Auto) {
+    match to_ops(&document(json), printer, RenderMode::Auto) {
         Err(Error::Unsupported(message)) => message,
         other => panic!("expected an unsupported error, got {other:?}"),
     }
@@ -530,7 +530,7 @@ fn plain_text_selects_the_page_after_init() {
         ops(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("Hi".into()),
@@ -551,7 +551,7 @@ fn bold_row_turns_style_off_around_gap_spaces() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Bold(true),
@@ -571,7 +571,7 @@ fn size_two_sets_line_spacing_and_restores_it() {
         ops(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[2,2]}}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -595,7 +595,7 @@ fn consecutive_bands_reuse_line_spacing_until_it_changes() {
         printed,
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -625,7 +625,7 @@ fn consecutive_bands_reuse_line_spacing_until_it_changes() {
 fn euro_selects_cp1252_and_esc_t_is_emitted() {
     let printer = tm_t88v();
     let printed = to_ops(
-        &doc(r#"{"schema":1,"root":{"type":"text","content":"€"}}"#),
+        &document(r#"{"schema":1,"root":{"type":"text","content":"€"}}"#),
         &printer,
         RenderMode::Auto,
     )
@@ -649,7 +649,7 @@ fn font_switch_reselects_the_code_page() {
         ]}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("A".into()),
@@ -718,7 +718,7 @@ fn strictly_overlapping_leaves_share_a_band() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("A".into()),
@@ -746,7 +746,7 @@ fn spacers_are_ignored_by_banding() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("A".into()),
@@ -777,7 +777,7 @@ fn divider_fills_its_row() {
         ops(r#"{"schema":1,"root":{"type":"divider","char":"="}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("=".repeat(42)),
@@ -806,7 +806,7 @@ fn font_b_band_uses_the_narrow_cell() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::Font(Font::B),
             Op::CodePage(0),
             Op::LineSpacing(30),
@@ -827,7 +827,7 @@ fn right_aligned_text_pads_on_the_left() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text(" ".repeat(10)),
@@ -846,7 +846,7 @@ fn empty_text_line_emits_only_line_feed() {
         ),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::LineFeed,
@@ -915,9 +915,9 @@ fn an_advance_above_255_motion_units_is_unsupported() {
             cell_height: Some(40),
         }],
     );
-    let document =
-        doc(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[8,8]}}}"#);
-    match to_ops(&document, &printer, RenderMode::Auto) {
+    let text =
+        document(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[8,8]}}}"#);
+    match to_ops(&text, &printer, RenderMode::Auto) {
         Err(Error::Unsupported(message)) => {
             assert_eq!(message, "line advance exceeds 255 motion units");
         }
@@ -955,7 +955,7 @@ fn line_spacing_is_restored_before_a_feed() {
         ]}}"#),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -1021,7 +1021,7 @@ fn receipt_fixture_lowers_to_the_hand_derived_operations() {
         ops(FIXTURE),
         vec![
             Op::Init,
-            init_180(),
+            motion_units_180(),
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -1109,15 +1109,15 @@ fn merge_text(ops: Vec<Op>) -> Vec<Op> {
 
 #[test]
 fn encode_is_to_ops_then_the_escpos_encoder() {
-    let document = doc(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+    let receipt = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
     let profile = tm_t88v();
     let expected = slipkit_core::protocol::escpos::encode(
-        &to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        &to_ops(&receipt, &profile, RenderMode::Auto).unwrap(),
         &profile,
     )
     .unwrap();
     assert_eq!(
-        encode(&document, &profile, RenderMode::Auto).unwrap(),
+        encode(&receipt, &profile, RenderMode::Auto).unwrap(),
         expected
     );
     assert!(expected.windows(2).any(|pair| pair == [0x1B, 0x74]));
