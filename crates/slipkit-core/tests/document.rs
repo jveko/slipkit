@@ -248,3 +248,33 @@ fn align_self_rejects_unknown_values() {
         with_children(r#"{"type": "text", "content": "x", "style": {"align_self": "middle"}}"#);
     assert!(matches!(parse(&json), Err(Error::Json(_))));
 }
+
+#[test]
+fn text_rejects_control_characters_except_line_breaks() {
+    for (content, character) in [
+        ("a\\tb", "'\\t'"),
+        ("a\\u001bb", "'\\u{1b}'"),
+        ("a\\rb", "'\\r'"),
+        ("a\\r\\nb", "'\\r'"),
+    ] {
+        let json = with_children(&format!(r#"{{"type": "text", "content": "{content}"}}"#));
+        assert_eq!(invalid_path(parse(&json)), "root.children[0].content");
+        match parse(&json) {
+            Err(Error::Invalid { reason, .. }) => {
+                assert!(reason.contains("\\n"));
+                assert!(reason.ends_with(character), "{reason}");
+            }
+            other => panic!("expected an invalid error, got {other:?}"),
+        }
+    }
+    assert!(parse(&with_children(r#"{"type": "text", "content": "a\nb"}"#)).is_ok());
+
+    for (fill, character) in [("\\n", "'\\n'"), ("\\t", "'\\t'")] {
+        let json = with_children(&format!(r#"{{"type": "divider", "char": "{fill}"}}"#));
+        assert_eq!(invalid_path(parse(&json)), "root.children[0].char");
+        match parse(&json) {
+            Err(Error::Invalid { reason, .. }) => assert!(reason.ends_with(character), "{reason}"),
+            other => panic!("expected an invalid error, got {other:?}"),
+        }
+    }
+}

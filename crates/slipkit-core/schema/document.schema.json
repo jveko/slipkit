@@ -295,7 +295,7 @@
           "type": "object",
           "properties": {
             "content": {
-              "description": "The text to print.",
+              "description": "The text to print. Line breaks use `\\n`. Other control characters are\nnot allowed.",
               "type": "string"
             },
             "style": {
@@ -318,7 +318,7 @@
           "type": "object",
           "properties": {
             "char": {
-              "description": "Character repeated across the width. Defaults to `-`.",
+              "description": "A single printable character. Control characters, including a line\nbreak, are not allowed. Defaults to `-`.",
               "type": [
                 "string",
                 "null"

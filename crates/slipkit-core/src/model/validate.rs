@@ -26,8 +26,26 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
             }
             Ok(())
         }
-        Node::Text(text) => style(&text.style, path),
-        Node::Divider(divider) => style(&divider.style, path),
+        Node::Text(text) => {
+            if let Some(c) = text.content.chars().find(|c| *c != '\n' && c.is_control()) {
+                return Err(invalid(
+                    &format!("{path}.content"),
+                    &format!(
+                        "must not contain control characters other than a line break (\\n), got {c:?}"
+                    ),
+                ));
+            }
+            style(&text.style, path)
+        }
+        Node::Divider(divider) => {
+            if let Some(c) = divider.fill.filter(|c| c.is_control()) {
+                return Err(invalid(
+                    &format!("{path}.char"),
+                    &format!("must not be a control character, got {c:?}"),
+                ));
+            }
+            style(&divider.style, path)
+        }
         Node::Spacer(spacer) => style(&spacer.style, path),
         Node::Image(image) => {
             require(!image.data.is_empty(), path, "data", "must not be empty")?;

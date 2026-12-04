@@ -192,7 +192,8 @@ pub struct Container {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Text {
-    /// The text to print.
+    /// The text to print. Line breaks use `\n`. Other control characters are
+    /// not allowed.
     pub content: String,
     /// Text and layout style.
     #[serde(default, skip_serializing_if = "Style::is_empty")]
@@ -204,7 +205,8 @@ pub struct Text {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Divider {
-    /// Character repeated across the width. Defaults to `-`.
+    /// A single printable character. Control characters, including a line
+    /// break, are not allowed. Defaults to `-`.
     #[serde(rename = "char", default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<char>,
     /// Layout style.
