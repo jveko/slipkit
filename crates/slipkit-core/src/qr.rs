@@ -26,6 +26,7 @@ const H: [u16; 40] = [
     1273,
 ];
 
+/// Returns the capacity table for an error correction level.
 fn capacities(ecc: Ecc) -> &'static [u16; 40] {
     match ecc {
         Ecc::L => &L,
@@ -35,6 +36,7 @@ fn capacities(ecc: Ecc) -> &'static [u16; 40] {
     }
 }
 
+/// Returns the largest payload that fits in a version 40 symbol at `ecc`.
 pub(crate) fn max_payload_bytes(ecc: Ecc) -> u16 {
     capacities(ecc)[39]
 }
@@ -50,7 +52,9 @@ pub(crate) fn version(ecc: Ecc, bytes: usize) -> u8 {
         .unwrap_or(40)
 }
 
-/// Module count of the symbol holding `bytes` bytes at `ecc`.
+/// Returns the side length, in modules, of the smallest symbol that holds
+/// `bytes` bytes at `ecc`. A module is one square of the symbol. Payloads too
+/// large for version 40 use version 40.
 pub(crate) fn module_count(ecc: Ecc, bytes: usize) -> u16 {
     21 + 4 * (u16::from(version(ecc, bytes)) - 1)
 }

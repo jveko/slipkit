@@ -58,7 +58,7 @@ pub struct Media {
     /// Print resolution in dots per inch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dpi: Option<u16>,
-    /// Printable width in millimetres.
+    /// Printable width in millimeters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width_mm: Option<f32>,
     /// Printable width in dots.
@@ -75,7 +75,7 @@ pub enum MediaKind {
     Roll,
 }
 
-/// Size of one character cell, in printer dots.
+/// The width and height of one character cell, in printer dots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cell {
     /// Cell width in dots.
@@ -153,7 +153,11 @@ impl Profile {
             .map(|found| found.columns)
     }
 
-    /// Character cell size for a font, with the profile's overrides applied.
+    /// Returns the character cell size for a font.
+    ///
+    /// Font A defaults to 12×24 dots and font B to 9×17. A profile can
+    /// override either value. A missing font entry or a zero override falls
+    /// back to the default.
     pub fn cell(&self, font: Font) -> Cell {
         let (index, default) = match font {
             Font::A => (
@@ -186,15 +190,21 @@ impl Profile {
         }
     }
 
-    /// Print resolution in dots per inch; unlisted resolutions are 203 dpi.
+    /// Returns the print resolution in dots per inch.
+    ///
+    /// Profiles that do not report a resolution use 203 dpi. A zero value
+    /// counts as unset.
     pub fn dpi(&self) -> u16 {
         self.media.dpi.filter(|dpi| *dpi != 0).unwrap_or(203)
     }
 
-    /// Distance between baselines, in dots, for a font at a size multiplier.
+    /// Returns the distance between baselines in dots for a font at a size
+    /// multiplier.
     ///
-    /// The multiplier is clamped to `1..=8`; a zero cell override counts as
-    /// the font's default.
+    /// The result is the larger of the printer's default line spacing (one
+    /// sixth of an inch, rounded to the nearest dot) and the cell height times
+    /// the multiplier, so magnified text does not overlap. The multiplier is
+    /// clamped to `1..=8` and the result saturates at `u16::MAX`.
     pub fn line_advance(&self, font: Font, size_height: u8) -> u16 {
         let default_advance = (u32::from(self.dpi()) + 3) / 6;
         let cell = u32::from(self.cell(font).height) * u32::from(size_height.clamp(1, 8));
