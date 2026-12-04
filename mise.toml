@@ -1,0 +1,5 @@
+[tools]
+rust = "stable"
+just = "1.59.0"
+hk = "2.12.0"
+pkl = "0.33.1"
