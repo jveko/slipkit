@@ -1,5 +1,7 @@
 //! Text encoding for the single-byte code pages receipt printers use.
 
+use alloc::borrow::Cow;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use yore::code_pages as cp;
@@ -68,6 +70,16 @@ pub(crate) fn encode(profile: &Profile, slot: u8, text: &str) -> Option<Vec<u8>>
     Some(bytes.into_owned())
 }
 
+/// Decodes printable bytes received in `slot`. Unknown slots decode as CP437;
+/// bytes without a mapping become U+FFFD.
+pub(crate) fn decode(profile: &Profile, slot: u8, bytes: &[u8]) -> String {
+    let table = slot_table(profile, slot).unwrap_or(&cp::CP437);
+    match table.decode_lossy(bytes) {
+        Cow::Borrowed(text) => String::from(text),
+        Cow::Owned(text) => text,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +138,12 @@ mod tests {
         let printer = profile(&[(0, "CP437"), (19, "CP858")]);
         assert_eq!(encode(&printer, 19, "a"), None, "yore has no CP858");
         assert_eq!(encode(&printer, 42, "a"), None);
+    }
+
+    #[test]
+    fn decode_reverses_encode() {
+        let printer = profile(&[(0, "CP437"), (17, "CP866")]);
+        let bytes = encode(&printer, 17, "Привет").unwrap();
+        assert_eq!(decode(&printer, 17, &bytes), "Привет");
     }
 }
