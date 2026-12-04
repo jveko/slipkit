@@ -1,6 +1,7 @@
 //! Development tasks. Run with `cargo xtask <task>`.
 //!
 //! - `profiles [--input FILE]`: regenerate `escpos.json` from escpos-printer-db
+//! - `schema`: regenerate the document JSON Schema
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -18,8 +19,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("profiles") => profiles(&args[1..]),
+        Some("schema") => schema(),
         _ => {
-            eprintln!("usage: cargo xtask profiles [--input FILE]");
+            eprintln!("usage: cargo xtask <profiles [--input FILE] | schema>");
             return ExitCode::FAILURE;
         }
     };
@@ -163,7 +165,17 @@ fn object(value: &Value) -> Result<&Map<String, Value>> {
     value.as_object().ok_or_else(|| "expected an object".into())
 }
 
-/// Writes indented JSON with a trailing newline.
+/// Writes the document JSON Schema next to the core crate.
+fn schema() -> Result<()> {
+    let path = core_dir().join("schema/document.schema.json");
+    let schema = schemars::schema_for!(slipkit_core::Document);
+    write_json(&path, &schema)?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+/// Writes indented JSON with a trailing newline. The schema test in
+/// slipkit-core serializes the same way, so the two must stay in sync.
 fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');

@@ -1,0 +1,739 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Document",
+  "description": "A receipt: the root of the document format.",
+  "type": "object",
+  "properties": {
+    "root": {
+      "description": "Top-level node, usually a column.",
+      "$ref": "#/$defs/Node"
+    },
+    "schema": {
+      "description": "Version of the document format. Must be 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "root"
+  ],
+  "$defs": {
+    "AlignItems": {
+      "description": "Alignment of children across a container's main axis.",
+      "oneOf": [
+        {
+          "description": "Aligned to the start edge.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "Aligned to the end edge.",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "Centered.",
+          "type": "string",
+          "const": "center"
+        },
+        {
+          "description": "Stretched to fill.",
+          "type": "string",
+          "const": "stretch"
+        }
+      ]
+    },
+    "BarcodeKind": {
+      "description": "Barcode symbology.",
+      "oneOf": [
+        {
+          "description": "Code 128.",
+          "type": "string",
+          "const": "code128"
+        },
+        {
+          "description": "EAN-13.",
+          "type": "string",
+          "const": "ean13"
+        },
+        {
+          "description": "EAN-8.",
+          "type": "string",
+          "const": "ean8"
+        },
+        {
+          "description": "UPC-A.",
+          "type": "string",
+          "const": "upca"
+        },
+        {
+          "description": "Code 39.",
+          "type": "string",
+          "const": "code39"
+        },
+        {
+          "description": "Interleaved 2 of 5.",
+          "type": "string",
+          "const": "itf"
+        }
+      ]
+    },
+    "CutMode": {
+      "description": "Paper cut style.",
+      "oneOf": [
+        {
+          "description": "Cuts all the way through.",
+          "type": "string",
+          "const": "full"
+        },
+        {
+          "description": "Leaves a small tab so the receipt does not fall.",
+          "type": "string",
+          "const": "partial"
+        }
+      ]
+    },
+    "Dither": {
+      "description": "Dithering method for images.",
+      "oneOf": [
+        {
+          "description": "Error diffusion; best for photos and gradients.",
+          "type": "string",
+          "const": "floyd-steinberg"
+        },
+        {
+          "description": "Lighter error diffusion; keeps contrast in logos.",
+          "type": "string",
+          "const": "atkinson"
+        },
+        {
+          "description": "Plain cut-off at 50% grey; best for line art.",
+          "type": "string",
+          "const": "threshold"
+        }
+      ]
+    },
+    "Ecc": {
+      "description": "QR error correction level.",
+      "oneOf": [
+        {
+          "description": "Recovers about 7% damage.",
+          "type": "string",
+          "const": "l"
+        },
+        {
+          "description": "Recovers about 15% damage.",
+          "type": "string",
+          "const": "m"
+        },
+        {
+          "description": "Recovers about 25% damage.",
+          "type": "string",
+          "const": "q"
+        },
+        {
+          "description": "Recovers about 30% damage.",
+          "type": "string",
+          "const": "h"
+        }
+      ]
+    },
+    "Font": {
+      "description": "Printer font. Font A is the default; font B is narrower.",
+      "oneOf": [
+        {
+          "description": "The printer's standard font.",
+          "type": "string",
+          "const": "a"
+        },
+        {
+          "description": "The printer's condensed font.",
+          "type": "string",
+          "const": "b"
+        }
+      ]
+    },
+    "Hri": {
+      "description": "Position of a barcode's human-readable text.",
+      "oneOf": [
+        {
+          "description": "No text.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "Above the bars.",
+          "type": "string",
+          "const": "above"
+        },
+        {
+          "description": "Below the bars.",
+          "type": "string",
+          "const": "below"
+        },
+        {
+          "description": "Above and below the bars.",
+          "type": "string",
+          "const": "both"
+        }
+      ]
+    },
+    "Justify": {
+      "description": "Distribution of children along a container's main axis.",
+      "oneOf": [
+        {
+          "description": "Packed at the start.",
+          "type": "string",
+          "const": "start"
+        },
+        {
+          "description": "Packed at the end.",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "Packed in the middle.",
+          "type": "string",
+          "const": "center"
+        },
+        {
+          "description": "First and last at the edges, equal space between.",
+          "type": "string",
+          "const": "space-between"
+        },
+        {
+          "description": "Equal space around each child.",
+          "type": "string",
+          "const": "space-around"
+        },
+        {
+          "description": "Equal space between and at the edges.",
+          "type": "string",
+          "const": "space-evenly"
+        }
+      ]
+    },
+    "Length": {
+      "description": "A distance on paper: dots, a percentage of the parent, or characters of the current font.",
+      "oneOf": [
+        {
+          "description": "Printer dots",
+          "type": "integer",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        {
+          "description": "Percentage of the parent, e.g. \"50%\"",
+          "type": "string",
+          "pattern": "^(100|[1-9]?[0-9])%$"
+        },
+        {
+          "description": "Character cells, e.g. \"12ch\"",
+          "type": "string",
+          "pattern": "^[0-9]+ch$"
+        }
+      ]
+    },
+    "Node": {
+      "description": "One element of the receipt.",
+      "oneOf": [
+        {
+          "description": "Stacks children vertically.",
+          "type": "object",
+          "properties": {
+            "children": {
+              "description": "Nodes inside this container, in order.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Node"
+              }
+            },
+            "style": {
+              "description": "Layout and inherited text style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "column"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Places children side by side.",
+          "type": "object",
+          "properties": {
+            "children": {
+              "description": "Nodes inside this container, in order.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Node"
+              }
+            },
+            "style": {
+              "description": "Layout and inherited text style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "row"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A run of text. Wraps by default.",
+          "type": "object",
+          "properties": {
+            "content": {
+              "description": "The text to print.",
+              "type": "string"
+            },
+            "style": {
+              "description": "Text and layout style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "content"
+          ]
+        },
+        {
+          "description": "A full-width line.",
+          "type": "object",
+          "properties": {
+            "char": {
+              "description": "Character repeated across the width. Defaults to `-`.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 1,
+              "minLength": 1
+            },
+            "style": {
+              "description": "Layout style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "divider"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Flexible empty space.",
+          "type": "object",
+          "properties": {
+            "style": {
+              "description": "Layout style. `flex_grow` defaults to 1.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "spacer"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A picture, dithered to black and white.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "description": "PNG or JPEG bytes, base64-encoded.",
+              "type": "string"
+            },
+            "dither": {
+              "description": "How grey levels become black and white dots. Defaults to Floyd–Steinberg.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Dither"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "style": {
+              "description": "Layout style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "image"
+            },
+            "width": {
+              "description": "Target width in dots. Defaults to the image's own width, capped at the paper width.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "description": "A QR code.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "description": "Encoded payload.",
+              "type": "string"
+            },
+            "ecc": {
+              "description": "Error correction level. Defaults to `m`.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Ecc"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "module": {
+              "description": "Size of one QR module in dots, 1–16. Defaults to 6.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "style": {
+              "description": "Layout style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "qr"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "description": "A one-dimensional barcode.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "description": "Encoded payload.",
+              "type": "string"
+            },
+            "height": {
+              "description": "Bar height in dots, 1–255. Defaults to 80.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "hri": {
+              "description": "Where the human-readable text goes. Defaults to `below`.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hri"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "description": "Symbology.",
+              "$ref": "#/$defs/BarcodeKind"
+            },
+            "style": {
+              "description": "Layout style.",
+              "$ref": "#/$defs/Style"
+            },
+            "type": {
+              "type": "string",
+              "const": "barcode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Advances the paper.",
+          "type": "object",
+          "properties": {
+            "lines": {
+              "description": "Number of blank lines.",
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "feed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "lines"
+          ]
+        },
+        {
+          "description": "Cuts the paper.",
+          "type": "object",
+          "properties": {
+            "mode": {
+              "description": "Full or partial cut. Defaults to `partial`.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CutMode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "cut"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Opens the cash drawer.",
+          "type": "object",
+          "properties": {
+            "pin": {
+              "description": "Connector pin driving the drawer: 2 or 5. Defaults to 2.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "drawer"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "Style": {
+      "description": "Layout and text style of a node, modeled on CSS flexbox.\n\nText properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,\n`wrap`) are inherited: set them on a container and every text inside it\nuses them unless it overrides them.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "description": "Horizontal alignment of text within its box. Inherited.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "align_items": {
+          "description": "Alignment of children across the main axis (containers only).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AlignItems"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bold": {
+          "description": "Bold text. Inherited.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "flex_grow": {
+          "description": "Share of free space this node takes, like CSS `flex-grow`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "flex_shrink": {
+          "description": "Share of overflow this node gives up, like CSS `flex-shrink`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "font": {
+          "description": "Printer font. Inherited.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Font"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gap": {
+          "description": "Space between children (containers only).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invert": {
+          "description": "White text on black. Inherited.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "justify": {
+          "description": "Distribution of children along the main axis (containers only).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Justify"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "padding": {
+          "description": "Space inside the container on every side (containers only).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "description": "Character magnification `[width, height]`, each 1–8. Inherited.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "underline": {
+          "description": "Underlined text. Inherited.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "width": {
+          "description": "Width of this node.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wrap": {
+          "description": "Whether long text wraps onto more lines. Inherited; defaults to true.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TextAlign": {
+      "description": "Horizontal alignment of text.",
+      "oneOf": [
+        {
+          "description": "Left-aligned.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "Centered.",
+          "type": "string",
+          "const": "center"
+        },
+        {
+          "description": "Right-aligned.",
+          "type": "string",
+          "const": "right"
+        }
+      ]
+    }
+  }
+}
