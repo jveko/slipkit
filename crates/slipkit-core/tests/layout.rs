@@ -42,6 +42,14 @@ fn text_content(node: &Node) -> &str {
     }
 }
 
+const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAAoElEQVR42mNgYGJl5+LhFxIRl5SRU1RR09TWMzA2s7C2dXBy9fDy9Q8KDY+KiU9MSc/MySssLqusrmtobu3o7p0waer0WXPnL1qyfNWa9Ru3bNu5Z9/Bw8dOnD534fLVG7fuPnj09PmrN+8/ffn+889/hlFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtYQ0SwBTq7FkZq8o7wAAAABJRU5ErkJggg==";
+
+/// A 1000x1 grayscale PNG.
+const BANNER1000: &str = "iVBORw0KGgoAAAANSUhEUgAAA+gAAAABCAAAAABoa9vvAAAByUlEQVR42g3BB4AIBAAAQJGVR1aeSPLZ8UaEFzJ6lPlm1pPMN8rojcy3R2+vzx5vzydpeDt6e332+IbZK9vn7lKl4hVSk4ZXSUs60pOBjLxGJgICAjKThay8Tjayk4Oc5OINchMYGJiHvLxJPvLzFgV4m4K8QyGCgoLepTBFKEoxilOCkrxHKUoTHBxchrKUozzvU4GKfEAlKlOFkJCQqnxINapTg4+oSS1qU4ePCQ0NrUs96vMJn9KAhjSiMU1oSlhYWDOa04KWtKI1n9GGtrSjPR0IDw/vSCc+pzNf0IWudKM7PehJREREL3rTh758yVf0oz8DGMjXREZGDmIwQxjKNwxjOCMYyShGExUVNYaxjGM8E5jIJCYzhal8S3R09DSmM4OZzGI2c5jLPOazgJiYmO9YyCIWs4SlLGM5K1jJKmJjY1ezhrWsYz0b2MgmNrOFrWwjLi5uOzv4np38wC5+5Cd+5hd2Ex8fv4e97GM/BzjIIX7lMEf4jYSEhKMc4zgnOMkpTnOGs5zjPImJib9zgYtc4jJXuMo1rnODmyQlJf3Bn/zF39ziNne4yz3u8w/JyckP+Jf/eMgjHvOEpzzjOS9ISUn5/yWDtPAqRgrAnQAAAABJRU5ErkJggg==";
+
+/// A 2000x1 grayscale PNG.
+const BANNER2000: &str = "iVBORw0KGgoAAAANSUhEUgAAB9AAAAABCAAAAACjlmqhAAABtElEQVR42i3BZ8AIBBQAwC8VSgjZQtlkZ0coo0KSkZLIqsjeWaFkaxIaVMiWlZGiZCvJlr33JvvHu7uEBO4hEfdyH/eTOCQhKQ/wIMl4KCQnBSl5mFSkDml4hLSkIz0ZQkYykZksPEpWsoXsPMbj5CAnuUJu8pCXfOSnQHiCghSiMEUoGopRnCcpQUlKhdKUoSzleIryVAhPU5FKVOYZng1VqEo1qvMcz4cXqEFNavEitcNL1OFl6lKP+jQIr9CQV3mNRrweGvMGTWjKmzQLzWlBS1rxFm+Hd2hNG96lLe1CezrQkU50pgtdQze604OevEev0Js+9KUf79M/DGAgH/Ahg/goDGYIQxnGcEYwMoziYz7hUz7j8/AFoxnDl4xlXBjPV3zNN3zLhDCR7/ieH5jE5DCFH5nKNKYzg5lhFrOZw0/MZV6YzwIW8jOLWByWsJRfWMav/BaWs4Lf+YOV/MmqsJo1rGUd69kQNvIXf7OJf9gc/mULW9nGdnaEnexiN/+xh71hH/s5wEEOcZgj4SjHOM4JTnIqnOYMZznHeS6Ei1ziMle4yrXwP9e5wU1ucTvcuQuuqOBfJ06i0wAAAABJRU5ErkJggg==";
+
 #[test]
 fn column_text_stretches_to_grid() {
     let doc = column_document(vec![text("KOPI")]);
@@ -487,7 +495,35 @@ fn fixed_sizes_in_row() {
 }
 
 #[test]
-fn image_width_clamp_and_zero_height() {
+fn image_uses_its_own_dimensions() {
+    let doc = column_document(vec![Node::Image(Image {
+        data: LOGO.into(),
+        width: None,
+        dither: None,
+        style: Style::default(),
+    })]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.width, leaf.height), (100, 50));
+}
+
+#[test]
+fn image_explicit_width_derives_the_height() {
+    let laid = |width| {
+        let doc = column_document(vec![Node::Image(Image {
+            data: LOGO.into(),
+            width: Some(width),
+            dither: None,
+            style: Style::default(),
+        })]);
+        let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+        (leaf.width, leaf.height)
+    };
+    assert_eq!(laid(200), (200, 100));
+    assert_eq!(laid(1000), (504, 252));
+}
+
+#[test]
+fn image_unknown_data_keeps_the_placeholder() {
     let doc = column_document(vec![Node::Image(Image {
         data: "AA==".into(),
         width: Some(256),
@@ -496,30 +532,157 @@ fn image_width_clamp_and_zero_height() {
     })]);
     let leaf = &layout(&doc, &tm_t88v()).leaves[0];
     assert_eq!((leaf.width, leaf.height), (256, 0));
+}
 
-    let oversized = column_document(vec![Node::Image(Image {
-        data: "AA==".into(),
-        width: Some(600),
-        dither: None,
+#[test]
+fn a_wide_banner_keeps_a_one_dot_height() {
+    // Both intrinsic widths are capped to 576 first. The height then has a
+    // one-dot minimum, so neither image vanishes.
+    let profile = slipkit_core::profile::by_id("generic-80mm").unwrap();
+    let laid = |data: &str| {
+        let doc = column_document(vec![Node::Image(Image {
+            data: data.into(),
+            width: None,
+            dither: None,
+            style: Style::default(),
+        })]);
+        let leaf = &layout(&doc, &profile).leaves[0];
+        (leaf.width, leaf.height)
+    };
+    assert_eq!(laid(BANNER1000), (576, 1));
+    assert_eq!(laid(BANNER2000), (576, 1));
+}
+
+#[test]
+fn an_image_beside_a_taller_item_keeps_its_aspect() {
+    let doc = Document::new(Node::Row(Container {
         style: Style::default(),
-    })]);
-    let leaf = &layout(&oversized, &tm_t88v()).leaves[0];
-    assert_eq!((leaf.width, leaf.height), (504, 0));
+        children: vec![
+            Node::Image(Image {
+                data: LOGO.into(),
+                width: None,
+                dither: None,
+                style: Style::default(),
+            }),
+            Node::Qr(Qr {
+                data: "hi".into(),
+                module: Some(6),
+                ecc: Some(Ecc::M),
+                style: Style::default(),
+            }),
+        ],
+    }));
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.width, leaf.height), (100, 50));
+}
 
-    let default = column_document(vec![Node::Image(Image {
-        data: "AA==".into(),
+#[test]
+fn an_image_does_not_grow_inside_a_stretched_column() {
+    let doc = Document::new(Node::Row(Container {
+        style: Style::default(),
+        children: vec![
+            Node::Column(Container {
+                style: Style::default(),
+                children: vec![Node::Image(Image {
+                    data: LOGO.into(),
+                    width: None,
+                    dither: None,
+                    style: Style {
+                        flex_grow: Some(1),
+                        ..Default::default()
+                    },
+                })],
+            }),
+            Node::Qr(Qr {
+                data: "hi".into(),
+                module: Some(6),
+                ecc: Some(Ecc::M),
+                style: Style::default(),
+            }),
+        ],
+    }));
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.width, leaf.height), (100, 50));
+}
+
+#[test]
+fn style_width_wins_over_the_image_width() {
+    let doc = column_document(vec![Node::Image(Image {
+        data: LOGO.into(),
+        width: Some(200),
+        dither: None,
+        style: Style {
+            width: Some(Length::Dots(100)),
+            ..Default::default()
+        },
+    })]);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.width, leaf.height), (100, 50));
+}
+
+#[test]
+fn a_zero_width_image_draws_nothing() {
+    let doc = column_document(vec![Node::Image(Image {
+        data: LOGO.into(),
         width: None,
         dither: None,
-        style: Style::default(),
+        style: Style {
+            width: Some(Length::Dots(0)),
+            ..Default::default()
+        },
     })]);
-    let leaf = &layout(&default, &tm_t88v()).leaves[0];
-    assert_eq!(leaf.width, 504);
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.width, leaf.height), (0, 0));
+}
+
+#[test]
+fn a_centered_image_stays_centered() {
+    let doc = Document::new(Node::Column(Container {
+        style: Style {
+            align_items: Some(AlignItems::Center),
+            ..Default::default()
+        },
+        children: vec![Node::Image(Image {
+            data: LOGO.into(),
+            width: None,
+            dither: None,
+            style: Style::default(),
+        })],
+    }));
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.x, leaf.width, leaf.height), (202, 100, 50));
+}
+
+#[test]
+fn an_end_aligned_row_image_sits_at_the_bottom() {
+    let doc = Document::new(Node::Row(Container {
+        style: Style {
+            align_items: Some(AlignItems::End),
+            ..Default::default()
+        },
+        children: vec![
+            Node::Image(Image {
+                data: LOGO.into(),
+                width: None,
+                dither: None,
+                style: Style::default(),
+            }),
+            Node::Qr(Qr {
+                data: "hi".into(),
+                module: Some(6),
+                ecc: Some(Ecc::M),
+                style: Style::default(),
+            }),
+        ],
+    }));
+    let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+    assert_eq!((leaf.y, leaf.width, leaf.height), (76, 100, 50));
 }
 
 #[test]
 fn image_style_width_is_clamped_to_grid() {
     let doc = column_document(vec![Node::Image(Image {
-        data: "AA==".into(),
+        data: LOGO.into(),
         width: None,
         dither: None,
         style: Style {
@@ -527,7 +690,8 @@ fn image_style_width_is_clamped_to_grid() {
             ..Default::default()
         },
     })]);
-    assert_eq!(layout(&doc, &tm_t88v()).leaves[0].width, 504);
+    let laid = layout(&doc, &tm_t88v());
+    assert_eq!((laid.leaves[0].width, laid.leaves[0].height), (504, 252));
 }
 
 #[test]
@@ -538,7 +702,7 @@ fn image_percent_width_is_capped_by_the_grid() {
             ..Default::default()
         },
         children: vec![Node::Image(Image {
-            data: "AA==".into(),
+            data: LOGO.into(),
             width: None,
             dither: None,
             style: Style {
@@ -547,7 +711,8 @@ fn image_percent_width_is_capped_by_the_grid() {
             },
         })],
     }));
-    assert_eq!(layout(&doc, &tm_t88v()).leaves[0].width, 504);
+    let laid = layout(&doc, &tm_t88v());
+    assert_eq!((laid.leaves[0].width, laid.leaves[0].height), (504, 252));
 }
 
 #[test]

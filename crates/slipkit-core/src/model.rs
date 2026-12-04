@@ -225,16 +225,25 @@ pub struct Spacer {
 }
 
 /// Content of a [`Node::Image`].
+///
+/// The box comes from `style.width` or `width`, the image's aspect ratio and a
+/// 1-dot minimum height. `flex_grow` and `flex_shrink` are ignored, so the
+/// image never distorts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Image {
-    /// PNG or JPEG bytes, base64-encoded.
+    /// PNG or JPEG bytes as standard padded base64.
+    ///
+    /// No whitespace and no `data:` prefix. EXIF orientation is ignored, so
+    /// the image prints as stored.
     pub data: String,
     /// Target width in dots. Defaults to the image's own width, capped at the full line width.
     ///
     /// A `style.width` on the image takes precedence over `width`. It may be a
     /// percentage of the parent, and the result is capped at the full line width.
+    /// The height follows the image's aspect ratio with a 1-dot minimum, and
+    /// `flex_grow` and `flex_shrink` are ignored, so the image never distorts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
     /// How gray levels become black and white dots. Defaults to Floyd–Steinberg.

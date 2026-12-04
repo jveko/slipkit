@@ -67,12 +67,17 @@ pub(super) fn resolve_style(parent: &TextStyle, style: &Style) -> TextStyle {
 }
 
 /// Maps a document node onto a taffy style.
+///
+/// `intrinsic` is the probed image size and `parent_align` the parent
+/// container's raw alignment. Both matter only for images.
 pub(super) fn taffy_style(
     node: &Node,
     style: TextStyle,
     profile: &Profile,
     grid: u16,
     parent_is_row: bool,
+    intrinsic: Option<(u32, u32)>,
+    parent_align: AlignItems,
 ) -> TaffyStyle {
     let mut mapped = TaffyStyle::default();
     if let Some(raw) = node_style(node) {
@@ -148,11 +153,29 @@ pub(super) fn taffy_style(
     if let Node::Image(image) = node {
         mapped.size.width = match image.style.width {
             Some(width) => dimension(width, &style, profile),
-            None => Dimension::length(f32::from(image.width.unwrap_or(grid).min(grid))),
+            None => {
+                let width = image
+                    .width
+                    .or_else(|| {
+                        intrinsic.map(|(width, _)| u16::try_from(width).unwrap_or(u16::MAX))
+                    })
+                    .unwrap_or(grid)
+                    .min(grid);
+                Dimension::length(f32::from(width))
+            }
         };
         mapped.max_size.width = LengthPercentageAuto::length(f32::from(grid));
-        mapped.size.height = Dimension::length(0.0);
-        mapped.flex_shrink = image.style.flex_shrink.map(f32::from).unwrap_or(0.0);
+        mapped.size.height = if intrinsic.is_some() {
+            Dimension::auto()
+        } else {
+            Dimension::length(0.0)
+        };
+        let effective = image.style.align_self.unwrap_or(parent_align);
+        if effective == AlignItems::Stretch {
+            mapped.align_self = Some(TaffyAlignItems::START);
+        }
+        mapped.flex_grow = 0.0;
+        mapped.flex_shrink = 0.0;
     }
 
     if let Node::Qr(qr) = node {

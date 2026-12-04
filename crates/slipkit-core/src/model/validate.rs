@@ -49,6 +49,12 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
         Node::Spacer(spacer) => style(&spacer.style, path),
         Node::Image(image) => {
             require(!image.data.is_empty(), path, "data", "must not be empty")?;
+            require(
+                crate::image::decode(&image.data).is_some(),
+                path,
+                "data",
+                "must be base64",
+            )?;
             require(image.width != Some(0), path, "width", "must be at least 1")?;
             style(&image.style, path)
         }

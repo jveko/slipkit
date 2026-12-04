@@ -16,6 +16,7 @@ extern crate std;
 
 mod codepage;
 mod error;
+mod image;
 pub mod layout;
 mod lower;
 pub mod model;

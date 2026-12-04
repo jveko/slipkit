@@ -363,7 +363,7 @@
           "type": "object",
           "properties": {
             "data": {
-              "description": "PNG or JPEG bytes, base64-encoded.",
+              "description": "PNG or JPEG bytes as standard padded base64.\n\nNo whitespace and no `data:` prefix. EXIF orientation is ignored, so\nthe image prints as stored.",
               "type": "string"
             },
             "dither": {
@@ -386,7 +386,7 @@
               "const": "image"
             },
             "width": {
-              "description": "Target width in dots. Defaults to the image's own width, capped at the full line width.\n\nA `style.width` on the image takes precedence over `width`. It may be a\npercentage of the parent, and the result is capped at the full line width.",
+              "description": "Target width in dots. Defaults to the image's own width, capped at the full line width.\n\nA `style.width` on the image takes precedence over `width`. It may be a\npercentage of the parent, and the result is capped at the full line width.\nThe height follows the image's aspect ratio with a 1-dot minimum, and\n`flex_grow` and `flex_shrink` are ignored, so the image never distorts.",
               "type": [
                 "integer",
                 "null"

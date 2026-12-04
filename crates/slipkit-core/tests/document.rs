@@ -278,3 +278,10 @@ fn text_rejects_control_characters_except_line_breaks() {
         }
     }
 }
+
+#[test]
+fn image_data_must_be_base64() {
+    let json = with_children(r#"{"type": "image", "data": "not base64!"}"#);
+    assert_eq!(invalid_path(parse(&json)), "root.children[0].data");
+    assert!(parse(&with_children(r#"{"type": "image", "data": "AA=="}"#)).is_ok());
+}

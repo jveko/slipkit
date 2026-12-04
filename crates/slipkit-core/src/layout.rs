@@ -45,7 +45,7 @@ use taffy::{AvailableSpace, NodeId, TaffyTree, compute_leaf_layout};
 use unicode_width::UnicodeWidthStr;
 
 use crate::Profile;
-use crate::model::{Document, Node};
+use crate::model::{AlignItems, Document, Node};
 
 /// Returns the number of character cells `text` occupies on the printer grid.
 ///
@@ -136,6 +136,24 @@ impl Default for TextStyle {
     }
 }
 
+/// What a container knows about how it places its children.
+#[derive(Clone, Copy)]
+struct Parent {
+    /// Whether the container lays its children out in a row.
+    is_row: bool,
+    /// The container's raw `align_items`, defaulting to stretch.
+    align: AlignItems,
+}
+
+/// The intrinsic pixel size of an image leaf.
+#[derive(Clone, Copy)]
+struct ImageInput {
+    /// Pixel width from the image header.
+    width: u32,
+    /// Pixel height from the image header.
+    height: u32,
+}
+
 /// The taffy context of one leaf: its node, resolved style and text inputs.
 struct LeafContext<'a> {
     /// The document node this leaf came from.
@@ -144,6 +162,9 @@ struct LeafContext<'a> {
     style: TextStyle,
     /// Text measurement inputs, present only for text leaves.
     text: Option<measure::TextInput<'a>>,
+    /// Image measurement inputs, present only for images with a readable
+    /// header.
+    image: Option<ImageInput>,
 }
 
 /// One entry of a container's child list, in document order.
@@ -217,7 +238,10 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
         &default_style,
         profile,
         grid,
-        false,
+        Parent {
+            is_row: false,
+            align: AlignItems::Stretch,
+        },
     );
 
     let Some(root_id) = root_id else {
@@ -259,6 +283,23 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
                 let Some(context) = context else {
                     return TaffySize::ZERO;
                 };
+                if let Some(image) = context.image {
+                    let width = known
+                        .width
+                        .or(match available.width {
+                            AvailableSpace::Definite(width) => Some(width),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| {
+                            f32::from(u16::try_from(image.width).unwrap_or(u16::MAX).min(grid))
+                        });
+                    let height = if width <= 0.0 {
+                        0.0
+                    } else {
+                        floor((width * image.height as f32 / image.width as f32) + 0.5).max(1.0)
+                    };
+                    return TaffySize { width, height };
+                }
                 let Some(text) = context.text.as_ref() else {
                     return TaffySize::ZERO;
                 };
@@ -300,17 +341,22 @@ fn build_subtree<'a>(
     parent_style: &TextStyle,
     profile: &Profile,
     grid: u16,
-    parent_is_row: bool,
+    parent: Parent,
 ) -> Option<NodeId> {
     let raw_style = style::node_style(node)?;
     let style = style::resolve_style(parent_style, raw_style);
 
     if let Node::Column(container) | Node::Row(container) = node {
         let is_row = matches!(node, Node::Row(_));
+        let child_align = container.style.align_items.unwrap_or(AlignItems::Stretch);
         let mut children = Vec::new();
         let mut list = Vec::new();
         for child in &container.children {
-            match build_subtree(tree, entries, child, &style, profile, grid, is_row) {
+            let child_parent = Parent {
+                is_row,
+                align: child_align,
+            };
+            match build_subtree(tree, entries, child, &style, profile, grid, child_parent) {
                 Some(id) => {
                     children.push(id);
                     list.push(Entry::Node(id));
@@ -318,7 +364,15 @@ fn build_subtree<'a>(
                 None => list.push(Entry::Control { node: child, style }),
             }
         }
-        let taffy_style = style::taffy_style(node, style, profile, grid, parent_is_row);
+        let taffy_style = style::taffy_style(
+            node,
+            style,
+            profile,
+            grid,
+            parent.is_row,
+            None,
+            parent.align,
+        );
         let id = tree
             .new_with_children(taffy_style, &children)
             .expect("container tree node");
@@ -335,8 +389,28 @@ fn build_subtree<'a>(
     } else {
         None
     };
-    let taffy_style = style::taffy_style(node, style, profile, grid, parent_is_row);
-    let context = LeafContext { node, style, text };
+    let intrinsic = match node {
+        Node::Image(image) => {
+            crate::image::decode(&image.data).and_then(|bytes| crate::image::probe(&bytes))
+        }
+        _ => None,
+    };
+    let taffy_style = style::taffy_style(
+        node,
+        style,
+        profile,
+        grid,
+        parent.is_row,
+        intrinsic,
+        parent.align,
+    );
+    let image = intrinsic.map(|(width, height)| ImageInput { width, height });
+    let context = LeafContext {
+        node,
+        style,
+        text,
+        image,
+    };
     Some(
         tree.new_leaf_with_context(taffy_style, context)
             .expect("leaf tree node"),
@@ -401,6 +475,14 @@ fn emit_leaves<'a>(
         style: context.style,
         lines,
     });
+}
+
+/// Truncates a non-negative value toward zero.
+///
+/// `f32::floor` needs the standard library, so this stands in for it in the
+/// image height expression.
+fn floor(value: f32) -> f32 {
+    (value as u32) as f32
 }
 
 /// Rounds a laid-out size in taffy dots to a `u16`, saturating.
