@@ -27,7 +27,7 @@ use crate::Document;
 use crate::Error;
 use crate::codepage;
 use crate::layout::{self, PlacedLeaf, TextStyle};
-use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Node, TextAlign};
+use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 
@@ -603,12 +603,6 @@ fn emit_code_band(
             if !profile.caps.barcode_b {
                 return Err(unsupported("a barcode needs raster output on this printer"));
             }
-            if !barcode.data.is_ascii() {
-                return Err(unsupported("a barcode payload must be ASCII"));
-            }
-            if barcode_payload_len(barcode.kind, &barcode.data) > 255 {
-                return Err(unsupported("a barcode payload exceeds 255 bytes"));
-            }
             // `to_ops` validates the height to 1 to 255 first, so this
             // conversion cannot fail. `map_err` keeps it total without a panic.
             let height = u8::try_from(barcode.height.unwrap_or(80))
@@ -699,16 +693,6 @@ fn reset_style(ops: &mut Vec<Op>, state: &mut State) {
         });
         state.size = [1, 1];
     }
-}
-
-/// Bytes a barcode payload occupies after the encoder's Code 128 escaping.
-fn barcode_payload_len(kind: BarcodeKind, data: &str) -> usize {
-    let mut len = data.len();
-    if kind == BarcodeKind::Code128 {
-        len += 2;
-        len += data.bytes().filter(|byte| *byte == b'{').count();
-    }
-    len
 }
 
 /// Emits one row: padding gaps with unstyled spaces and runs with their style.

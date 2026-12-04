@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use super::{Document, Ecc, Node, Style};
+use super::{BarcodeKind, Document, Ecc, Node, Style};
 use crate::Error;
 
 const MAX_MAGNIFICATION: u8 = 8;
@@ -69,6 +69,7 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
                     &format!("must be from 1 to {MAX_BARCODE_HEIGHT}, got {height}"),
                 )?;
             }
+            barcode_data(barcode.kind, &barcode.data, path)?;
             style(&barcode.style, path)
         }
         Node::Feed(_) | Node::Cut(_) => control(node, path, in_row),
@@ -126,4 +127,146 @@ fn invalid(path: &str, reason: &str) -> Error {
         path: String::from(path),
         reason: reason.to_string(),
     }
+}
+
+/// Longest payload the `GS k` length field can carry.
+const MAX_BARCODE_PAYLOAD: usize = 255;
+
+fn barcode_data(kind: BarcodeKind, data: &str, path: &str) -> Result<(), Error> {
+    match kind {
+        BarcodeKind::Upca => ean(data, "UPC-A", 11, 12, path),
+        BarcodeKind::Ean13 => ean(data, "EAN-13", 12, 13, path),
+        BarcodeKind::Ean8 => ean(data, "EAN-8", 7, 8, path),
+        BarcodeKind::Code39 => code39(data, path),
+        BarcodeKind::Itf => itf(data, path),
+        BarcodeKind::Code128 => code128(data, path),
+    }
+}
+
+fn ean(data: &str, name: &str, short: usize, full: usize, path: &str) -> Result<(), Error> {
+    if let Some(character) = data.chars().find(|character| !character.is_ascii_digit()) {
+        return require(
+            false,
+            path,
+            "data",
+            &format!("{name} takes digits only, got {character:?}"),
+        );
+    }
+    let length = data.len();
+    require(
+        length == short || length == full,
+        path,
+        "data",
+        &format!("{name} needs {short} or {full} digits, got {length}"),
+    )?;
+    if length == full {
+        let expected = check_digit(&data.as_bytes()[..short]);
+        let found = data.as_bytes()[short] - b'0';
+        require(
+            found == expected,
+            path,
+            "data",
+            &format!("{name} check digit must be {expected}, got {found}"),
+        )?;
+    }
+    Ok(())
+}
+
+fn code39(data: &str, path: &str) -> Result<(), Error> {
+    if data.contains('*') {
+        return require(false, path, "data", "Code 39 data must not contain '*'");
+    }
+    if let Some(character) = data.chars().find(|character| !is_code39(*character)) {
+        return require(
+            false,
+            path,
+            "data",
+            &format!("Code 39 takes A-Z, 0-9, space and $ % + - . /, got {character:?}"),
+        );
+    }
+    let length = data.len();
+    require(
+        length <= MAX_BARCODE_PAYLOAD,
+        path,
+        "data",
+        &format!("Code 39 accepts 1 to {MAX_BARCODE_PAYLOAD} characters, got {length}"),
+    )
+}
+
+fn is_code39(character: char) -> bool {
+    character.is_ascii_uppercase()
+        || character.is_ascii_digit()
+        || matches!(character, ' ' | '$' | '%' | '+' | '-' | '.' | '/')
+}
+
+fn itf(data: &str, path: &str) -> Result<(), Error> {
+    if let Some(character) = data.chars().find(|character| !character.is_ascii_digit()) {
+        return require(
+            false,
+            path,
+            "data",
+            &format!("ITF takes digits only, got {character:?}"),
+        );
+    }
+    let length = data.len();
+    // One byte holds 255, but the count must be even, so at most 254.
+    require(
+        (2..=MAX_BARCODE_PAYLOAD - 1).contains(&length),
+        path,
+        "data",
+        &format!(
+            "ITF needs 2 to {} digits, got {length}",
+            MAX_BARCODE_PAYLOAD - 1
+        ),
+    )?;
+    require(
+        length.is_multiple_of(2),
+        path,
+        "data",
+        &format!("ITF needs an even number of digits, got {length}"),
+    )
+}
+
+fn code128(data: &str, path: &str) -> Result<(), Error> {
+    if let Some(character) = data
+        .chars()
+        .find(|character| !(' '..='~').contains(character))
+    {
+        return require(
+            false,
+            path,
+            "data",
+            &format!("Code 128 takes printable ASCII from 32 to 126, got {character:?}"),
+        );
+    }
+    let length = escaped_len(data);
+    require(
+        length <= MAX_BARCODE_PAYLOAD,
+        path,
+        "data",
+        &format!(
+            "Code 128 payload is {length} bytes after escaping, at most {MAX_BARCODE_PAYLOAD} allowed"
+        ),
+    )
+}
+
+fn escaped_len(data: &str) -> usize {
+    data.len() + 2 + data.bytes().filter(|byte| *byte == b'{').count()
+}
+
+fn check_digit(digits: &[u8]) -> u8 {
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(index, digit)| {
+            let value = u32::from(*digit - b'0');
+            if index.is_multiple_of(2) {
+                3 * value
+            } else {
+                value
+            }
+        })
+        .sum();
+    ((10 - sum % 10) % 10) as u8
 }

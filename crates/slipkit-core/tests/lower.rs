@@ -276,39 +276,27 @@ fn barcode_prints_natively() {
             },
         ]
     );
+    assert_eq!(
+        ops(r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"400638133393"}}"#),
+        vec![
+            Op::Init,
+            motion_units_180(),
+            Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: "400638133393".into(),
+                height: 80,
+                hri: Hri::Below,
+            },
+        ]
+    );
 }
 
 #[test]
-fn barcode_rejects_non_ascii_and_oversize_payloads() {
-    assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ä"}}"#
-        ),
-        "a barcode payload must be ASCII"
-    );
-
-    let oversized = "A".repeat(260);
-    assert_eq!(
-        unsupported_message(&format!(
-            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{oversized}"}}}}"#
-        )),
-        "a barcode payload exceeds 255 bytes"
-    );
-
-    // 252 letters plus one brace is 253 raw bytes but 256 escaped, so
-    // dropping the brace-doubling term would wrongly accept it.
-    let escaped = format!("{}{{", "A".repeat(252));
-    assert_eq!(
-        unsupported_message(&format!(
-            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{escaped}"}}}}"#
-        )),
-        "a barcode payload exceeds 255 bytes"
-    );
-
-    // 251 letters plus one brace is 252 raw bytes and 255 escaped, exactly on
-    // the limit. The estimated symbol is far wider than a typical print head,
-    // so use a profile with a wide grid instead of rejecting it on alignment.
+fn barcode_at_the_escaped_limit_lowers() {
+    // 251 letters plus one brace is 255 bytes after the encoder's escaping.
     let fitting = format!("{}{{", "A".repeat(251));
+    // The symbol at the limit is wider than a typical print head, so use a
+    // profile whose grid fits it instead of failing on alignment.
     let mut wide = profile_with(
         Capabilities {
             barcode_b: true,
