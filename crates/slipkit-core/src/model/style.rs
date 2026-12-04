@@ -69,6 +69,7 @@ impl Style {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
 pub enum Justify {
     /// Packed at the start.
     Start,
@@ -88,6 +89,7 @@ pub enum Justify {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
 pub enum AlignItems {
     /// Aligned to the start edge.
     Start,
@@ -116,6 +118,7 @@ pub enum TextAlign {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Font {
     /// The printer's standard font.
     A,
@@ -128,6 +131,7 @@ pub enum Font {
 /// In JSON: a number of dots (`384`), a percentage of the parent (`"50%"`),
 /// or a number of characters in the current font (`"12ch"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Length {
     /// Printer dots.
     Dots(u16),
