@@ -195,7 +195,7 @@ fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
 
 /// Returns the side length of a square QR symbol in dots.
 fn qr_size(data: &str, ecc: Ecc, module: u8) -> u16 {
-    let modules = crate::qr::module_count(ecc, data.len());
+    let modules = crate::qr::modules_per_side(ecc, data.len());
     u32::from(module)
         .saturating_mul(u32::from(modules))
         .min(u32::from(u16::MAX)) as u16

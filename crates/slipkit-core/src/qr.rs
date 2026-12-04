@@ -55,7 +55,7 @@ pub(crate) fn version(ecc: Ecc, bytes: usize) -> u8 {
 /// Returns the side length, in modules, of the smallest symbol that holds
 /// `bytes` bytes at `ecc`. A module is one square of the symbol. Payloads too
 /// large for version 40 use version 40.
-pub(crate) fn module_count(ecc: Ecc, bytes: usize) -> u16 {
+pub(crate) fn modules_per_side(ecc: Ecc, bytes: usize) -> u16 {
     21 + 4 * (u16::from(version(ecc, bytes)) - 1)
 }
 
@@ -88,7 +88,7 @@ mod tests {
         assert_eq!(version(Ecc::L, 18), 2);
         assert_eq!(version(Ecc::M, 2331), 40);
         assert_eq!(version(Ecc::M, 2332), 40);
-        assert_eq!(module_count(Ecc::M, 2), 21);
-        assert_eq!(module_count(Ecc::M, 5000), 177);
+        assert_eq!(modules_per_side(Ecc::M, 2), 21);
+        assert_eq!(modules_per_side(Ecc::M, 5000), 177);
     }
 }
