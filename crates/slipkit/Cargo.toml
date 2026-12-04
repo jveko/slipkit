@@ -1,0 +1,19 @@
+[package]
+name = "slipkit"
+description = "One API for receipt printers: any brand, any language"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["builtin-profiles"]
+builtin-profiles = ["slipkit-core/builtin-profiles"]
+schema = ["slipkit-core/schema"]
+
+[dependencies]
+slipkit-core = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
