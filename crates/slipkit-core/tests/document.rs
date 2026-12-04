@@ -1,6 +1,6 @@
 //! Document format: parsing, serialization and validation rules.
 
-use slipkit_core::model::{Container, Length, Text};
+use slipkit_core::model::{AlignItems, Container, Length, Text};
 use slipkit_core::{Document, Error, Node, SCHEMA_VERSION};
 
 const RECEIPT: &str = include_str!("fixtures/receipt.json");
@@ -220,4 +220,31 @@ fn errors_have_readable_messages() {
         message,
         "root.children[0].style.size: each value must be 1–8, got [0, 2]"
     );
+}
+
+#[test]
+fn align_self_round_trips() {
+    let json =
+        with_children(r#"{"type": "text", "content": "x", "style": {"align_self": "center"}}"#);
+    let document = parse(&json).unwrap();
+    let Node::Column(root) = &document.root else {
+        panic!("root")
+    };
+    let Node::Text(text) = &root.children[0] else {
+        panic!("text")
+    };
+    assert_eq!(text.style.align_self, Some(AlignItems::Center));
+    assert!(
+        document
+            .to_json()
+            .unwrap()
+            .contains(r#""align_self":"center""#)
+    );
+}
+
+#[test]
+fn align_self_rejects_unknown_values() {
+    let json =
+        with_children(r#"{"type": "text", "content": "x", "style": {"align_self": "middle"}}"#);
+    assert!(matches!(parse(&json), Err(Error::Json(_))));
 }

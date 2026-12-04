@@ -34,6 +34,9 @@ pub struct Style {
     /// Share of overflow this node gives up, like CSS `flex-shrink`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flex_shrink: Option<u16>,
+    /// Alignment of this node in its container's cross axis. Not inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align_self: Option<AlignItems>,
 
     /// Character magnification `[width, height]`, each 1–8. Inherited.
     #[serde(default, skip_serializing_if = "Option::is_none")]

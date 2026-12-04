@@ -594,6 +594,17 @@
             }
           ]
         },
+        "align_self": {
+          "description": "Alignment of this node in its container's cross axis. Not inherited.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AlignItems"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "bold": {
           "description": "Bold text. Inherited.",
           "type": [
