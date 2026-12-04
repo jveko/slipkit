@@ -86,6 +86,8 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
             }
             Op::Font(font) => out.extend([ESC, b'M', u8::from(*font == Font::B)]),
             Op::Align(align) => out.extend([ESC, b'a', align_byte(*align)]),
+            Op::LineSpacing(dots) => out.extend([ESC, b'3', *dots]),
+            Op::LineSpacingDefault => out.extend([ESC, b'2']),
             Op::CodePage(slot) => {
                 out.extend([ESC, b't', *slot]);
                 code_page = *slot;
@@ -281,8 +283,6 @@ struct Decoder<'a> {
 /// ESC commands slipkit does not model, with their parameter byte counts.
 const ESC_SKIP: &[(u8, usize)] = &[
     (b'!', 1),  // print mode
-    (b'2', 0),  // default line spacing
-    (b'3', 1),  // line spacing
     (b'$', 2),  // absolute position
     (b'\\', 2), // relative position
     (b'G', 1),  // double strike
@@ -358,6 +358,8 @@ impl<'a> Decoder<'a> {
         let one = |decoder: &Self| decoder.bytes.get(decoder.at + 2).copied();
         let op = match command {
             b'@' => Some((Op::Init, 2)),
+            b'2' => Some((Op::LineSpacingDefault, 2)),
+            b'3' => one(self).map(|n| (Op::LineSpacing(n), 3)),
             b'E' => one(self).map(|n| (Op::Bold(n & 1 == 1), 3)),
             b'-' => one(self).map(|n| (Op::Underline(n & 0x03 != 0), 3)),
             b'M' => one(self).and_then(|n| match n {
@@ -605,6 +607,12 @@ mod tests {
         );
         assert_eq!(bytes(&[Op::Font(Font::B)]), [0x1B, 0x4D, 1]);
         assert_eq!(bytes(&[Op::Align(TextAlign::Right)]), [0x1B, 0x61, 2]);
+    }
+
+    #[test]
+    fn line_spacing_commands() {
+        assert_eq!(bytes(&[Op::LineSpacing(48)]), [0x1B, 0x33, 48]);
+        assert_eq!(bytes(&[Op::LineSpacingDefault]), [0x1B, 0x32]);
     }
 
     #[test]
