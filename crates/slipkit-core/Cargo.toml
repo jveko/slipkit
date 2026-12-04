@@ -1,0 +1,23 @@
+[package]
+name = "slipkit-core"
+description = "Receipt document model, printer profiles and protocol encoding for slipkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["std"]
+std = ["serde/std", "serde_json/std", "thiserror/std"]
+# Derives JSON Schema for the document format.
+schema = ["std", "dep:schemars"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+schemars = { workspace = true, optional = true }
+
+[lints]
+workspace = true

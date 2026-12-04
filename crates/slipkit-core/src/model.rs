@@ -1,0 +1,322 @@
+//! Receipt document model: the serializable description of what to print.
+//!
+//! A [`Document`] is a tree of [`Node`]s laid out with flexbox rules. It is
+//! independent of any printer; a [`Profile`](crate::Profile) decides later how
+//! each part is printed.
+
+mod style;
+mod validate;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde::{Deserialize, Serialize};
+
+pub use style::{AlignItems, Font, Justify, Length, Style, TextAlign};
+
+use crate::Error;
+
+/// Version of the document format this crate reads and writes.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// A receipt: the root of the document format.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    /// Version of the document format. Must be 1.
+    pub schema: u32,
+    /// Top-level node, usually a column.
+    pub root: Node,
+}
+
+impl Document {
+    /// Creates a document in the current schema version.
+    pub fn new(root: Node) -> Self {
+        Self {
+            schema: SCHEMA_VERSION,
+            root,
+        }
+    }
+
+    /// Parses and validates a document from JSON.
+    ///
+    /// The schema version is checked before anything else, so a document from
+    /// a newer slipkit fails with [`Error::Schema`] rather than a confusing
+    /// parse error about fields it does not know.
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Header {
+            schema: u32,
+        }
+
+        let header: Header = serde_json::from_str(json)?;
+        if header.schema != SCHEMA_VERSION {
+            return Err(Error::Schema {
+                found: header.schema,
+                supported: SCHEMA_VERSION,
+            });
+        }
+
+        let document: Self = serde_json::from_str(json)?;
+        document.validate()?;
+        Ok(document)
+    }
+
+    /// Serializes the document to compact JSON.
+    pub fn to_json(&self) -> Result<String, Error> {
+        Ok(serde_json::to_string(self)?)
+    }
+
+    /// Serializes the document to indented JSON.
+    pub fn to_json_pretty(&self) -> Result<String, Error> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
+
+    /// Checks the rules the JSON structure alone cannot express, such as
+    /// value ranges and where control nodes may appear.
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.schema != SCHEMA_VERSION {
+            return Err(Error::Schema {
+                found: self.schema,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        validate::document(self)
+    }
+}
+
+/// One element of the receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Node {
+    /// Stacks children vertically.
+    Column(Container),
+    /// Places children side by side.
+    Row(Container),
+    /// A run of text. Wraps by default.
+    Text(Text),
+    /// A full-width line.
+    Divider(Divider),
+    /// Flexible empty space.
+    Spacer(Spacer),
+    /// A picture, dithered to black and white.
+    Image(Image),
+    /// A QR code.
+    Qr(Qr),
+    /// A one-dimensional barcode.
+    Barcode(Barcode),
+    /// Advances the paper.
+    Feed(Feed),
+    /// Cuts the paper.
+    Cut(Cut),
+    /// Opens the cash drawer.
+    Drawer(Drawer),
+}
+
+/// Children and style of a [`Node::Column`] or [`Node::Row`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Container {
+    /// Layout and inherited text style.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+    /// Nodes inside this container, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Node>,
+}
+
+/// Content of a [`Node::Text`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Text {
+    /// The text to print.
+    pub content: String,
+    /// Text and layout style.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+}
+
+/// Content of a [`Node::Divider`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Divider {
+    /// Character repeated across the width. Defaults to `-`.
+    #[serde(rename = "char", default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<char>,
+    /// Layout style.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+}
+
+/// Content of a [`Node::Spacer`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Spacer {
+    /// Layout style. `flex_grow` defaults to 1.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+}
+
+/// Content of a [`Node::Image`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Image {
+    /// PNG or JPEG bytes, base64-encoded.
+    pub data: String,
+    /// Target width in dots. Defaults to the image's own width, capped at the paper width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u16>,
+    /// How grey levels become black and white dots. Defaults to Floyd–Steinberg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dither: Option<Dither>,
+    /// Layout style.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+}
+
+/// Dithering method for images.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum Dither {
+    /// Error diffusion; best for photos and gradients.
+    FloydSteinberg,
+    /// Lighter error diffusion; keeps contrast in logos.
+    Atkinson,
+    /// Plain cut-off at 50% grey; best for line art.
+    Threshold,
+}
+
+/// Content of a [`Node::Qr`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Qr {
+    /// Encoded payload.
+    pub data: String,
+    /// Size of one QR module in dots, 1–16. Defaults to 6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<u8>,
+    /// Error correction level. Defaults to `m`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecc: Option<Ecc>,
+    /// Layout style.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+}
+
+/// QR error correction level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Ecc {
+    /// Recovers about 7% damage.
+    L,
+    /// Recovers about 15% damage.
+    M,
+    /// Recovers about 25% damage.
+    Q,
+    /// Recovers about 30% damage.
+    H,
+}
+
+/// Content of a [`Node::Barcode`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Barcode {
+    /// Symbology.
+    pub kind: BarcodeKind,
+    /// Encoded payload.
+    pub data: String,
+    /// Bar height in dots, 1–255. Defaults to 80.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u16>,
+    /// Where the human-readable text goes. Defaults to `below`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hri: Option<Hri>,
+    /// Layout style.
+    #[serde(default, skip_serializing_if = "Style::is_empty")]
+    pub style: Style,
+}
+
+/// Barcode symbology.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum BarcodeKind {
+    /// Code 128.
+    Code128,
+    /// EAN-13.
+    Ean13,
+    /// EAN-8.
+    Ean8,
+    /// UPC-A.
+    Upca,
+    /// Code 39.
+    Code39,
+    /// Interleaved 2 of 5.
+    Itf,
+}
+
+/// Position of a barcode's human-readable text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Hri {
+    /// No text.
+    None,
+    /// Above the bars.
+    Above,
+    /// Below the bars.
+    Below,
+    /// Above and below the bars.
+    Both,
+}
+
+/// Content of a [`Node::Feed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Feed {
+    /// Number of blank lines.
+    pub lines: u8,
+}
+
+/// Content of a [`Node::Cut`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Cut {
+    /// Full or partial cut. Defaults to `partial`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CutMode>,
+}
+
+/// Paper cut style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum CutMode {
+    /// Cuts all the way through.
+    Full,
+    /// Leaves a small tab so the receipt does not fall.
+    Partial,
+}
+
+/// Content of a [`Node::Drawer`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Drawer {
+    /// Connector pin driving the drawer: 2 or 5. Defaults to 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<u8>,
+}

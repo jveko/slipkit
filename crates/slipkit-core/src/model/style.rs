@@ -1,0 +1,208 @@
+use core::fmt;
+
+use serde::de::{self, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Layout and text style of a node, modeled on CSS flexbox.
+///
+/// Text properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,
+/// `wrap`) are inherited: set them on a container and every text inside it
+/// uses them unless it overrides them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    /// Distribution of children along the main axis (containers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justify: Option<Justify>,
+    /// Alignment of children across the main axis (containers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align_items: Option<AlignItems>,
+    /// Space between children (containers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<Length>,
+    /// Space inside the container on every side (containers only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding: Option<Length>,
+
+    /// Width of this node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<Length>,
+    /// Share of free space this node takes, like CSS `flex-grow`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flex_grow: Option<u16>,
+    /// Share of overflow this node gives up, like CSS `flex-shrink`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flex_shrink: Option<u16>,
+
+    /// Character magnification `[width, height]`, each 1–8. Inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[u8; 2]>,
+    /// Bold text. Inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    /// Underlined text. Inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+    /// White text on black. Inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invert: Option<bool>,
+    /// Printer font. Inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<Font>,
+    /// Horizontal alignment of text within its box. Inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<TextAlign>,
+    /// Whether long text wraps onto more lines. Inherited; defaults to true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
+}
+
+impl Style {
+    /// True when no property is set.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Distribution of children along a container's main axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum Justify {
+    /// Packed at the start.
+    Start,
+    /// Packed at the end.
+    End,
+    /// Packed in the middle.
+    Center,
+    /// First and last at the edges, equal space between.
+    SpaceBetween,
+    /// Equal space around each child.
+    SpaceAround,
+    /// Equal space between and at the edges.
+    SpaceEvenly,
+}
+
+/// Alignment of children across a container's main axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum AlignItems {
+    /// Aligned to the start edge.
+    Start,
+    /// Aligned to the end edge.
+    End,
+    /// Centered.
+    Center,
+    /// Stretched to fill.
+    Stretch,
+}
+
+/// Horizontal alignment of text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum TextAlign {
+    /// Left-aligned.
+    Left,
+    /// Centered.
+    Center,
+    /// Right-aligned.
+    Right,
+}
+
+/// Printer font. Font A is the default; font B is narrower.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Font {
+    /// The printer's standard font.
+    A,
+    /// The printer's condensed font.
+    B,
+}
+
+/// A distance on paper.
+///
+/// In JSON: a number of dots (`384`), a percentage of the parent (`"50%"`),
+/// or a number of characters in the current font (`"12ch"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Length {
+    /// Printer dots.
+    Dots(u16),
+    /// Percentage of the parent, 0–100.
+    Percent(u8),
+    /// Character cells of the current font.
+    Chars(u16),
+}
+
+impl Serialize for Length {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Dots(dots) => serializer.serialize_u16(dots),
+            Self::Percent(percent) => serializer.collect_str(&format_args!("{percent}%")),
+            Self::Chars(chars) => serializer.collect_str(&format_args!("{chars}ch")),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Length {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(LengthVisitor)
+    }
+}
+
+struct LengthVisitor;
+
+impl Visitor<'_> for LengthVisitor {
+    type Value = Length;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(r#"a number of dots (384), a percentage ("50%") or characters ("12ch")"#)
+    }
+
+    fn visit_u64<E: de::Error>(self, value: u64) -> Result<Length, E> {
+        u16::try_from(value)
+            .map(Length::Dots)
+            .map_err(|_| E::invalid_value(de::Unexpected::Unsigned(value), &self))
+    }
+
+    fn visit_i64<E: de::Error>(self, value: i64) -> Result<Length, E> {
+        u64::try_from(value)
+            .map_err(|_| E::invalid_value(de::Unexpected::Signed(value), &self))
+            .and_then(|value| self.visit_u64(value))
+    }
+
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<Length, E> {
+        let invalid = || E::invalid_value(de::Unexpected::Str(value), &self);
+        if let Some(number) = value.strip_suffix('%') {
+            match number.parse::<u8>() {
+                Ok(percent) if percent <= 100 => Ok(Length::Percent(percent)),
+                _ => Err(invalid()),
+            }
+        } else if let Some(number) = value.strip_suffix("ch") {
+            number.parse().map(Length::Chars).map_err(|_| invalid())
+        } else {
+            Err(invalid())
+        }
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Length {
+    fn schema_name() -> alloc::borrow::Cow<'static, str> {
+        "Length".into()
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A distance on paper: dots, a percentage of the parent, or characters of the current font.",
+            "oneOf": [
+                { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Printer dots" },
+                { "type": "string", "pattern": "^(100|[1-9]?[0-9])%$", "description": "Percentage of the parent, e.g. \"50%\"" },
+                { "type": "string", "pattern": "^[0-9]+ch$", "description": "Character cells, e.g. \"12ch\"" }
+            ]
+        })
+    }
+}
