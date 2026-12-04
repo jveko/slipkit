@@ -1,5 +1,7 @@
 [tools]
-rust = { version = "stable", targets = "thumbv7em-none-eabihf" }
+rust = { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt", targets = "thumbv7em-none-eabihf" }
 just = "1.59.0"
 hk = "2.12.0"
 pkl = "0.33.1"
+cargo-deny = "0.22.3"
+"github:taiki-e/cargo-hack" = "0.6.47"
