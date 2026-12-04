@@ -15,6 +15,7 @@ mod error;
 pub mod model;
 pub mod profile;
 pub mod protocol;
+mod qr;
 
 pub use error::Error;
 pub use model::{Document, Node, SCHEMA_VERSION};

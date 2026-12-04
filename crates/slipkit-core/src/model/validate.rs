@@ -37,14 +37,9 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
         Node::Qr(qr) => {
             require(!qr.data.is_empty(), path, "data", "must not be empty")?;
             let ecc = qr.ecc.unwrap_or(Ecc::M);
-            // Byte-mode capacity of a version 40 symbol (ISO/IEC 18004), the
-            // largest any printer can print.
-            let capacity = match ecc {
-                Ecc::L => 2953,
-                Ecc::M => 2331,
-                Ecc::Q => 1663,
-                Ecc::H => 1273,
-            };
+            // Byte-mode capacity of a version 40 symbol, the largest any
+            // printer can print.
+            let capacity = usize::from(crate::qr::max_bytes(ecc));
             require(
                 qr.data.len() <= capacity,
                 path,
