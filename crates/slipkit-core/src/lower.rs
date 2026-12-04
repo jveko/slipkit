@@ -51,7 +51,7 @@ pub enum RenderMode {
 ///
 /// Bands and controls are ordered by `(top, minimum document index)`, so
 /// position decides first and document order breaks ties.
-enum Emit {
+enum Emission {
     /// Content leaves sharing one band of strictly overlapping intervals.
     Band(Band),
     /// A control node at its placement.
@@ -63,7 +63,7 @@ enum Emit {
     },
 }
 
-impl Emit {
+impl Emission {
     /// Absolute top edge of this emission point in printer dots.
     fn position(&self) -> u32 {
         u32::from(match self {
@@ -236,13 +236,13 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
     let laid = layout::layout(document, profile);
     let mut cursor = 0_u32;
     let mut state = State::default();
-    for emit in emits(&laid.leaves) {
-        let position = emit.position();
+    for emission in collect_emissions(&laid.leaves) {
+        let position = emission.position();
         if position > cursor {
             feed_dots(&mut ops, position - cursor);
         }
-        match emit {
-            Emit::Band(band) => {
+        match emission {
+            Emission::Band(band) => {
                 let advance = emit_band(&mut ops, &laid, &band, profile, &mut state)?;
                 // A band starts at the later of its top edge and the cursor.
                 // Rounding a line to the next row can print past the band's
@@ -250,7 +250,7 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
                 // of moving the paper backwards.
                 cursor = advance_cursor(cursor, band.top, advance);
             }
-            Emit::Control { y, index } => {
+            Emission::Control { y, index } => {
                 match laid.leaves[index].node {
                     Node::Feed(feed) => {
                         if feed.lines > 0 {
@@ -328,7 +328,7 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 /// A band is a connected component of strictly overlapping vertical intervals
 /// over content leaves. Intervals that only touch stay in separate bands, and
 /// controls never join one.
-fn emits(leaves: &[PlacedLeaf<'_>]) -> Vec<Emit> {
+fn collect_emissions(leaves: &[PlacedLeaf<'_>]) -> Vec<Emission> {
     let mut content: Vec<usize> = leaves
         .iter()
         .enumerate()
@@ -342,7 +342,7 @@ fn emits(leaves: &[PlacedLeaf<'_>]) -> Vec<Emit> {
         .collect();
     content.sort_unstable_by_key(|&index| (leaves[index].y, index));
 
-    let mut emits = Vec::new();
+    let mut emissions = Vec::new();
     let mut open: Option<Band> = None;
     for index in content {
         let placed = &leaves[index];
@@ -354,23 +354,23 @@ fn emits(leaves: &[PlacedLeaf<'_>]) -> Vec<Emit> {
             band.grow(placed, index);
         } else {
             if let Some(band) = open.take() {
-                emits.push(Emit::Band(band));
+                emissions.push(Emission::Band(band));
             }
             open = Some(Band::start(placed, index));
         }
     }
     if let Some(band) = open {
-        emits.push(Emit::Band(band));
+        emissions.push(Emission::Band(band));
     }
 
     for (index, placed) in leaves.iter().enumerate() {
         if matches!(placed.node, Node::Feed(_) | Node::Cut(_) | Node::Drawer(_)) {
-            emits.push(Emit::Control { y: placed.y, index });
+            emissions.push(Emission::Control { y: placed.y, index });
         }
     }
 
-    emits.sort_unstable_by_key(Emit::key);
-    emits
+    emissions.sort_unstable_by_key(Emission::key);
+    emissions
 }
 
 /// Emits one content band and returns the vertical advance it printed, in dots.
