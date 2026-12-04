@@ -52,9 +52,11 @@ pub(crate) fn version(ecc: Ecc, bytes: usize) -> u8 {
         .unwrap_or(40)
 }
 
-/// Returns the side length, in modules, of the smallest symbol that holds
-/// `bytes` bytes at `ecc`. A module is one square of the symbol. Payloads too
-/// large for version 40 use version 40.
+/// Returns the side length of a QR symbol, in modules.
+///
+/// A module is one square of the symbol. The symbol is the smallest version
+/// that holds `bytes` bytes at `ecc`. Payloads too large for version 40 use
+/// version 40.
 pub(crate) fn modules_per_side(ecc: Ecc, bytes: usize) -> u16 {
     21 + 4 * (u16::from(version(ecc, bytes)) - 1)
 }

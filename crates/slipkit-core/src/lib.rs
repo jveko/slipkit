@@ -1,7 +1,11 @@
 //! Core of slipkit: the receipt document model, printer profiles and the
 //! printer command languages.
 //!
-//! This crate is `no_std` + `alloc`. It performs no I/O; everything is a pure
+//! A dot is the smallest mark the printer can make. Its size comes from the
+//! printer's resolution, [`Profile::dpi`]. Sizes and positions in this crate are
+//! in dots unless a type says otherwise.
+//!
+//! This crate is `no_std` + `alloc`. It performs no I/O. Everything is a pure
 //! function from data to data, so it runs anywhere from servers to WASM to
 //! microcontrollers.
 #![no_std]

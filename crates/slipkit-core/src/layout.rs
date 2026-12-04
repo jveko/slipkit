@@ -3,6 +3,12 @@
 //! A leaf is any node that is not a container (column or row): text, a divider,
 //! a spacer, an image, a QR code, a barcode, or a control node.
 //!
+//! A dot is the smallest mark the printer can make. Its size comes from the
+//! printer's resolution. All sizes and positions here are in dots.
+//!
+//! A cell is one character slot: the width and height a font gives a character,
+//! as reported by [`Profile::cell`].
+//!
 //! Layout turns a [`Document`] and a [`Profile`] into a flat, depth-first list
 //! of placed leaves in printer dots. It is the only source of geometry: widths,
 //! heights, absolute positions, wrapping and inherited text styles all come
@@ -69,7 +75,8 @@ pub struct PlacedLeaf<'a> {
     pub height: u16,
     /// The [`TextStyle`] resolved for this leaf.
     pub style: TextStyle,
-    /// Wrapped lines for text leaves. Empty for every other node.
+    /// The text leaf's lines after wrapping, or split only at newlines when
+    /// [`TextStyle::wrap`] is false. Empty for every other node.
     pub lines: Vec<String>,
 }
 

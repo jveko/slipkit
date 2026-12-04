@@ -1,6 +1,6 @@
 //! Turns laid-out documents into protocol-neutral print operations.
 //!
-//! Lowering is the bridge between the geometry from [`layout`](crate::layout)
+//! Lowering is the bridge between the geometry from [`layout`]
 //! and the printer command languages: every position and size comes from the
 //! layout, and this module only decides which [`Op`]s reproduce them.
 //!
@@ -9,10 +9,11 @@
 //! band are emitted together and then the paper moves down by the height the
 //! band printed.
 //!
-//! The *grid* is the printer's fixed character grid. One cell is the width and
-//! height of a character in the selected font. Text starts on cell boundaries,
-//! and a code box must sit close to the left edge, the center or the right
-//! edge of the grid. A box that does not fit the grid cannot be printed.
+//! The grid is defined in [`layout`]: the width the layout fills,
+//! [`Layout::width`](layout::Layout::width). One cell is the width and height a
+//! font gives a character, as [`Profile::cell`] reports it. Text starts on cell
+//! boundaries, and a code box must sit close to the left edge, the center or the
+//! right edge of the grid. A box that does not fit the grid cannot be printed.
 //!
 //! Positions and sizes are in motion units: the smallest movement the printer
 //! can command. Lowering sets one unit to one dot by sending the profile dpi in
@@ -167,7 +168,7 @@ struct Run {
 
 /// Lowers `document` to the operations `profile` executes.
 ///
-/// Every position and size comes from [`layout`](crate::layout). Each band
+/// Every position and size comes from [`layout`]. Each band
 /// becomes the ops that print it, and gaps between bands become
 /// [`Op::FeedDots`] moves. The document is validated first, because documents
 /// built in code bypass the checks [`Document::from_json`] performs.
