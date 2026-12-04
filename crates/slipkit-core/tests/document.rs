@@ -174,6 +174,17 @@ fn control_nodes_cannot_sit_inside_a_row() {
 }
 
 #[test]
+fn control_nodes_cannot_sit_in_a_column_nested_in_a_row() {
+    let json = with_children(
+        r#"{"type": "row", "children": [{"type": "column", "children": [{"type": "cut"}]}]}"#,
+    );
+    assert_eq!(
+        invalid_path(parse(&json)),
+        "root.children[0].children[0].children[0]"
+    );
+}
+
+#[test]
 fn errors_have_readable_messages() {
     let json = with_children(r#"{"type": "text", "content": "x", "style": {"size": [0, 2]}}"#);
     let message = parse(&json).unwrap_err().to_string();

@@ -12,26 +12,17 @@ const MAX_BARCODE_HEIGHT: u16 = 255;
 const DRAWER_PINS: [u8; 2] = [2, 5];
 
 pub(super) fn document(document: &Document) -> Result<(), Error> {
-    node(&document.root, "root", Parent::Column)
+    node(&document.root, "root", false)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Parent {
-    Column,
-    Row,
-}
-
-fn node(node: &Node, path: &str, parent: Parent) -> Result<(), Error> {
+/// `in_row` is true when any ancestor is a row, not only the direct parent.
+fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
     match node {
         Node::Column(container) | Node::Row(container) => {
             style(&container.style, path)?;
-            let this = if matches!(node, Node::Row(_)) {
-                Parent::Row
-            } else {
-                Parent::Column
-            };
+            let in_row = in_row || matches!(node, Node::Row(_));
             for (index, child) in container.children.iter().enumerate() {
-                self::node(child, &format!("{path}.children[{index}]"), this)?;
+                self::node(child, &format!("{path}.children[{index}]"), in_row)?;
             }
             Ok(())
         }
@@ -67,7 +58,7 @@ fn node(node: &Node, path: &str, parent: Parent) -> Result<(), Error> {
             }
             style(&barcode.style, path)
         }
-        Node::Feed(_) | Node::Cut(_) => control(node, path, parent),
+        Node::Feed(_) | Node::Cut(_) => control(node, path, in_row),
         Node::Drawer(drawer) => {
             if let Some(pin) = drawer.pin {
                 require(
@@ -77,15 +68,15 @@ fn node(node: &Node, path: &str, parent: Parent) -> Result<(), Error> {
                     &format!("must be 2 or 5, got {pin}"),
                 )?;
             }
-            control(node, path, parent)
+            control(node, path, in_row)
         }
     }
 }
 
 /// Paper and peripheral control acts on the whole line, so it cannot sit
-/// beside other content in a row.
-fn control(node: &Node, path: &str, parent: Parent) -> Result<(), Error> {
-    if parent == Parent::Row {
+/// beside other content in a row, however deeply nested.
+fn control(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
+    if in_row {
         let kind = match node {
             Node::Feed(_) => "feed",
             Node::Cut(_) => "cut",
