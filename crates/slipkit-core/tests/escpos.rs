@@ -88,15 +88,15 @@ fn code_page() -> impl Strategy<Value = u8> {
 }
 
 fn barcode() -> impl Strategy<Value = Op> {
-    let kind_and_data = prop_oneof![
-        (Just(BarcodeKind::Upca), "[0-9]{11,12}"),
-        (Just(BarcodeKind::Ean13), "[0-9]{12,13}"),
-        (Just(BarcodeKind::Ean8), "[0-9]{7,8}"),
-        (Just(BarcodeKind::Code39), "[0-9A-Z \\-.$/+%]{1,40}"),
-        (Just(BarcodeKind::Itf), "([0-9]{2}){1,20}"),
-        (Just(BarcodeKind::Code128), "[ -~]{1,40}"),
+    let kind = prop_oneof![
+        Just(BarcodeKind::Upca),
+        Just(BarcodeKind::Ean13),
+        Just(BarcodeKind::Ean8),
+        Just(BarcodeKind::Code39),
+        Just(BarcodeKind::Itf),
+        Just(BarcodeKind::Code128),
     ];
-    (kind_and_data, any::<u8>(), hri()).prop_map(|((kind, data), height, hri)| Op::Barcode {
+    (kind, text_ascii(), any::<u8>(), hri()).prop_map(|(kind, data, height, hri)| Op::Barcode {
         kind,
         data,
         height,
