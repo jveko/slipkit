@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 use crate::Document;
 use crate::Error;
 use crate::codepage;
-use crate::layout::{self, Placed, TextStyle};
+use crate::layout::{self, PlacedLeaf, TextStyle};
 use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
@@ -95,7 +95,7 @@ struct Band {
 
 impl Band {
     /// Starts a band at `placed`.
-    fn start(placed: &Placed<'_>, index: usize) -> Self {
+    fn start(placed: &PlacedLeaf<'_>, index: usize) -> Self {
         Self {
             top: placed.y,
             bottom: u32::from(placed.y) + u32::from(placed.height),
@@ -105,7 +105,7 @@ impl Band {
     }
 
     /// Absorbs a leaf whose interval overlaps this band.
-    fn grow(&mut self, placed: &Placed<'_>, index: usize) {
+    fn grow(&mut self, placed: &PlacedLeaf<'_>, index: usize) {
         self.bottom = self
             .bottom
             .max(u32::from(placed.y) + u32::from(placed.height));
@@ -328,7 +328,7 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 /// A band is a connected component of strictly overlapping vertical intervals
 /// over content leaves. Intervals that only touch stay in separate bands, and
 /// controls never join one.
-fn emits(leaves: &[Placed<'_>]) -> Vec<Emit> {
+fn emits(leaves: &[PlacedLeaf<'_>]) -> Vec<Emit> {
     let mut content: Vec<usize> = leaves
         .iter()
         .enumerate()
@@ -645,7 +645,7 @@ const CODE_ALIGNMENT: &str = "a code is not left-, centered or right-aligned on 
 /// The nearest keyword within `tolerance` wins, ties keeping the
 /// left/center/right order. A box wider than the grid, or one no keyword fits,
 /// is unsupported.
-fn code_alignment(placed: &Placed<'_>, grid: u16, tolerance: u32) -> Result<TextAlign, Error> {
+fn code_alignment(placed: &PlacedLeaf<'_>, grid: u16, tolerance: u32) -> Result<TextAlign, Error> {
     let width = u32::from(placed.width);
     let grid = u32::from(grid);
     if width > grid {

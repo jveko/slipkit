@@ -51,12 +51,12 @@ pub struct Layout<'a> {
     pub height: u16,
     /// Every leaf in document order (depth-first, parents before children).
     /// Control nodes are included with a zero-size box.
-    pub leaves: Vec<Placed<'a>>,
+    pub leaves: Vec<PlacedLeaf<'a>>,
 }
 
 /// A leaf of a document, with its absolute box in printer dots.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Placed<'a> {
+pub struct PlacedLeaf<'a> {
     /// The [`Node`] this leaf came from.
     pub node: &'a crate::Node,
     /// The left edge, in printer dots from the grid's left edge.
@@ -196,7 +196,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
         return Layout {
             width: grid,
             height: 0,
-            leaves: alloc::vec![Placed {
+            leaves: alloc::vec![PlacedLeaf {
                 node: &document.root,
                 x: 0,
                 y: 0,
@@ -322,7 +322,7 @@ fn emit_leaves<'a>(
     id: NodeId,
     parent_x: i32,
     parent_y: i32,
-    leaves: &mut Vec<Placed<'a>>,
+    leaves: &mut Vec<PlacedLeaf<'a>>,
 ) {
     let layout = tree.layout(id).expect("laid out node");
     let x = parent_x.saturating_add(layout.location.x as i32);
@@ -340,7 +340,7 @@ fn emit_leaves<'a>(
                     let child_y = y.saturating_add(child_layout.location.y as i32);
                     last_bottom = Some(child_y.saturating_add(child_layout.size.height as i32));
                 }
-                Entry::Control { node, style } => leaves.push(Placed {
+                Entry::Control { node, style } => leaves.push(PlacedLeaf {
                     node,
                     x: 0,
                     y: clamp_dots(last_bottom.unwrap_or(content_top)),
@@ -364,7 +364,7 @@ fn emit_leaves<'a>(
     } else {
         Vec::new()
     };
-    leaves.push(Placed {
+    leaves.push(PlacedLeaf {
         node: context.node,
         x: clamp_dots(x),
         y: clamp_dots(y),
