@@ -9,7 +9,7 @@ use slipkit_core::profile::{self, Protocol};
 #[test]
 fn bundled_profiles_load_with_unique_ids() {
     let profiles = profile::builtin().expect("bundled data parses");
-    assert!(profiles.len() >= 2, "got {}", profiles.len());
+    assert!(profiles.len() >= 52, "got {}", profiles.len());
 
     let mut ids = HashSet::new();
     for profile in &profiles {
@@ -33,6 +33,34 @@ fn generic_profiles_are_conservative() {
     let narrow = profile::by_id("generic-58mm").unwrap();
     assert_eq!(narrow.media.width_dots, Some(384));
     assert!(!narrow.caps.cut_partial && !narrow.caps.cut_full);
+}
+
+#[test]
+fn escpos_database_profile_is_converted() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    assert_eq!(profile.vendor, "Epson");
+    assert_eq!(profile.media.dpi, Some(180));
+    assert_eq!(profile.media.width_dots, Some(512));
+    assert_eq!(profile.columns(0), Some(42));
+    assert_eq!(profile.columns(1), Some(56));
+    assert!(profile.caps.qr && profile.caps.cut_partial);
+    assert_eq!(profile.code_pages[0].slot, 0);
+    assert_eq!(profile.code_pages[0].name, "CP437");
+    assert!(
+        profile.code_pages.iter().all(|page| page.name != "Unknown"),
+        "unknown code pages are dropped"
+    );
+}
+
+#[test]
+fn unknown_media_values_become_none() {
+    let profiles = profile::builtin().unwrap();
+    assert!(
+        profiles
+            .iter()
+            .any(|profile| profile.media.width_dots.is_none()),
+        "escpos-printer-db has profiles with unknown widths"
+    );
 }
 
 #[test]

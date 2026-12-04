@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/slipkit-core"]
+members = ["crates/slipkit-core", "xtask"]
 
 [workspace.package]
 version = "0.0.0"
@@ -10,6 +10,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+slipkit-core = { path = "crates/slipkit-core" }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1.0", default-features = false, features = ["alloc"] }
 thiserror = { version = "2.0", default-features = false }
