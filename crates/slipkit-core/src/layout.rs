@@ -116,7 +116,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
     let default_style = TextStyle::default();
     let mut tree: TaffyTree<LeafContext<'a>> = TaffyTree::new();
     let mut entries = BTreeMap::new();
-    let root_id = build(
+    let root_id = build_subtree(
         &mut tree,
         &mut entries,
         &document.root,
@@ -189,7 +189,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
     .expect("layout tree");
 
     let mut leaves = Vec::new();
-    walk(&tree, &entries, root_id, 0, 0, &mut leaves);
+    emit_leaves(&tree, &entries, root_id, 0, 0, &mut leaves);
     let height = round_dots(tree.layout(root).expect("implicit root").size.height);
     Layout {
         width: grid,
@@ -199,7 +199,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
 }
 
 /// Builds the taffy subtree for a node, returning `None` for a control.
-fn build<'a>(
+fn build_subtree<'a>(
     tree: &mut TaffyTree<LeafContext<'a>>,
     entries: &mut BTreeMap<usize, Vec<Entry<'a>>>,
     node: &'a Node,
@@ -208,15 +208,15 @@ fn build<'a>(
     grid: u16,
     parent_is_row: bool,
 ) -> Option<NodeId> {
-    let raw = style::node_style(node)?;
-    let style = style::resolve_style(parent_style, raw);
+    let raw_style = style::node_style(node)?;
+    let style = style::resolve_style(parent_style, raw_style);
 
     if let Node::Column(container) | Node::Row(container) = node {
         let is_row = matches!(node, Node::Row(_));
         let mut children = Vec::new();
         let mut list = Vec::new();
         for child in &container.children {
-            match build(tree, entries, child, &style, profile, grid, is_row) {
+            match build_subtree(tree, entries, child, &style, profile, grid, is_row) {
                 Some(id) => {
                     children.push(id);
                     list.push(Entry::Node(id));
@@ -224,9 +224,9 @@ fn build<'a>(
                 None => list.push(Entry::Control { node: child, style }),
             }
         }
-        let layout = style::taffy_style(node, style, profile, grid, parent_is_row);
+        let taffy_style = style::taffy_style(node, style, profile, grid, parent_is_row);
         let id = tree
-            .new_with_children(layout, &children)
+            .new_with_children(taffy_style, &children)
             .expect("container tree node");
         entries.insert(usize::from(id), list);
         return Some(id);
@@ -241,16 +241,16 @@ fn build<'a>(
     } else {
         None
     };
-    let layout = style::taffy_style(node, style, profile, grid, parent_is_row);
+    let taffy_style = style::taffy_style(node, style, profile, grid, parent_is_row);
     let context = LeafContext { node, style, text };
     Some(
-        tree.new_leaf_with_context(layout, context)
+        tree.new_leaf_with_context(taffy_style, context)
             .expect("leaf tree node"),
     )
 }
 
 /// Emits placed leaves in pre-order, accumulating absolute positions.
-fn walk<'a>(
+fn emit_leaves<'a>(
     tree: &TaffyTree<LeafContext<'a>>,
     entries: &BTreeMap<usize, Vec<Entry<'a>>>,
     id: NodeId,
@@ -269,7 +269,7 @@ fn walk<'a>(
             match entry {
                 Entry::Node(child) => {
                     let child = *child;
-                    walk(tree, entries, child, x, y, leaves);
+                    emit_leaves(tree, entries, child, x, y, leaves);
                     let child_layout = tree.layout(child).expect("laid out child");
                     let child_y = y.saturating_add(child_layout.location.y as i32);
                     last_bottom = Some(child_y.saturating_add(child_layout.size.height as i32));
@@ -293,7 +293,7 @@ fn walk<'a>(
     let height = round_dots(layout.size.height);
     let lines = if let Some(input) = context.text.as_ref() {
         let cells = u32::from(input.cell_width) * u32::from(context.style.size[0]);
-        let cols = measure::columns(width, cells);
+        let cols = measure::columns_for_width(width, cells);
         measure::wrap(input, &context.style, cols)
     } else {
         Vec::new()

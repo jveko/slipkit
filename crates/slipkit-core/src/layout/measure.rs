@@ -41,8 +41,8 @@ pub(super) fn measure(text: &TextInput<'_>, style: &TextStyle, request: MeasureR
     let char_width = u32::from(text.cell_width) * u32::from(style.size[0]);
     let cols = match request {
         MeasureRequest::MaxContent => usize::MAX,
-        MeasureRequest::MinContent => min_columns(text.content),
-        MeasureRequest::Definite(width) => columns(width, char_width),
+        MeasureRequest::MinContent => min_content_columns(text.content),
+        MeasureRequest::Definite(width) => columns_for_width(width, char_width),
     };
     let lines = wrap(text, style, cols);
     Size {
@@ -57,14 +57,14 @@ pub(super) fn measure(text: &TextInput<'_>, style: &TextStyle, request: MeasureR
 /// byte, and `cols` is ignored.
 pub(super) fn wrap(text: &TextInput<'_>, style: &TextStyle, cols: usize) -> Vec<String> {
     if style.wrap {
-        wrapped(text.content, cols.max(1))
+        wrap_paragraphs(text.content, cols.max(1))
     } else {
-        preserved(text.content)
+        split_paragraphs(text.content)
     }
 }
 
 /// Wrap column count for a definite box width, at least one.
-pub(super) fn columns(width: u16, char_width: u32) -> usize {
+pub(super) fn columns_for_width(width: u16, char_width: u32) -> usize {
     if char_width == 0 {
         return 1;
     }
@@ -72,7 +72,7 @@ pub(super) fn columns(width: u16, char_width: u32) -> usize {
 }
 
 /// Wrap column count for min-content: the longest word, at least one.
-fn min_columns(content: &str) -> usize {
+fn min_content_columns(content: &str) -> usize {
     content
         .split('\n')
         .flat_map(|paragraph| paragraph.split_whitespace())
@@ -98,12 +98,12 @@ fn line_height(lines: usize, advance: u16) -> u16 {
 }
 
 /// Splits paragraphs, preserving each one byte for byte.
-fn preserved(content: &str) -> Vec<String> {
+fn split_paragraphs(content: &str) -> Vec<String> {
     content.split('\n').map(String::from).collect()
 }
 
 /// Wraps every paragraph at `cols` columns, normalising whitespace.
-fn wrapped(content: &str, cols: usize) -> Vec<String> {
+fn wrap_paragraphs(content: &str, cols: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in content.split('\n') {
         let mut words = paragraph.split_whitespace();
