@@ -42,6 +42,62 @@ fn decodes_text_in_the_selected_code_page() {
 }
 
 #[test]
+fn text_mode_setup_round_trips() {
+    let ops = vec![
+        Op::Init,
+        Op::KanjiMode(false),
+        Op::InternationalCharacterSet(0),
+        Op::MotionUnits {
+            horizontal: 180,
+            vertical: 180,
+        },
+    ];
+    let bytes = encode(&ops, &tm_t88v()).unwrap();
+    assert_eq!(
+        bytes,
+        [
+            0x1B, 0x40, 0x1C, 0x2E, 0x1B, 0x52, 0x00, 0x1D, 0x50, 0xB4, 0xB4
+        ]
+    );
+    assert_eq!(decode(&bytes, &tm_t88v()), ops);
+}
+
+#[test]
+fn international_character_set_round_trips() {
+    let ops = [Op::InternationalCharacterSet(15)];
+    let bytes = encode(&ops, &tm_t88v()).unwrap();
+    assert_eq!(bytes, [0x1B, b'R', 15]);
+    assert_eq!(decode(&bytes, &tm_t88v()), ops);
+}
+
+#[test]
+fn unknown_fs_commands_keep_their_parameters() {
+    let print_mode = [0x1C, b'!', 0x00, b'o', b'k'];
+    assert_eq!(
+        decode(&print_mode, &tm_t88v()),
+        [Op::Unknown(vec![0x1C, b'!', 0x00]), Op::Text("ok".into())]
+    );
+
+    let function = [0x1C, b'(', b'A', 2, 0, 0x30, 0x01];
+    assert_eq!(
+        decode(&function, &tm_t88v()),
+        [Op::Unknown(function.to_vec())]
+    );
+}
+
+#[test]
+fn kanji_mode_commands() {
+    assert_eq!(
+        encode(&[Op::KanjiMode(true), Op::KanjiMode(false)], &tm_t88v()).unwrap(),
+        [0x1C, b'&', 0x1C, b'.']
+    );
+    assert_eq!(
+        decode(&[0x1C, b'&', 0x1C, b'.'], &tm_t88v()),
+        [Op::KanjiMode(true), Op::KanjiMode(false)]
+    );
+}
+
+#[test]
 fn unknown_commands_are_kept_whole() {
     // GS ( L (graphics) is length-prefixed. ESC G (double strike) has one parameter.
     let graphics = [0x1D, b'(', b'L', 2, 0, 48, 69];
@@ -116,6 +172,8 @@ fn op() -> impl Strategy<Value = Op> {
         .prop_map(Op::Raster);
     prop_oneof![
         Just(Op::Init),
+        any::<bool>().prop_map(Op::KanjiMode),
+        any::<u8>().prop_map(Op::InternationalCharacterSet),
         (any::<u8>(), any::<u8>()).prop_map(|(horizontal, vertical)| Op::MotionUnits {
             horizontal,
             vertical

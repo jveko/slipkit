@@ -24,6 +24,17 @@ use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 pub enum Op {
     /// Resets the printer to its power-on state.
     Init,
+    /// Selects or cancels multi-byte (Kanji) character mode.
+    ///
+    /// `true` sends `FS &` and `false` sends `FS .`. Lowering sends `false`
+    /// after [`Op::Init`] so single-byte text is not read as half a double-byte
+    /// character. Printers without multi-byte support ignore the command.
+    KanjiMode(bool),
+    /// Selects an international character set for bytes 0x23 to 0x7E.
+    ///
+    /// `n` is sent as `ESC R n`. Lowering sends `0` (USA) after [`Op::Init`] so
+    /// the profile's single-byte code pages map as their tables say.
+    InternationalCharacterSet(u8),
     /// Sets the size of one motion unit.
     ///
     /// A motion unit is the smallest movement the printer can command. It

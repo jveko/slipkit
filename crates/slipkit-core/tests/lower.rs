@@ -50,18 +50,37 @@ fn motion_units_180() -> Op {
     }
 }
 
+fn setup() -> Vec<Op> {
+    vec![
+        Op::Init,
+        Op::KanjiMode(false),
+        Op::InternationalCharacterSet(0),
+        motion_units_180(),
+    ]
+}
+
+fn with_setup(tail: impl IntoIterator<Item = Op>) -> Vec<Op> {
+    let mut ops = setup();
+    ops.extend(tail);
+    ops
+}
+
 #[test]
-fn empty_document_is_init_and_motion_units() {
+fn empty_document_is_only_the_setup() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"column","children":[]}}"#),
-        vec![
-            Op::Init,
-            Op::MotionUnits {
-                horizontal: 180,
-                vertical: 180
-            }
-        ]
+        setup()
     );
+}
+
+#[test]
+fn every_stream_resets_to_single_byte_usa_text() {
+    let document = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"A"}]}}"#,
+    );
+    let ops = to_ops(&document, &tm_t88v(), RenderMode::Auto).unwrap();
+    assert_eq!(&ops[..4], &setup()[..]);
 }
 
 #[test]
@@ -75,9 +94,7 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
     );
     assert_eq!(
         to_ops(&controls, &tm_t88v(), RenderMode::Auto).unwrap(),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::FeedDots(255),
             Op::FeedDots(255),
             Op::FeedDots(90),
@@ -89,7 +106,7 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
                 on_ms: 100,
                 off_ms: 500,
             },
-        ]
+        ])
     );
 }
 
@@ -97,7 +114,7 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
 fn feed_zero_is_skipped() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"column","children":[{"type":"feed","lines":0}]}}"#),
-        vec![Op::Init, motion_units_180()]
+        setup()
     );
 }
 
@@ -111,12 +128,7 @@ fn cut_mode_falls_back_to_what_the_profile_has() {
     let requested = document(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
     assert_eq!(
         to_ops(&requested, &profile, RenderMode::Auto).unwrap(),
-        vec![
-            Op::Init,
-            motion_units_180(),
-            Op::FeedLines(3),
-            Op::Cut(CutMode::Partial),
-        ]
+        with_setup([Op::FeedLines(3), Op::Cut(CutMode::Partial),])
     );
 }
 
@@ -131,7 +143,7 @@ fn cut_without_a_cutter_only_feeds() {
     let cut = document(r#"{"schema":1,"root":{"type":"cut"}}"#);
     assert_eq!(
         to_ops(&cut, &profile, RenderMode::Auto).unwrap(),
-        vec![Op::Init, motion_units_180(), Op::FeedLines(4)]
+        with_setup([Op::FeedLines(4)])
     );
 }
 
@@ -146,7 +158,7 @@ fn drawer_without_pulse_is_skipped() {
     let drawer = document(r#"{"schema":1,"root":{"type":"drawer","pin":2}}"#);
     assert_eq!(
         to_ops(&drawer, &profile, RenderMode::Auto).unwrap(),
-        vec![Op::Init, motion_units_180()]
+        setup()
     );
 }
 
@@ -154,9 +166,7 @@ fn drawer_without_pulse_is_skipped() {
 fn qr_prints_natively_and_restores_alignment() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"center"}}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::Align(TextAlign::Center),
             Op::Qr {
                 data: "hi".into(),
@@ -164,7 +174,7 @@ fn qr_prints_natively_and_restores_alignment() {
                 ecc: Ecc::M,
             },
             Op::Align(TextAlign::Left),
-        ]
+        ])
     );
 }
 
@@ -172,9 +182,7 @@ fn qr_prints_natively_and_restores_alignment() {
 fn qr_on_the_right_emits_align_right_then_left() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"end"}}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::Align(TextAlign::Right),
             Op::Qr {
                 data: "hi".into(),
@@ -182,7 +190,7 @@ fn qr_on_the_right_emits_align_right_then_left() {
                 ecc: Ecc::M,
             },
             Op::Align(TextAlign::Left),
-        ]
+        ])
     );
 }
 
@@ -191,15 +199,11 @@ fn qr_on_the_left_emits_no_align() {
     let printed = ops(r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
     assert_eq!(
         printed,
-        vec![
-            Op::Init,
-            motion_units_180(),
-            Op::Qr {
-                data: "hi".into(),
-                module: 6,
-                ecc: Ecc::M,
-            },
-        ]
+        with_setup([Op::Qr {
+            data: "hi".into(),
+            module: 6,
+            ecc: Ecc::M,
+        },])
     );
     assert!(!printed.iter().any(|op| matches!(op, Op::Align(_))));
 }
@@ -250,44 +254,32 @@ fn a_code_within_half_a_cell_of_the_edge_is_accepted() {
 fn barcode_prints_natively() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"4006381333931"}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
-            Op::Barcode {
-                kind: BarcodeKind::Ean13,
-                data: "4006381333931".into(),
-                height: 80,
-                hri: Hri::Below,
-            },
-        ]
+        with_setup([Op::Barcode {
+            kind: BarcodeKind::Ean13,
+            data: "4006381333931".into(),
+            height: 80,
+            hri: Hri::Below,
+        },])
     );
     assert_eq!(
         ops(
             r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"4006381333931","height":120}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
-            Op::Barcode {
-                kind: BarcodeKind::Ean13,
-                data: "4006381333931".into(),
-                height: 120,
-                hri: Hri::Below,
-            },
-        ]
+        with_setup([Op::Barcode {
+            kind: BarcodeKind::Ean13,
+            data: "4006381333931".into(),
+            height: 120,
+            hri: Hri::Below,
+        },])
     );
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"400638133393"}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
-            Op::Barcode {
-                kind: BarcodeKind::Ean13,
-                data: "400638133393".into(),
-                height: 80,
-                hri: Hri::Below,
-            },
-        ]
+        with_setup([Op::Barcode {
+            kind: BarcodeKind::Ean13,
+            data: "400638133393".into(),
+            height: 80,
+            hri: Hri::Below,
+        },])
     );
 }
 
@@ -393,9 +385,7 @@ fn size_is_reset_before_qr() {
             {"type":"text","content":"A","style":{"size":[2,2]}},
             {"type":"qr","data":"hi"}
         ]}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -414,7 +404,7 @@ fn size_is_reset_before_qr() {
                 ecc: Ecc::M,
             },
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -426,9 +416,7 @@ fn text_around_a_code_band_repeats_only_size() {
             {"type":"qr","data":"hi"},
             {"type":"text","content":"B","style":{"size":[2,2]}}
         ]}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -453,7 +441,7 @@ fn text_around_a_code_band_repeats_only_size() {
             Op::Text("B".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -516,15 +504,13 @@ fn unsupported_message(json: &str) -> String {
 fn plain_text_selects_the_page_after_init() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("Hi".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -537,9 +523,7 @@ fn bold_row_turns_style_off_around_gap_spaces() {
             {"type":"text","content":"B"}
         ]}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Bold(true),
@@ -549,7 +533,7 @@ fn bold_row_turns_style_off_around_gap_spaces() {
             Op::Text("B".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -557,9 +541,7 @@ fn bold_row_turns_style_off_around_gap_spaces() {
 fn size_two_sets_line_spacing_and_restores_it() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[2,2]}}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -569,7 +551,7 @@ fn size_two_sets_line_spacing_and_restores_it() {
             Op::Text("Hi".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -581,9 +563,7 @@ fn consecutive_bands_reuse_line_spacing_until_it_changes() {
         ]}}"#);
     assert_eq!(
         printed,
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -600,7 +580,7 @@ fn consecutive_bands_reuse_line_spacing_until_it_changes() {
             Op::Text("Ho".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
     let spacings = printed
         .iter()
@@ -618,7 +598,7 @@ fn euro_selects_cp1252_and_esc_t_is_emitted() {
         RenderMode::Auto,
     )
     .unwrap();
-    assert_eq!(printed[2], Op::CodePage(16));
+    assert_eq!(printed[4], Op::CodePage(16));
 
     let bytes = escpos::encode(&printed, &printer).unwrap();
     assert!(
@@ -635,9 +615,7 @@ fn font_switch_reselects_the_code_page() {
             {"type":"text","content":"A"},
             {"type":"text","content":"B","style":{"font":"b"}}
         ]}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("A".into()),
@@ -647,7 +625,7 @@ fn font_switch_reselects_the_code_page() {
             Op::Text("B".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -704,9 +682,7 @@ fn strictly_overlapping_leaves_share_a_band() {
             {"type":"text","content":"Z","style":{"align_self":"end"}}
         ]}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("A".into()),
@@ -718,7 +694,7 @@ fn strictly_overlapping_leaves_share_a_band() {
             Op::Text("Z".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -732,9 +708,7 @@ fn spacers_are_ignored_by_banding() {
             {"type":"text","content":"B"}
         ]}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("A".into()),
@@ -742,7 +716,7 @@ fn spacers_are_ignored_by_banding() {
             Op::Text("B".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -763,15 +737,13 @@ fn overlapping_rows_after_snapping_are_unsupported() {
 fn divider_fills_its_row() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"divider","char":"="}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text("=".repeat(42)),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -792,9 +764,7 @@ fn font_b_band_uses_the_narrow_cell() {
             {"type":"text","content":"B"}
         ]}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::Font(Font::B),
             Op::CodePage(0),
             Op::LineSpacing(30),
@@ -803,7 +773,7 @@ fn font_b_band_uses_the_narrow_cell() {
             Op::Text("B".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -813,16 +783,14 @@ fn right_aligned_text_pads_on_the_left() {
         ops(
             r#"{"schema":1,"root":{"type":"text","content":"AB","style":{"width":"12ch","align":"right"}}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::Text(" ".repeat(10)),
             Op::Text("AB".into()),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -832,14 +800,12 @@ fn empty_text_line_emits_only_line_feed() {
         ops(
             r#"{"schema":1,"root":{"type":"text","content":"","style":{"width":600,"align":"right"}}}"#
         ),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(30),
             Op::LineFeed,
             Op::LineSpacingDefault,
-        ]
+        ])
     );
 }
 
@@ -941,9 +907,7 @@ fn line_spacing_is_restored_before_a_feed() {
             {"type":"text","content":"Hi","style":{"size":[2,2]}},
             {"type":"feed","lines":2}
         ]}}"#),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -954,7 +918,7 @@ fn line_spacing_is_restored_before_a_feed() {
             Op::LineFeed,
             Op::LineSpacingDefault,
             Op::FeedLines(2),
-        ]
+        ])
     );
 }
 
@@ -1007,9 +971,7 @@ const FIXTURE: &str = r#"{
 fn receipt_fixture_lowers_to_the_hand_derived_operations() {
     assert_eq!(
         ops(FIXTURE),
-        vec![
-            Op::Init,
-            motion_units_180(),
+        with_setup([
             Op::CodePage(0),
             Op::LineSpacing(48),
             Op::Size {
@@ -1060,7 +1022,7 @@ fn receipt_fixture_lowers_to_the_hand_derived_operations() {
                 on_ms: 100,
                 off_ms: 500,
             },
-        ]
+        ])
     );
 }
 
@@ -1070,7 +1032,12 @@ fn receipt_fixture_encodes_and_round_trips() {
     let printer = tm_t88v();
     let bytes = escpos::encode(&printed, &printer).unwrap();
 
-    assert_eq!(&bytes[..6], &[0x1B, 0x40, 0x1D, 0x50, 0xB4, 0xB4]);
+    assert_eq!(
+        &bytes[..11],
+        &[
+            0x1B, 0x40, 0x1C, 0x2E, 0x1B, 0x52, 0x00, 0x1D, 0x50, 0xB4, 0xB4
+        ]
+    );
     assert!(bytes.windows(3).any(|window| window == [0x1B, 0x33, 48]));
     let esc_t = bytes
         .windows(2)

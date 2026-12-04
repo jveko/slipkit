@@ -13,6 +13,7 @@ use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 use crate::profile::Profile;
 
 pub(crate) const ESC: u8 = 0x1B;
+pub(crate) const FS: u8 = 0x1C;
 pub(crate) const GS: u8 = 0x1D;
 pub(crate) const LF: u8 = 0x0A;
 
@@ -84,6 +85,8 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 out.extend([ESC, b'@']);
                 code_page = 0;
             }
+            Op::KanjiMode(on) => out.extend([FS, if *on { b'&' } else { b'.' }]),
+            Op::InternationalCharacterSet(set) => out.extend([ESC, b'R', *set]),
             Op::MotionUnits {
                 horizontal,
                 vertical,
@@ -277,6 +280,10 @@ fn unsupported(what: String) -> Error {
 /// Commands it does not understand become [`Op::Unknown`] holding the whole
 /// command when its length is known, otherwise just the prefix bytes, so a
 /// caller can show them without losing its place.
+///
+/// The decoder keeps no Kanji mode or international character set state:
+/// [`Op::KanjiMode`] and [`Op::InternationalCharacterSet`] come from their
+/// commands in the byte stream, so [`Op::Init`] resets nothing extra.
 pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
     Decoder::new(bytes, profile).run()
 }
@@ -300,10 +307,18 @@ const ESC_PARAMETER_COUNTS: &[(u8, usize)] = &[
     (b'$', 2),  // absolute position
     (b'\\', 2), // relative position
     (b'G', 1),  // double strike
-    (b'R', 1),  // international character set
     (b'V', 1),  // 90° rotation
     (b'{', 1),  // upside down
     (b' ', 1),  // right-side character spacing
+];
+
+/// FS commands slipkit does not model, with their parameter byte counts.
+const FS_PARAMETER_COUNTS: &[(u8, usize)] = &[
+    (b'!', 1), // Kanji print mode
+    (b'-', 1), // Kanji underline
+    (b'C', 1), // character code system
+    (b'S', 2), // Kanji character spacing
+    (b'W', 1), // Kanji size
 ];
 
 impl<'a> Decoder<'a> {
@@ -327,6 +342,7 @@ impl<'a> Decoder<'a> {
             let byte = self.bytes[self.at];
             match byte {
                 ESC => self.esc(),
+                FS => self.fs(),
                 GS => self.gs(),
                 LF => {
                     self.at += 1;
@@ -388,6 +404,7 @@ impl<'a> Decoder<'a> {
                 _ => None,
             }),
             b't' => one(self).map(|n| (Op::CodePage(n), 3)),
+            b'R' => one(self).map(|n| (Op::InternationalCharacterSet(n), 3)),
             b'd' => one(self).map(|n| (Op::FeedLines(n), 3)),
             b'J' => one(self).map(|n| (Op::FeedDots(n), 3)),
             b'p' => self.bytes.get(self.at + 2..self.at + 5).map(|p| {
@@ -419,6 +436,38 @@ impl<'a> Decoder<'a> {
                 self.unknown(2 + params);
             }
         }
+    }
+
+    /// `FS` commands: Kanji mode is modeled, length-prefixed functions are kept
+    /// whole as unknown, and the table keeps the parameter bytes out of the text.
+    fn fs(&mut self) {
+        let Some(&command) = self.bytes.get(self.at + 1) else {
+            return self.unknown(1);
+        };
+        let mode = match command {
+            b'&' => Some(Op::KanjiMode(true)),
+            b'.' => Some(Op::KanjiMode(false)),
+            _ => None,
+        };
+        if let Some(op) = mode {
+            return self.push(op, 2);
+        }
+        if command == b'(' {
+            let Some(&[_, low, high]) = self.bytes.get(self.at + 2..self.at + 5) else {
+                return self.unknown(self.bytes.len() - self.at);
+            };
+            let total = 5 + usize::from(u16::from_le_bytes([low, high]));
+            return if self.at + total <= self.bytes.len() {
+                self.unknown(total)
+            } else {
+                self.unknown(self.bytes.len() - self.at)
+            };
+        }
+        let params = FS_PARAMETER_COUNTS
+            .iter()
+            .find(|(code, _)| *code == command)
+            .map_or(0, |(_, params)| *params);
+        self.unknown(2 + params);
     }
 
     fn reset(&mut self) {

@@ -17,7 +17,9 @@
 //!
 //! Positions and sizes are in motion units: the smallest movement the printer
 //! can command. Lowering sets one unit to one dot by sending the profile dpi in
-//! [`Op::MotionUnits`] right after [`Op::Init`].
+//! [`Op::MotionUnits`] after [`Op::Init`]. It also cancels Kanji mode and selects
+//! the USA character set first, so the profile's single-byte code pages read the
+//! bytes as their tables say.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -232,12 +234,15 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
         .filter(|dpi| *dpi > 0)
         .ok_or_else(|| unsupported("printer dpi does not fit the motion-unit command"))?;
 
-    let mut ops = Vec::new();
-    ops.push(Op::Init);
-    ops.push(Op::MotionUnits {
-        horizontal: dpi,
-        vertical: dpi,
-    });
+    let mut ops = alloc::vec![
+        Op::Init,
+        Op::KanjiMode(false),
+        Op::InternationalCharacterSet(0),
+        Op::MotionUnits {
+            horizontal: dpi,
+            vertical: dpi,
+        },
+    ];
 
     let laid = layout::layout(document, profile);
     let mut cursor = 0_u32;
