@@ -1,0 +1,173 @@
+//! Printer profiles: what a printer model can do and how wide its paper is.
+//!
+//! Profiles drive every printer-specific decision, such as whether a QR code
+//! is printed natively or drawn as an image.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde::{Deserialize, Serialize};
+
+#[cfg(feature = "builtin-profiles")]
+use crate::Error;
+
+/// Description of one printer model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    /// Stable identifier, e.g. `TM-T88V` or `generic-80mm`.
+    pub id: String,
+    /// Human-readable model name.
+    pub name: String,
+    /// Manufacturer.
+    pub vendor: String,
+    /// Free-form remarks about the model.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// Command language the printer speaks.
+    pub protocol: Protocol,
+    /// Paper the printer uses.
+    pub media: Media,
+    /// Built-in fonts, ordered by the printer's font number.
+    pub fonts: Vec<PrinterFont>,
+    /// Code pages the printer can switch to, ordered by slot number.
+    pub code_pages: Vec<CodePageSlot>,
+    /// Optional features the printer supports.
+    pub caps: Capabilities,
+}
+
+/// Printer command language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Protocol {
+    /// Epson ESC/POS and compatible printers.
+    EscPos,
+    /// Star Micronics StarPRNT.
+    StarPrnt,
+}
+
+/// Paper characteristics. Unknown values are `None`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Media {
+    /// Kind of paper.
+    pub kind: MediaKind,
+    /// Print resolution in dots per inch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpi: Option<u16>,
+    /// Printable width in millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_mm: Option<f32>,
+    /// Printable width in dots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_dots: Option<u16>,
+}
+
+/// Kind of paper a printer feeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum MediaKind {
+    /// Continuous receipt roll.
+    Roll,
+}
+
+/// A built-in printer font.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrinterFont {
+    /// Font number used in printer commands.
+    pub index: u8,
+    /// Font name, e.g. `Font A`.
+    pub name: String,
+    /// Characters per line at normal size.
+    pub columns: u16,
+}
+
+/// A code page the printer can switch to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodePageSlot {
+    /// Slot number used in the select-code-page command.
+    pub slot: u8,
+    /// Code page name, e.g. `CP437`.
+    pub name: String,
+}
+
+/// Optional printer features.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Capabilities {
+    /// Barcodes via the original (function A) command form.
+    pub barcode_a: bool,
+    /// Barcodes via the extended (function B) command form.
+    pub barcode_b: bool,
+    /// Column-format bit images.
+    pub bit_image_column: bool,
+    /// Raster bit images.
+    pub bit_image_raster: bool,
+    /// The graphics command set.
+    pub graphics: bool,
+    /// High-density image modes.
+    pub high_density: bool,
+    /// Native QR codes.
+    pub qr: bool,
+    /// Native PDF417 codes.
+    pub pdf417: bool,
+    /// Full paper cut.
+    pub cut_full: bool,
+    /// Partial paper cut.
+    pub cut_partial: bool,
+    /// Cash drawer pulse via the standard command.
+    pub pulse_standard: bool,
+    /// Cash drawer pulse via the BEL character.
+    pub pulse_bel: bool,
+    /// Understands Star commands while in ESC/POS mode.
+    pub star_commands: bool,
+}
+
+impl Profile {
+    /// Characters per line for a font index, if the printer has that font.
+    pub fn columns(&self, font: u8) -> Option<u16> {
+        self.fonts
+            .iter()
+            .find(|candidate| candidate.index == font)
+            .map(|found| found.columns)
+    }
+}
+
+#[cfg(feature = "builtin-profiles")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileSet {
+    #[allow(dead_code)]
+    source: String,
+    profiles: Vec<Profile>,
+}
+
+#[cfg(feature = "builtin-profiles")]
+const BUILTIN_SETS: [&str; 1] = [include_str!("../data/profiles/generic.json")];
+
+/// All bundled profiles.
+///
+/// Parses the embedded data on every call; keep the result if you need it
+/// repeatedly.
+#[cfg(feature = "builtin-profiles")]
+pub fn builtin() -> Result<Vec<Profile>, Error> {
+    let mut all = Vec::new();
+    for set in BUILTIN_SETS {
+        let set: ProfileSet = serde_json::from_str(set)?;
+        all.extend(set.profiles);
+    }
+    Ok(all)
+}
+
+/// Looks up a bundled profile by id.
+#[cfg(feature = "builtin-profiles")]
+pub fn by_id(id: &str) -> Result<Profile, Error> {
+    builtin()?
+        .into_iter()
+        .find(|profile| profile.id == id)
+        .ok_or_else(|| Error::UnknownProfile(String::from(id)))
+}
