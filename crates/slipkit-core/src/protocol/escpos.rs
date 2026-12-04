@@ -73,9 +73,10 @@ pub(crate) const CODE128_SET_B: &[u8] = b"{B";
 /// long for the command's length field), when barcode data is not ASCII, or
 /// when text cannot be printed in the selected code page (the table that maps
 /// bytes to characters on the printer): the slot has no known table, a
-/// character has no mapping, or the text contains a control character such as
-/// a line break. Operations from [`to_ops`](crate::to_ops) for the same profile
-/// never need a missing capability.
+/// character has no mapping, the bytes decode back to different text, or the
+/// text contains a control character such as a line break. Operations from
+/// [`to_ops`](crate::to_ops) for the same profile never need a missing
+/// capability.
 pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
     let mut out = Vec::new();
     let mut code_page = 0;

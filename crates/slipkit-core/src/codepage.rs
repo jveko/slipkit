@@ -62,9 +62,14 @@ fn slot_table(profile: &Profile, slot: u8) -> Option<&'static dyn yore::CodePage
 /// Returns `None` when the slot is unknown or any character has no printable
 /// byte in that page. Characters that map to control bytes (below 0x20 or
 /// 0x7F) are rejected too: in a command stream they would be read as commands.
+/// A page is usable only when its bytes decode back to the same text, so a
+/// page with a many-to-one mapping never prints a different character.
 pub(crate) fn encode(profile: &Profile, slot: u8, text: &str) -> Option<Vec<u8>> {
     let bytes = slot_table(profile, slot)?.encode(text).ok()?;
     if bytes.iter().any(|&byte| byte < 0x20 || byte == 0x7F) {
+        return None;
+    }
+    if decode(profile, slot, &bytes) != text {
         return None;
     }
     Some(bytes.into_owned())
@@ -85,7 +90,7 @@ pub(crate) fn decode(profile: &Profile, slot: u8, bytes: &[u8]) -> String {
 /// Slot 0 comes first and falls back to CP437 when the profile omits it: the
 /// ESC/POS power-on page. The profile's other slots follow in order,
 /// deduplicated. A candidate qualifies when its slot maps to a table and every
-/// text encodes without control bytes.
+/// text encodes to printable bytes that decode back to the same text.
 pub(crate) fn choose(profile: &Profile, texts: &[&str]) -> Option<u8> {
     let mut candidates = Vec::new();
     candidates.push(0);
@@ -174,6 +179,18 @@ mod tests {
         let printer = profile(&[(0, "CP437")]);
         assert_eq!(encode(&printer, 0, "☺"), None, "CP437 puts ☺ at 0x01");
         assert_eq!(encode(&printer, 0, "a\nb"), None);
+    }
+
+    #[test]
+    fn a_page_that_decodes_differently_is_rejected() {
+        assert_eq!(encode(&profile(&[(0, "CP864")]), 0, "%"), None);
+        assert!(encode(&profile(&[(0, "CP437")]), 0, "abc").is_some());
+    }
+
+    #[test]
+    fn choose_falls_through_a_page_that_does_not_round_trip() {
+        let printer = profile(&[(0, "CP864"), (16, "CP1252")]);
+        assert_eq!(choose(&printer, &["%"]), Some(16));
     }
 
     #[test]
