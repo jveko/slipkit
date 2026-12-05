@@ -339,6 +339,24 @@ fn barcode_without_the_capability_is_unsupported() {
 }
 
 #[test]
+fn a_narrow_code_box_names_the_symbol_and_box_widths() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","style":{"width":30}}}"#
+        ),
+        "a barcode is 204 dots wide but its box is 30 dots"
+    );
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"row","style":{"width":100},"children":[
+                {"type":"qr","data":"hi","style":{"flex_shrink":1}}
+            ]}}"#
+        ),
+        "a QR code is 126 dots wide but its box is 100 dots"
+    );
+}
+
+#[test]
 fn image_needs_raster_output() {
     assert_eq!(
         unsupported_message(r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#),

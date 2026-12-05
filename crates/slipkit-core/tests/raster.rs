@@ -235,6 +235,7 @@ struct Stub {
     draws: Cell<usize>,
     content: Option<(usize, String)>,
     render: Option<String>,
+    wrong_size: bool,
 }
 
 impl Stub {
@@ -246,6 +247,7 @@ impl Stub {
             draws: Cell::new(0),
             content: None,
             render: None,
+            wrong_size: false,
         }
     }
 
@@ -259,6 +261,13 @@ impl Stub {
     fn render_failing(reason: &str) -> Self {
         Self {
             render: Some(String::from(reason)),
+            ..Self::new()
+        }
+    }
+
+    fn wrong_size() -> Self {
+        Self {
+            wrong_size: true,
             ..Self::new()
         }
     }
@@ -343,6 +352,14 @@ impl Rasterize for Stub {
                     });
                 }
             }
+        }
+        if self.wrong_size {
+            let height = if band.height > 1 {
+                band.height - 1
+            } else {
+                band.height + 1
+            };
+            return Ok(Bitmap::new(band.width, height).expect("band size"));
         }
         let mut bitmap = Bitmap::new(band.width, band.height).expect("band size");
         for y in 0..band.height {
@@ -437,9 +454,10 @@ fn a_band_taller_than_forty_eight_rows_is_chunked() {
     let heights: Vec<u16> = chunks.iter().map(|bitmap| bitmap.height()).collect();
     assert_eq!(heights, [48, 48, 48, 16]);
     assert!(
-        ops[4..].iter().all(|op| matches!(op, Op::Raster(_))),
+        ops[4..8].iter().all(|op| matches!(op, Op::Raster(_))),
         "chunks abut with no other op between them: {ops:?}"
     );
+    assert_eq!(ops[8], Op::FeedDots(10), "the last stride is fed");
 }
 
 #[test]
@@ -604,6 +622,30 @@ fn a_wide_divider_fill_is_measured_at_its_display_width() {
         }
     );
     assert_eq!(bands[0].width, 288);
+}
+
+fn geometry_order_error(image_first: bool) -> Error {
+    let image = r#"{"type":"image","data":"AA=="}"#;
+    let text = r#"{"type":"text","content":"xxxxxxxxxxxxxxxxxxxx","style":{"width":"12ch","wrap":false,"flex_shrink":0}}"#;
+    let children = if image_first {
+        format!("{image},{text}")
+    } else {
+        format!("{text},{image}")
+    };
+    let json = format!(r#"{{"schema":1,"root":{{"type":"row","children":[{children}]}}}}"#);
+    error_of(&json, &tm_t20iii())
+}
+
+#[test]
+fn a_fatal_text_error_wins_over_an_image_probe_error_in_either_order() {
+    for image_first in [true, false] {
+        match geometry_order_error(image_first) {
+            Error::Unsupported(message) => {
+                assert_eq!(message, "a text line is wider than its box");
+            }
+            other => panic!("expected the fatal text error, got {other:?}"),
+        }
+    }
 }
 
 #[test]
@@ -825,6 +867,22 @@ fn a_barcode_narrower_than_its_symbol_names_both_widths() {
     match error_of(json, &tm_t20iii()) {
         Error::Unsupported(message) => {
             assert_eq!(message, "a barcode is 204 dots wide but its box is 30 dots");
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_qr_narrower_than_its_symbol_names_both_widths() {
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"width":100},"children":[
+        {"type":"qr","data":"hi","style":{"flex_shrink":1}}
+    ]}}"#;
+    match error_of(json, &tm_t20iii()) {
+        Error::Unsupported(message) => {
+            assert_eq!(
+                message,
+                "a QR code is 126 dots wide but its box is 100 dots"
+            );
         }
         other => panic!("expected an unsupported error, got {other:?}"),
     }
@@ -1126,6 +1184,123 @@ fn document_strategy() -> impl Strategy<Value = Document> {
         })
 }
 
+/// Text the native one-cell path prints on TM-T20III.
+const NATIVE_TEXTS: &[&str] = &["A", "Hello", "Total 12.500", "1234"];
+
+fn native_style_strategy() -> impl Strategy<Value = Style> {
+    prop::sample::select(vec![
+        Style::default(),
+        Style {
+            align: Some(TextAlign::Right),
+            ..Style::default()
+        },
+        Style {
+            align: Some(TextAlign::Center),
+            size: Some([2, 2]),
+            ..Style::default()
+        },
+        Style {
+            bold: Some(true),
+            underline: Some(true),
+            ..Style::default()
+        },
+    ])
+}
+
+fn native_text_strategy() -> impl Strategy<Value = Node> {
+    (
+        prop::sample::select(NATIVE_TEXTS.to_vec()),
+        native_style_strategy(),
+    )
+        .prop_map(|(content, style)| {
+            Node::Text(Text {
+                content: content.to_owned(),
+                style,
+            })
+        })
+}
+
+fn native_content_strategy() -> impl Strategy<Value = Node> {
+    let text = native_text_strategy();
+    let divider = Just(Node::Divider(Divider {
+        fill: Some('='),
+        style: Style::default(),
+    }));
+    let qr = Just(Node::Qr(Qr {
+        data: String::from("hi"),
+        module: None,
+        ecc: None,
+        style: Style::default(),
+    }));
+    let barcode = Just(Node::Barcode(Barcode {
+        kind: BarcodeKind::Code128,
+        data: String::from("ABC"),
+        height: None,
+        hri: None,
+        style: Style::default(),
+    }));
+    prop_oneof![text, divider, qr, barcode]
+}
+
+fn fallback_content_strategy() -> impl Strategy<Value = Node> {
+    prop_oneof![
+        Just(Node::Text(Text {
+            content: String::from("漢字"),
+            style: Style::default(),
+        })),
+        Just(Node::Text(Text {
+            content: String::from("مرحبا"),
+            style: Style::default(),
+        })),
+        Just(Node::Image(Image {
+            data: String::from(LOGO),
+            width: None,
+            dither: None,
+            style: Style::default(),
+        })),
+    ]
+}
+
+fn native_document_strategy() -> impl Strategy<Value = Document> {
+    (
+        native_content_strategy(),
+        prop::collection::vec(
+            prop_oneof![native_content_strategy(), control_strategy()],
+            0..3,
+        ),
+    )
+        .prop_map(|(first, mut rest)| {
+            rest.insert(0, first);
+            Document::new(Node::Column(Container {
+                style: Style::default(),
+                children: rest,
+            }))
+        })
+}
+
+fn mixed_document_strategy() -> impl Strategy<Value = Document> {
+    (
+        native_text_strategy(),
+        fallback_content_strategy(),
+        prop::collection::vec(
+            prop_oneof![
+                native_content_strategy(),
+                fallback_content_strategy(),
+                control_strategy()
+            ],
+            0..3,
+        ),
+    )
+        .prop_map(|(native, fallback, mut rest)| {
+            rest.insert(0, fallback);
+            rest.insert(0, native);
+            Document::new(Node::Column(Container {
+                style: Style::default(),
+                children: rest,
+            }))
+        })
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 48,
@@ -1142,4 +1317,429 @@ proptest! {
         prop_assert_eq!(outcome(t20), outcome(p80));
         prop_assert_eq!(left.bands(), right.bands());
     }
+}
+
+fn auto_ops(json: &str, profile: &Profile) -> (Vec<Op>, Vec<Band>, usize) {
+    let document = document(json);
+    let stub = Stub::new();
+    let ops = to_ops_with(&document, profile, RenderMode::Auto, &stub).unwrap();
+    (ops, stub.bands(), stub.draws())
+}
+
+fn has_text(ops: &[Op], text: &str) -> bool {
+    ops.iter()
+        .any(|op| matches!(op, Op::Text(found) if found == text))
+}
+
+#[test]
+fn auto_draws_only_the_band_that_needs_a_bitmap() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"A"},
+        {"type":"text","content":"漢字"},
+        {"type":"text","content":"B"}
+    ]}}"#;
+    let (ops, bands, draws) = auto_ops(json, &tm_t20iii());
+
+    assert!(has_text(&ops, "A"));
+    assert!(has_text(&ops, "B"));
+    assert!(!has_text(&ops, "漢字"));
+    assert!(!has_text(&ops, "?"), "nothing is substituted");
+    assert_eq!(draws, 1);
+    assert_eq!(bands.len(), 1);
+    assert_eq!(rasters(&ops).len(), 1);
+    assert_eq!(
+        bands[0].parts[0],
+        Part::Text {
+            text: String::from("漢字"),
+            mode: TextMode::Cell,
+            x: 0,
+            y: 0,
+            width: 48,
+            height: 24,
+            align: TextAlign::Left,
+            size: [1, 1],
+            font: Font::A,
+            bold: false,
+        }
+    );
+}
+
+#[test]
+fn auto_draws_on_the_target_cells_and_profile() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"漢字","style":{"align":"right"}}}"#;
+    let document = document(json);
+    let stub = Stub::new();
+    let profile = tm_p80();
+    let ops = to_ops_with(&document, &profile, RenderMode::Auto, &stub).unwrap();
+
+    assert!(ops.iter().all(|op| !matches!(op, Op::Text(_))));
+    let bands = stub.bands();
+    assert_eq!(bands.len(), 1);
+    assert_eq!(bands[0].width, 552);
+    match &bands[0].parts[0] {
+        Part::Text { x, width, .. } => assert_eq!((*x, *width), (494, 52)),
+        other => panic!("expected a text part, got {other:?}"),
+    }
+    assert_eq!(
+        stub.profiles()[0].id,
+        "TM-P80",
+        "Auto draws with the target profile"
+    );
+}
+
+#[test]
+fn auto_right_aligned_ink_reaches_the_paper_edge_on_forty_two_columns() {
+    // Font A at 42 columns is 13 dots wide, so the grid reaches the 546-dot
+    // paper edge. The line box ends at 546 and the canvas rounds up to 552;
+    // only blank columns 546 to 551 pass the edge.
+    let json =
+        r#"{"schema":1,"root":{"type":"text","content":"e\u0301","style":{"align":"right"}}}"#;
+    for id in ["TM-T20II-42col", "TM-P80-42col"] {
+        let profile = profile::by_id(id).unwrap();
+        let document = document(json);
+        let stub = Stub::new();
+        let ops = to_ops_with(&document, &profile, RenderMode::Auto, &stub).unwrap();
+
+        let bands = stub.bands();
+        assert_eq!(bands[0].width, 552, "{id}");
+        match &bands[0].parts[0] {
+            Part::Text { x, width, .. } => assert_eq!((*x, *width), (533, 13), "{id}"),
+            other => panic!("expected a text part, got {other:?}"),
+        }
+
+        let bytes = escpos::encode(&ops, &profile).unwrap();
+        let header = bytes
+            .windows(4)
+            .position(|window| window == [0x1D, 0x76, 0x30, 0x00])
+            .expect("a GS v 0 command");
+        assert_eq!(
+            (bytes[header + 4], bytes[header + 5]),
+            (69, 0),
+            "{id} declares 69 bytes of width"
+        );
+    }
+}
+
+#[test]
+fn auto_draws_an_image_band() {
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+            {{"type":"text","content":"Hi"}},
+            {{"type":"image","data":"{LOGO}"}}
+        ]}}}}"#
+    );
+    let (ops, bands, draws) = auto_ops(&json, &tm_t20iii());
+
+    assert!(has_text(&ops, "Hi"));
+    assert_eq!(draws, 1);
+    assert!(matches!(bands[0].parts[0], Part::Image { .. }));
+    let rows: u16 = rasters(&ops).iter().map(|bitmap| bitmap.height()).sum();
+    assert_eq!(rows, 50);
+}
+
+#[test]
+fn auto_draws_shaped_text_that_a_code_page_could_encode() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"مرحبا"}}"#;
+    let (ops, bands, _) = auto_ops(json, &profile::by_id("TM-T88V").unwrap());
+
+    assert!(
+        ops.iter().all(|op| !matches!(op, Op::Text(_))),
+        "shaped text is never printed natively: {ops:?}"
+    );
+    assert_eq!(rasters(&ops).len(), 1);
+    match &bands[0].parts[0] {
+        Part::Text {
+            mode,
+            height,
+            width,
+            ..
+        } => {
+            assert_eq!(*mode, TextMode::Shaped);
+            assert_eq!((*height, *width), (30, 504));
+        }
+        other => panic!("expected a shaped text part, got {other:?}"),
+    }
+}
+
+#[test]
+fn auto_draws_text_that_no_code_page_encodes() {
+    let profile = bare(&[(0, "CP437")], raster_caps());
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Ж"}}"#;
+    let (ops, bands, _) = auto_ops(json, &profile);
+
+    assert!(ops.iter().all(|op| !matches!(op, Op::Text(_))));
+    assert_eq!(rasters(&ops).len(), 1);
+    assert_eq!(bands[0].parts.len(), 1);
+}
+
+#[test]
+fn a_percent_on_a_cp864_only_profile_is_drawn() {
+    let profile = bare(&[(0, "CP864")], raster_caps());
+    let (ops, _, _) = auto_ops(
+        r#"{"schema":1,"root":{"type":"text","content":"%"}}"#,
+        &profile,
+    );
+
+    assert!(ops.iter().all(|op| !matches!(op, Op::Text(_))));
+    assert_eq!(rasters(&ops).len(), 1);
+
+    let (ops, _, draws) = auto_ops(
+        r#"{"schema":1,"root":{"type":"text","content":"A"}}"#,
+        &profile,
+    );
+    assert!(has_text(&ops, "A"), "ASCII stays native");
+    assert_eq!(draws, 0);
+}
+
+#[test]
+fn a_character_that_is_not_one_cell_wide_is_drawn() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#;
+    let (ops, bands, _) = auto_ops(json, &tm_t20iii());
+
+    assert!(ops.iter().all(|op| !matches!(op, Op::Text(_))));
+    assert_eq!(rasters(&ops).len(), 1);
+    assert_eq!(
+        bands[0].parts[0],
+        Part::Text {
+            text: String::from("a\u{00AD}b"),
+            mode: TextMode::Cell,
+            x: 0,
+            y: 0,
+            width: 24,
+            height: 24,
+            align: TextAlign::Left,
+            size: [1, 1],
+            font: Font::A,
+            bold: false,
+        }
+    );
+}
+
+#[test]
+fn a_native_band_after_a_bitmap_reselects_the_code_page() {
+    // A selects a page, the raster band resets the selection, and B must
+    // select the same page again.
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"A"},
+        {"type":"text","content":"漢字"},
+        {"type":"text","content":"B"}
+    ]}}"#;
+    let (ops, _, _) = auto_ops(json, &tm_t20iii());
+
+    let first_raster = ops
+        .iter()
+        .position(|op| matches!(op, Op::Raster(_)))
+        .expect("a raster band");
+    assert!(
+        ops[..first_raster]
+            .iter()
+            .any(|op| matches!(op, Op::CodePage(_))),
+        "the first text band selects a page: {ops:?}"
+    );
+
+    let last_raster = ops
+        .iter()
+        .rposition(|op| matches!(op, Op::Raster(_)))
+        .expect("a raster band");
+    let tail = &ops[last_raster + 1..];
+    let page = tail
+        .iter()
+        .position(|op| matches!(op, Op::CodePage(_)))
+        .expect("the code page is selected again");
+    let text = tail
+        .iter()
+        .position(|op| matches!(op, Op::Text(found) if found == "B"))
+        .expect("the next text prints");
+    assert!(page < text, "the page comes before the text: {tail:?}");
+}
+
+#[test]
+fn a_bitmap_of_the_wrong_size_is_a_render_error() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let document = document(json);
+    let stub = Stub::wrong_size();
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Render(reason)) => {
+            assert_eq!(reason, "the rasterizer returned a different bitmap size");
+        }
+        other => panic!("expected a render error, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_empty_band_emits_no_ops_and_the_gap_is_fed() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":""},
+        {"type":"text","content":"Hi"}
+    ]}}"#;
+    let (ops, bands, draws) = raster_ops(json, &tm_t20iii());
+
+    assert_eq!(draws, 1, "the empty band is never drawn");
+    assert_eq!(bands.len(), 1);
+    assert_eq!(ops[4], Op::FeedDots(34), "the empty band advances nothing");
+    assert!(
+        matches!(ops[5], Op::Raster(_)),
+        "the raster chunk follows: {ops:?}"
+    );
+    assert_eq!(ops[6], Op::FeedDots(10), "the last stride is fed");
+}
+
+/// Asserts that no text is pending at any raster operation.
+fn check_pending_text(ops: &[Op]) -> Result<(), String> {
+    let mut pending = false;
+    for op in ops {
+        if matches!(op, Op::Raster(_)) && pending {
+            return Err(format!("text is pending before {op:?}"));
+        }
+        match op {
+            Op::Text(_) => pending = true,
+            Op::Init
+            | Op::LineFeed
+            | Op::FeedDots(_)
+            | Op::FeedLines(_)
+            | Op::Qr { .. }
+            | Op::Barcode { .. }
+            | Op::Raster(_) => pending = false,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 256,
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn no_text_is_pending_at_any_raster(document in mixed_document_strategy()) {
+        let stub = Stub::new();
+        if let Ok(ops) = to_ops_with(&document, &tm_t20iii(), RenderMode::Auto, &stub) {
+            prop_assert!(
+                ops.iter().any(|op| matches!(op, Op::Text(_))),
+                "the native text prints: {ops:?}"
+            );
+            prop_assert!(
+                !rasters(&ops).is_empty(),
+                "the fallback band is drawn after the text: {ops:?}"
+            );
+            if let Err(reason) = check_pending_text(&ops) {
+                prop_assert!(false, "{}", reason);
+            }
+        }
+        let stub = Stub::new();
+        if let Ok(ops) = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+            prop_assert!(
+                !rasters(&ops).is_empty(),
+                "Raster mode draws the content: {ops:?}"
+            );
+            if let Err(reason) = check_pending_text(&ops) {
+                prop_assert!(false, "{}", reason);
+            }
+        }
+    }
+
+    #[test]
+    fn auto_matches_the_native_encoder_and_never_draws(document in native_document_strategy()) {
+        let profile = tm_t20iii();
+        let native = slipkit_core::to_ops(&document, &profile, RenderMode::Auto);
+        let Ok(native_ops) = native else { return Ok(()) };
+        prop_assert!(
+            native_ops.iter().any(|op| matches!(
+                op,
+                Op::Text(_) | Op::Qr { .. } | Op::Barcode { .. }
+            )),
+            "the document prints content: {native_ops:?}"
+        );
+        let stub = Stub::new();
+        let drawn = to_ops_with(&document, &profile, RenderMode::Auto, &stub);
+
+        prop_assert_eq!(outcome(drawn), Outcome::Ops(native_ops.clone()));
+        prop_assert_eq!(stub.draws(), 0);
+        let bytes = escpos::encode(&native_ops, &profile).unwrap();
+        prop_assert_eq!(
+            slipkit_core::encode(&document, &profile, RenderMode::Auto).unwrap(),
+            bytes
+        );
+    }
+}
+
+/// Total paper advance in dots at 203 dpi.
+fn printed_dots(ops: &[Op]) -> u32 {
+    let mut spacing = 34; // 1/6 inch at 203 dpi
+    let mut total = 0;
+    for op in ops {
+        match op {
+            Op::LineSpacing(value) => spacing = u32::from(*value),
+            Op::LineSpacingDefault => spacing = 34,
+            Op::LineFeed => total += spacing,
+            Op::FeedLines(lines) => total += u32::from(*lines) * spacing,
+            Op::FeedDots(dots) => total += u32::from(*dots),
+            Op::Raster(bitmap) => total += u32::from(bitmap.height()),
+            _ => {}
+        }
+    }
+    total
+}
+
+#[test]
+fn native_and_raster_agree_on_the_paper_used_at_the_end() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Total\n"}}"#;
+    let document = document(json);
+    let profile = tm_t20iii();
+    let native = slipkit_core::to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let stub = Stub::new();
+    let raster = to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+
+    assert_eq!(printed_dots(&native), 68);
+    assert_eq!(printed_dots(&raster), 68);
+    assert_eq!(rasters(&raster).len(), 1);
+    assert!(
+        raster.contains(&Op::FeedDots(44)),
+        "the trailing empty line is fed: {raster:?}"
+    );
+}
+
+#[test]
+fn a_document_that_ends_in_a_cut_is_not_fed_twice() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"Total\n"},
+        {"type":"cut","mode":"partial"}
+    ]}}"#;
+    let document = document(json);
+    let profile = tm_t20iii();
+    let native = slipkit_core::to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let stub = Stub::new();
+    let raster = to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+
+    assert_eq!(printed_dots(&native), printed_dots(&raster));
+    let feeds: Vec<&Op> = raster
+        .iter()
+        .filter(|op| matches!(op, Op::FeedDots(_)))
+        .collect();
+    assert_eq!(feeds, [&Op::FeedDots(44)], "paper is fed once: {raster:?}");
+    let feed = raster
+        .iter()
+        .position(|op| matches!(op, Op::FeedDots(44)))
+        .expect("the trailing feed");
+    let cut = raster
+        .iter()
+        .position(|op| matches!(op, Op::Cut(_)))
+        .expect("the cut");
+    assert!(feed < cut, "the feed comes before the cut: {raster:?}");
+}
+
+#[test]
+fn auto_also_feeds_a_drawn_last_band_to_its_layout_bottom() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"漢字\n"}}"#;
+    let profile = tm_t20iii();
+    let (ops, _, draws) = auto_ops(json, &profile);
+
+    assert_eq!(draws, 1);
+    assert!(
+        ops.contains(&Op::FeedDots(44)),
+        "the drawn band feeds its empty line: {ops:?}"
+    );
+    assert_eq!(printed_dots(&ops), 68);
 }

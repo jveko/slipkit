@@ -30,7 +30,7 @@ use crate::protocol::{Bitmap, Op};
 use crate::text::needs_shaping;
 
 /// Rows in one printed raster chunk.
-pub(crate) const CHUNK_ROWS: u16 = 48;
+const CHUNK_ROWS: u16 = 48;
 
 /// Draws bands into bitmaps.
 ///
@@ -256,6 +256,80 @@ pub(crate) struct CellLine {
     pub cells: u32,
 }
 
+/// Checks the geometry that is fatal for any content leaf.
+///
+/// A text line must fit its box and grid, except that a shaped line is checked
+/// only through its box right edge. An image, QR code or barcode box must fit
+/// the grid, and a code box must hold its natural symbol width.
+pub(crate) fn check_geometry(
+    placed: &PlacedLeaf<'_>,
+    profile: &Profile,
+    grid: u16,
+) -> Result<(), Error> {
+    match placed.node {
+        Node::Text(_) => check_text_geometry(placed, profile, grid),
+        Node::Image(_) => {
+            if u32::from(placed.width) > u32::from(grid) {
+                return Err(crate::lower::unsupported(
+                    "an image is wider than the print grid",
+                ));
+            }
+            Ok(())
+        }
+        Node::Qr(qr) => {
+            check_code_box(placed.width, u32::from(grid))?;
+            let ecc = qr.ecc.unwrap_or(Ecc::M);
+            let module = qr.module.unwrap_or(6);
+            check_symbol(
+                placed.width,
+                crate::layout::qr_size(&qr.data, ecc, module),
+                "a QR code",
+            )
+        }
+        Node::Barcode(barcode) => {
+            check_code_box(placed.width, u32::from(grid))?;
+            check_symbol(
+                placed.width,
+                crate::layout::barcode_width(barcode.kind, &barcode.data),
+                "a barcode",
+            )
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Checks the text geometry that is fatal in both the native and raster path.
+///
+/// A cell text line must fit its box and the print grid. A shaped leaf is
+/// checked only for its box right edge: a shaped line wider than its box is a
+/// content error from the rasterizer, never a fatal cell overflow. Dividers and
+/// other leaves are always valid here.
+pub(crate) fn check_text_geometry(
+    placed: &PlacedLeaf<'_>,
+    profile: &Profile,
+    grid: u16,
+) -> Result<(), Error> {
+    let Node::Text(text) = placed.node else {
+        return Ok(());
+    };
+    if needs_shaping(&text.content) {
+        if u32::from(placed.x) + u32::from(placed.width) > u32::from(grid) {
+            return Err(crate::lower::unsupported(
+                "a text line is wider than the print grid",
+            ));
+        }
+        return Ok(());
+    }
+    let cell_width = u32::from(profile.cell(placed.style.font).width);
+    let grid_cells = u32::from(grid) / cell_width;
+    for line in &placed.lines {
+        if !line.is_empty() {
+            cell_line(placed, line, cell_width, grid_cells)?;
+        }
+    }
+    Ok(())
+}
+
 /// Places one cell text line on the grid or reports why it cannot fit.
 ///
 /// The line starts at the snapped box edge and moves in by the alignment
@@ -331,7 +405,14 @@ pub(crate) fn emit_band(
     }
 
     let grid = u32::from(laid.width);
+    // Fatal geometry runs over every member before any probe or drawing, so
+    // member order cannot change which error is reported.
+    for &index in members {
+        check_geometry(&laid.leaves[index], draw_profile, laid.width)?;
+    }
+
     let mut dividers: Vec<String> = Vec::new();
+    // A divider fill string index, its first cell and its width in dots.
     let mut divider_of: Vec<Option<(usize, u32, u32)>> = alloc_none(members.len());
     let mut images: Vec<Vec<u8>> = Vec::new();
     let mut image_of: Vec<Option<usize>> = alloc_none(members.len());
@@ -339,23 +420,6 @@ pub(crate) fn emit_band(
     for (slot, &index) in members.iter().enumerate() {
         let placed = &laid.leaves[index];
         match placed.node {
-            Node::Text(text) => {
-                if needs_shaping(&text.content) {
-                    if u32::from(placed.x) + u32::from(placed.width) > grid {
-                        return Err(crate::lower::unsupported(
-                            "a text line is wider than the print grid",
-                        ));
-                    }
-                } else {
-                    let cell_width = u32::from(draw_profile.cell(placed.style.font).width);
-                    let grid_cells = grid / cell_width;
-                    for line in &placed.lines {
-                        if !line.is_empty() {
-                            cell_line(placed, line, cell_width, grid_cells)?;
-                        }
-                    }
-                }
-            }
             Node::Divider(divider) => {
                 let cell_width = u32::from(draw_profile.cell(placed.style.font).width);
                 let grid_cells = grid / cell_width;
@@ -377,7 +441,6 @@ pub(crate) fn emit_band(
                 }
             }
             Node::Image(image) => {
-                check_box(placed.width, grid)?;
                 let bytes = crate::image::decode(&image.data)
                     .ok_or_else(|| invalid_data(document, placed.node, "must be base64"))?;
                 if crate::image::probe(&bytes).is_none() {
@@ -390,25 +453,7 @@ pub(crate) fn emit_band(
                 image_of[slot] = Some(images.len());
                 images.push(bytes);
             }
-            Node::Qr(qr) => {
-                check_box(placed.width, grid)?;
-                let ecc = qr.ecc.unwrap_or(Ecc::M);
-                let module = qr.module.unwrap_or(6);
-                check_symbol(
-                    placed.width,
-                    crate::layout::qr_size(&qr.data, ecc, module),
-                    "a QR code",
-                )?;
-            }
-            Node::Barcode(barcode) => {
-                check_box(placed.width, grid)?;
-                check_symbol(
-                    placed.width,
-                    crate::layout::barcode_width(barcode.kind, &barcode.data),
-                    "a barcode",
-                )?;
-            }
-            _ => unreachable!("bands hold content leaves only"),
+            _ => {}
         }
     }
 
@@ -666,8 +711,8 @@ fn repeat(fill: char, count: u32) -> String {
     core::iter::repeat_n(fill, usize::try_from(count).unwrap_or(usize::MAX)).collect()
 }
 
-/// Rejects a content box wider than the print grid.
-fn check_box(width: u16, grid: u32) -> Result<(), Error> {
+/// Rejects a code box wider than the print grid.
+fn check_code_box(width: u16, grid: u32) -> Result<(), Error> {
     if u32::from(width) > grid {
         return Err(crate::lower::unsupported(crate::lower::CODE_ALIGNMENT));
     }
