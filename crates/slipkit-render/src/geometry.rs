@@ -36,13 +36,25 @@ pub struct Rect {
     pub height: u32,
 }
 
-/// Ink of one shaped line above and below its baseline, in dots.
+/// Ink of one shaped line around its origin, in dots.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ShapedInk {
     /// Ink above the baseline in dots.
     pub above: u16,
     /// Ink below the baseline in dots.
     pub below: u16,
+    /// Ink left of the line origin in dots.
+    ///
+    /// A glyph whose mask reaches past the start of the line, for example
+    /// through a negative side bearing, counts here. Inverted text fills its
+    /// box and has no ink outside it, so both horizontal extents are zero.
+    pub left: u16,
+    /// Ink past the last advance dot on the right, in dots.
+    ///
+    /// The line advance covers the columns `0..advance`; ink that reaches the
+    /// column after it counts here. The doubled bold strike counts when it is
+    /// the right-most black dot.
+    pub right: u16,
 }
 
 /// Options for shaped text drawing.

@@ -25,6 +25,13 @@ Noto Naskh Arabic
   Used for: the shaped-text test fixture in
   crates/slipkit-render/testdata/.
 
+M PLUS 1 Code
+  https://github.com/coz-m/MPLUS_FONTS
+  Copyright 2021 The M+ FONTS Project Authors
+  Licensed under the SIL Open Font License, Version 1.1
+  Used for: the CJK text test fixture in
+  crates/slipkit-render/testdata/.
+
 Unicode Character Database
   https://www.unicode.org/Public/18.0.0/ucd/Scripts.txt
   Copyright 2026 Unicode, Inc.

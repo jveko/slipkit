@@ -1,7 +1,11 @@
-# Shaped-text test font
+# Test fonts
 
-`noto-naskh-arabic-subset.ttf` is a test fixture for shaped text. It ships with the crate
-as test data and is not linked into the library.
+These fonts are test fixtures. They ship with the crate as test data and are not linked
+into the library.
+
+## Shaped text
+
+`noto-naskh-arabic-subset.ttf` is a test fixture for shaped text.
 
 - Source: Noto Naskh Arabic, variable weight, from google/fonts at commit
   `4662aa00aa3cbe69de11428b65ead922c2ab9683`
@@ -25,6 +29,31 @@ python3 -m fontTools.subset NotoNaskhArabic-Regular.ttf \
   font places them.
 - License: SIL Open Font License 1.1, `OFL-NotoNaskhArabic.txt` in this directory.
   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic).
+
+`SOURCE_DATE_EPOCH=0` fixes the `head.modified` field, so the subset command reproduces the
+sha256 above.
+
+## CJK text
+
+`mplus1code-cjk-subset.otf` is a test fixture for Han and kana glyph fallback.
+
+- Source: M PLUS 1 Code Regular from coz-m/MPLUS_FONTS at commit
+  `30f3f37e5291142fc55e94e7a9597237c118f0f0`
+  (`https://github.com/coz-m/MPLUS_FONTS/raw/30f3f37e5291142fc55e94e7a9597237c118f0f0/fonts/MPLUS1Code/otf/MPLUS1Code-Regular.otf`).
+- Source sha256: `3cb3f3570f3c44c0794f99f121067553c6aa86697f4cb37162e21eaf90a6ebef`.
+- Subset command, with fontTools 4.69.1:
+
+```sh
+export SOURCE_DATE_EPOCH=0
+python3 -m fontTools.subset MPLUS1Code-Regular.otf \
+    --text="漢字あいうえおアイウエオ" \
+    --output-file=mplus1code-cjk-subset.otf
+```
+
+- Subset sha256: `81ecbfa692cbec4c7ca8f8b545f8156e178b0bce4b19b6060127ef6bdcb22367`.
+- Size: 3624 bytes, 12 cmap entries, 1000 units per em.
+- License: SIL Open Font License 1.1, `OFL-MPLUS1Code.txt` in this directory.
+  Copyright 2021 The M+ FONTS Project Authors (https://github.com/coz-m/MPLUS_FONTS).
 
 `SOURCE_DATE_EPOCH=0` fixes the `head.modified` field, so the subset command reproduces the
 sha256 above.

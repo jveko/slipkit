@@ -1,5 +1,6 @@
 //! Cell-grid text drawing.
 
+use cosmic_text::SwashContent;
 use slipkit_core::Profile;
 use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
 use slipkit_core::profile::Cell;
@@ -489,13 +490,19 @@ impl Painter {
         scaled.clamp(0, i64::from(line_height)) as u16
     }
 
-    /// Measures the greatest ink above and below the baseline, in dots.
+    /// Measures the greatest ink around the line origin, in dots.
     ///
-    /// The result is the bounding box of the same glyph images the draw plots,
-    /// so text whose ink fits its box draws without clipping. Only images with
-    /// nonzero width and height count, and a blank glyph contributes nothing.
-    /// A non-blank glyph with no image is an error, because its ink would go
-    /// unmeasured. The vertical magnification scales the result.
+    /// The vertical extents are the bounding box of the same glyph images the
+    /// draw plots, so text whose ink fits its box draws without clipping. Only
+    /// images with nonzero width and height count, and a blank glyph
+    /// contributes nothing. The horizontal extents come from the mask columns
+    /// the draw plots, that is only pixels whose alpha is at least 128, so
+    /// anti-aliasing that never prints does not count as ink. A glyph with no
+    /// plotted pixel contributes no horizontal extents. A non-blank glyph with
+    /// no image is an error, because its ink would go unmeasured. The vertical
+    /// magnification scales the vertical extents and the horizontal
+    /// magnification scales the horizontal ones. Inverted text fills its box,
+    /// so its horizontal extents are zero.
     ///
     /// # Errors
     ///
@@ -509,9 +516,12 @@ impl Painter {
     ) -> Result<ShapedInk, Error> {
         let cell = profile.cell(style.font);
         let px = self.cell_px(cell);
+        let scale_x = u32::from(style.size[0].clamp(1, 8));
         let scale_y = u32::from(style.size[1].clamp(1, 8));
         let mut above = 0u32;
         let mut below = 0u32;
+        let mut left = 0u32;
+        let mut right = 0u32;
         let mut seen = false;
         {
             let mut state = self.state.borrow_mut();
@@ -519,6 +529,7 @@ impl Painter {
             let buffer = shape_buffer(&mut state.fonts, &primary, text, px, f32::from(cell.height));
             let state = &mut *state;
             for run in buffer.layout_runs() {
+                let advance = (run.line_w * scale_x as f32).ceil() as i64;
                 for glyph in run.glyphs {
                     let blank = glyph_is_blank(run.text, glyph.start, glyph.end);
                     let physical = glyph.physical((0.0, 0.0), 1.0);
@@ -545,6 +556,43 @@ impl Painter {
                     if bottom > 0 {
                         below = below.max(u32::try_from(bottom).unwrap_or(u32::MAX));
                     }
+                    if !style.invert {
+                        let (step, alpha_offset) = match image.content {
+                            SwashContent::Mask => (1, 0),
+                            SwashContent::Color | SwashContent::SubpixelMask => (4, 3),
+                        };
+                        let mask_width = image.placement.width as usize;
+                        let mut first: Option<usize> = None;
+                        let mut last: Option<usize> = None;
+                        for row in 0..image.placement.height as usize {
+                            for column in 0..mask_width {
+                                let pixel = row * mask_width + column;
+                                let Some(&alpha) = image.data.get(pixel * step + alpha_offset)
+                                else {
+                                    continue;
+                                };
+                                if alpha < 128 {
+                                    continue;
+                                }
+                                first = Some(first.map_or(column, |value| value.min(column)));
+                                last = Some(last.map_or(column, |value| value.max(column)));
+                            }
+                        }
+                        if let (Some(first), Some(last)) = (first, last) {
+                            let base = i64::from(physical.x) + i64::from(image.placement.left);
+                            let start = (base + i64::from(first as u32)) * i64::from(scale_x);
+                            let mut end = (base + i64::from(last as u32) + 1) * i64::from(scale_x);
+                            if style.bold {
+                                end += 1;
+                            }
+                            if start < 0 {
+                                left = left.max(u32::try_from(-start).unwrap_or(u32::MAX));
+                            }
+                            if end > advance {
+                                right = right.max(u32::try_from(end - advance).unwrap_or(u32::MAX));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -556,6 +604,8 @@ impl Painter {
         Ok(ShapedInk {
             above: above.min(u32::from(u16::MAX)) as u16,
             below: below.min(u32::from(u16::MAX)) as u16,
+            left: left.min(u32::from(u16::MAX)) as u16,
+            right: right.min(u32::from(u16::MAX)) as u16,
         })
     }
 }

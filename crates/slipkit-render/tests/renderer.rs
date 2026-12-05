@@ -612,3 +612,28 @@ fn png_pixels_match_the_bitmap() {
         }
     }
 }
+
+#[test]
+fn text_mode_setup_ops_decode_and_do_not_change_the_picture() {
+    let profile = profile_by_id("TM-T88V");
+    let plain = [
+        Op::Init,
+        Op::Text(String::from("A")),
+        Op::LineFeed,
+        Op::Text(String::from("B")),
+    ];
+    let setup = [
+        Op::Init,
+        Op::KanjiMode(true),
+        Op::InternationalCharacterSet(15),
+        Op::Text(String::from("A")),
+        Op::LineFeed,
+        Op::Text(String::from("B")),
+    ];
+    let bytes = escpos::encode(&setup, &profile).unwrap();
+    assert_eq!(escpos::decode(&bytes, &profile), setup);
+    assert_eq!(
+        render(&plain, &profile).unwrap().data(),
+        render(&setup, &profile).unwrap().data()
+    );
+}

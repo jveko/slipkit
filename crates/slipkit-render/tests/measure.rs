@@ -262,10 +262,50 @@ fn ink_pins_match_the_full_font() {
             painter
                 .shaped_ink(text, &style(font), &profile)
                 .expect("the fixture rasterizes every glyph"),
-            ShapedInk { above, below },
+            ShapedInk {
+                above,
+                below,
+                ..ShapedInk::default()
+            },
             "{text:?} font {font:?}"
         );
     }
+}
+
+#[test]
+fn ink_counts_past_the_line_advance_on_its_own() {
+    let painter = Painter::new().unwrap();
+    let profile = profile();
+    let bold = TextStyle {
+        bold: true,
+        ..TextStyle::default()
+    };
+    // The bold strike of `#` reaches one dot past the advance.
+    let ink = painter.shaped_ink("#", &bold, &profile).unwrap();
+    assert_eq!(
+        ink,
+        ShapedInk {
+            above: 13,
+            below: 0,
+            left: 0,
+            right: 1
+        }
+    );
+    let plain = painter
+        .shaped_ink("#", &TextStyle::default(), &profile)
+        .unwrap();
+    assert_eq!(plain.right, 0);
+    assert_eq!(plain.left, 0);
+}
+
+#[test]
+fn a_space_adds_no_sideways_ink() {
+    let painter = Painter::new().unwrap();
+    let profile = profile();
+    let ink = painter
+        .shaped_ink(" ", &TextStyle::default(), &profile)
+        .unwrap();
+    assert_eq!((ink.left, ink.right), (0, 0));
 }
 
 #[test]
@@ -280,21 +320,24 @@ fn ink_counts_above_and_below_the_baseline_separately() {
         full,
         ShapedInk {
             above: 13,
-            below: 6
+            below: 6,
+            ..ShapedInk::default()
         }
     );
     assert_eq!(
         word,
         ShapedInk {
             above: 13,
-            below: 4
+            below: 4,
+            ..ShapedInk::default()
         }
     );
     assert_eq!(
         marks,
         ShapedInk {
             above: 14,
-            below: 4
+            below: 4,
+            ..ShapedInk::default()
         }
     );
     assert!(
