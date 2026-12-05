@@ -198,7 +198,7 @@ pub(super) fn taffy_style(
 }
 
 /// Estimates the symbol width of a barcode in dots.
-fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
+pub(crate) fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
     let chars = u32::try_from(data.chars().count()).unwrap_or(u32::MAX);
     let modules = match kind {
         BarcodeKind::Upca | BarcodeKind::Ean13 => 95,
@@ -218,7 +218,7 @@ fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
 }
 
 /// Returns the side length of a square QR symbol in dots.
-fn qr_size(data: &str, ecc: Ecc, module: u8) -> u16 {
+pub(crate) fn qr_size(data: &str, ecc: Ecc, module: u8) -> u16 {
     let modules = crate::qr::modules_per_side(ecc, data.len());
     u32::from(module)
         .saturating_mul(u32::from(modules))

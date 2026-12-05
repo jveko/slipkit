@@ -34,6 +34,8 @@
 mod measure;
 mod style;
 
+pub(crate) use style::{barcode_width, qr_size};
+
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;

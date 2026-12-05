@@ -30,10 +30,11 @@ use unicode_width::UnicodeWidthChar;
 use crate::Document;
 use crate::Error;
 use crate::codepage;
-use crate::layout::{self, PlacedLeaf, TextStyle, display_width};
+use crate::layout::{self, PlacedLeaf, TextStyle};
 use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
+use crate::raster::{Rasterize, drawing_profile};
 
 /// Selects how a document becomes printer commands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -41,14 +42,20 @@ use crate::protocol::Op;
 pub enum RenderMode {
     /// Prints each part natively when the profile supports it.
     ///
-    /// Parts the native command set cannot express make [`to_ops`] return
-    /// [`Error::Unsupported`].
+    /// A band the native command set cannot express is drawn as a bitmap when
+    /// a rasterizer is available, as with [`to_ops_with`]. Without one,
+    /// [`to_ops`] returns [`Error::Unsupported`]. Native text keeps the
+    /// profile's own cells and columns, so this mode's output depends on the
+    /// profile.
     #[default]
     Auto,
-    /// Draws the document as a bitmap of dots.
+    /// Draws every content band as a bitmap of dots.
     ///
-    /// Raster output is not implemented, so [`to_ops`] returns
-    /// [`Error::Unsupported`] for this mode.
+    /// The drawing profile removes the printer's font, code page and column
+    /// data, so equal media give equal raster bands whatever the brand. Cuts
+    /// and the cash drawer still follow the printer's capabilities. This mode
+    /// needs a rasterizer: [`to_ops`] returns [`Error::Unsupported`], and
+    /// [`to_ops_with`] draws the bands.
     Raster,
 }
 
@@ -124,23 +131,23 @@ impl Band {
 /// Values start at the defaults set by [`Op::Init`]. Text bands never emit
 /// [`Op::Align`] because runs and gaps place the text. The code page starts
 /// unknown because the power-on page is not trusted.
-struct State {
+pub(crate) struct State {
     /// Bold is active.
-    bold: bool,
+    pub(crate) bold: bool,
     /// Underline is active.
-    underline: bool,
+    pub(crate) underline: bool,
     /// White-on-black is active.
-    invert: bool,
+    pub(crate) invert: bool,
     /// Character magnification.
-    size: [u8; 2],
+    pub(crate) size: [u8; 2],
     /// Selected font.
-    font: Font,
+    pub(crate) font: Font,
     /// Selected line justification.
-    align: TextAlign,
+    pub(crate) align: TextAlign,
     /// Selected code page slot. `None` until one is set.
-    page: Option<u8>,
+    pub(crate) page: Option<u8>,
     /// Custom line advance. `None` means the printer default.
-    advance: Option<u8>,
+    pub(crate) advance: Option<u8>,
 }
 
 impl Default for State {
@@ -177,6 +184,9 @@ struct Run {
 /// document is validated first, because documents built in code bypass the
 /// checks [`Document::from_json`] performs.
 ///
+/// This function prints only with native commands. A band that needs a bitmap
+/// fails with [`Error::Unsupported`]; use [`to_ops_with`] to draw such bands.
+///
 /// # Errors
 ///
 /// Returns [`Error::Invalid`] or [`Error::Schema`] when validation fails.
@@ -186,10 +196,9 @@ struct Run {
 /// native commands. Examples are mixed fonts or sizes, a line wider than the
 /// grid, overlapping text, unencodable text, text with a character that is
 /// not one cell wide (such as a combining mark, a soft hyphen or a wide
-/// character), an image (images need raster output, which is not
-/// implemented), text in a script that needs shaping (shaping joins, reorders
-/// or mirrors letters, and the native command set cannot do that), and a QR
-/// code or barcode that the profile cannot print.
+/// character), an image, text in a script that needs shaping (shaping joins,
+/// reorders or mirrors letters, and the native command set cannot do that),
+/// and a QR code or barcode that the profile cannot print.
 ///
 /// # Examples
 ///
@@ -219,11 +228,110 @@ struct Run {
 /// # Ok::<(), slipkit_core::Error>(())
 /// ```
 pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Result<Vec<Op>, Error> {
+    lower(document, profile, mode, None)
+}
+
+/// Lowers `document` to the operations `profile` executes, drawing bands with
+/// `rasterizer`.
+///
+/// With [`RenderMode::Auto`], every band first tries the native commands. A
+/// band the printer cannot print exactly is described as a
+/// [`BandImage`](crate::raster::BandImage) and drawn through `rasterizer`, then
+/// printed as [`Op::Raster`] chunks. Native bands keep the profile's cells and
+/// columns, and a drawn band aligns with them.
+///
+/// With [`RenderMode::Raster`], every content band is drawn on the drawing
+/// profile, which keeps only the media.
+///
+/// A shaped text leaf is measured through `rasterizer`, which also implements
+/// [`TextMeasure`](crate::layout::TextMeasure).
+///
+/// # Errors
+///
+/// Returns the validation errors of [`to_ops`], plus [`Error::Invalid`] with
+/// the node path and field when the rasterizer reports that a part cannot be
+/// drawn, and [`Error::Render`] when it cannot draw at all. A band that needs
+/// raster output and a profile without raster graphics also fail with
+/// [`Error::Unsupported`].
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
+/// use slipkit_core::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
+/// use slipkit_core::protocol::Bitmap;
+/// use slipkit_core::raster::{BandImage, RasterError, Rasterize};
+/// use slipkit_core::{Document, RenderMode, to_ops_with};
+/// # struct Blank;
+/// # impl TextMeasure for Blank {
+/// #     fn measure_shaped(
+/// #         &self,
+/// #         _text: &str,
+/// #         _style: &TextStyle,
+/// #         _profile: &Profile,
+/// #         _fit: TextFit,
+/// #     ) -> MeasuredText {
+/// #         MeasuredText {
+/// #             width: 0,
+/// #             lines: Vec::new(),
+/// #             line_height: 0,
+/// #         }
+/// #     }
+/// # }
+/// # impl Rasterize for Blank {
+/// #     fn draw(&self, _profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+/// #         Ok(Bitmap::new(band.width, band.height).expect("band size"))
+/// #     }
+/// # }
+/// let profile = Profile {
+///     id: "example".into(),
+///     name: "Example".into(),
+///     vendor: "Example".into(),
+///     notes: String::new(),
+///     protocol: Protocol::EscPos,
+///     media: Media {
+///         kind: MediaKind::Roll,
+///         dpi: Some(203),
+///         width_mm: None,
+///         width_dots: Some(576),
+///     },
+///     fonts: Vec::new(),
+///     code_pages: Vec::new(),
+///     caps: Capabilities {
+///         bit_image_raster: true,
+///         ..Capabilities::default()
+///     },
+/// };
+/// let document = Document::from_json(
+///     r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#,
+/// )?;
+/// let ops = to_ops_with(&document, &profile, RenderMode::Raster, &Blank)?;
+/// assert!(ops.iter().any(|op| matches!(op, slipkit_core::protocol::Op::Raster(_))));
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+pub fn to_ops_with(
+    document: &Document,
+    profile: &Profile,
+    mode: RenderMode,
+    rasterizer: &dyn Rasterize,
+) -> Result<Vec<Op>, Error> {
+    lower(document, profile, mode, Some(rasterizer))
+}
+
+/// Lowers a document, drawing bands only when a rasterizer is present.
+fn lower(
+    document: &Document,
+    profile: &Profile,
+    mode: RenderMode,
+    rasterizer: Option<&dyn Rasterize>,
+) -> Result<Vec<Op>, Error> {
     document.validate()?;
 
     match mode {
-        RenderMode::Auto => {}
-        RenderMode::Raster => return Err(unsupported("raster output is not supported")),
+        RenderMode::Raster if rasterizer.is_none() => {
+            return Err(unsupported("raster output needs a rasterizer"));
+        }
+        _ => {}
     }
     if profile.protocol != Protocol::EscPos {
         return Err(unsupported("StarPRNT is not supported"));
@@ -244,7 +352,20 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
         },
     ];
 
-    let laid = layout::layout(document, profile);
+    let drawing = match (mode, rasterizer) {
+        (RenderMode::Raster, Some(_)) => Some(drawing_profile(profile)),
+        _ => None,
+    };
+    let laid = match rasterizer {
+        Some(rasterizer) if mode == RenderMode::Raster => layout::layout_with(
+            document,
+            drawing.as_ref().expect("drawing profile"),
+            rasterizer,
+        ),
+        Some(rasterizer) => layout::layout_with(document, profile, rasterizer),
+        None => layout::layout(document, profile),
+    };
+    let draw_profile = drawing.as_ref().unwrap_or(profile);
     let mut cursor = 0_u32;
     let mut state = State::default();
     for emission in collect_emissions(&laid.leaves) {
@@ -254,7 +375,22 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
         }
         match emission {
             Emission::Band(band) => {
-                let advance = emit_band(&mut ops, &laid, &band, profile, &mut state)?;
+                let advance = match rasterizer {
+                    Some(rasterizer) if mode == RenderMode::Raster => crate::raster::emit_band(
+                        &mut ops,
+                        &crate::raster::RasterBand {
+                            document,
+                            laid: &laid,
+                            top: band.top,
+                            members: &band.members,
+                            target: profile,
+                            draw_profile,
+                        },
+                        rasterizer,
+                        &mut state,
+                    )?,
+                    _ => emit_band(&mut ops, &laid, &band, profile, &mut state)?,
+                };
                 // A band starts at the later of its top edge and the cursor.
                 // Rounding a line to the next row can print past the band's
                 // bottom edge, so the next band starts from the cursor instead
@@ -456,11 +592,9 @@ fn emit_text_band(
     let mut fills: Vec<String> = Vec::new();
     for &index in &band.members {
         match laid.leaves[index].node {
-            Node::Text(_) => {
-                for line in &laid.leaves[index].lines {
-                    if crate::text::needs_shaping(line) {
-                        return Err(unsupported(COMPLEX_SCRIPT));
-                    }
+            Node::Text(text) => {
+                if crate::text::needs_shaping(&text.content) {
+                    return Err(unsupported(COMPLEX_SCRIPT));
                 }
             }
             Node::Divider(divider) => {
@@ -511,24 +645,11 @@ fn emit_text_band(
                     if line.is_empty() {
                         continue;
                     }
-                    let line_cells =
-                        u32::try_from(display_width(line)).unwrap_or(u32::MAX) * u32::from(size[0]);
-                    let box_cells = (u32::from(placed.width) / cell_width).max(1);
-                    if line_cells > box_cells {
-                        return Err(unsupported("a text line is wider than its box"));
-                    }
-                    let inset = match placed.style.align {
-                        TextAlign::Left => 0,
-                        TextAlign::Center => (box_cells - line_cells) / 2,
-                        TextAlign::Right => box_cells.saturating_sub(line_cells),
-                    };
-                    let column = snap(u32::from(placed.x), cell_width) + inset;
-                    if column > grid_cells || column + line_cells > grid_cells {
-                        return Err(unsupported("a text line is wider than the print grid"));
-                    }
+                    let placed_line =
+                        crate::raster::cell_line(placed, line, cell_width, grid_cells)?;
                     runs.push(Run {
-                        column,
-                        cells: line_cells,
+                        column: placed_line.column,
+                        cells: placed_line.cells,
                         text: line.clone(),
                         style: placed.style,
                     });
@@ -620,16 +741,28 @@ fn emit_code_band(
     let placed = &laid.leaves[index];
     let op = match placed.node {
         Node::Qr(qr) => {
+            let ecc = qr.ecc.unwrap_or(Ecc::M);
+            let module = qr.module.unwrap_or(6);
+            crate::raster::check_symbol(
+                placed.width,
+                crate::layout::qr_size(&qr.data, ecc, module),
+                "a QR code",
+            )?;
             if !profile.caps.qr {
                 return Err(unsupported("a QR code needs raster output on this printer"));
             }
             Op::Qr {
                 data: qr.data.clone(),
-                module: qr.module.unwrap_or(6),
-                ecc: qr.ecc.unwrap_or(Ecc::M),
+                module,
+                ecc,
             }
         }
         Node::Barcode(barcode) => {
+            crate::raster::check_symbol(
+                placed.width,
+                crate::layout::barcode_width(barcode.kind, &barcode.data),
+                "a barcode",
+            )?;
             if !profile.caps.barcode_b {
                 return Err(unsupported("a barcode needs raster output on this printer"));
             }
@@ -664,7 +797,8 @@ fn emit_code_band(
 }
 
 /// Error message for a code box the print grid cannot classify.
-const CODE_ALIGNMENT: &str = "a code is not left-, centered or right-aligned on the print grid";
+pub(crate) const CODE_ALIGNMENT: &str =
+    "a code is not left-, centered or right-aligned on the print grid";
 
 /// Classifies a code box as left, center or right on the native grid.
 ///
@@ -792,7 +926,7 @@ const COMPLEX_SCRIPT: &str = "text in a script that needs shaping needs raster o
 const NOT_ONE_CELL: &str = "text has characters that are not one cell wide";
 
 /// Integer round-half-up: `(value + unit / 2) / unit`.
-fn snap(value: u32, unit: u32) -> u32 {
+pub(crate) fn snap(value: u32, unit: u32) -> u32 {
     (value + unit / 2) / unit
 }
 
@@ -840,13 +974,19 @@ fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) {
 }
 
 /// Builds an unsupported-feature error.
-fn unsupported(message: &str) -> Error {
+pub(crate) fn unsupported(message: &str) -> Error {
     Error::Unsupported(String::from(message))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{advance_cursor, snap};
+    use super::{State, advance_cursor, snap};
+    use crate::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
+    use crate::model::TextAlign;
+    use crate::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
+    use crate::protocol::Bitmap;
+    use crate::raster::{BandImage, RasterError, Rasterize};
+    use alloc::string::String;
 
     #[test]
     fn half_row_offsets_round_up() {
@@ -862,5 +1002,84 @@ mod tests {
         assert_eq!(advance_cursor(60, 45, 30), 90);
         // A control never adds height, so it only keeps the cursor in place.
         assert_eq!(advance_cursor(60, 45, 0), 60);
+    }
+
+    struct Marker;
+
+    impl TextMeasure for Marker {
+        fn measure_shaped(
+            &self,
+            text: &str,
+            _style: &TextStyle,
+            _profile: &Profile,
+            _fit: TextFit,
+        ) -> MeasuredText {
+            MeasuredText {
+                width: 12,
+                lines: alloc::vec![String::from(text)],
+                line_height: 26,
+            }
+        }
+    }
+
+    impl Rasterize for Marker {
+        fn draw(&self, _profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+            Ok(Bitmap::new(band.width, band.height).expect("band size"))
+        }
+    }
+
+    #[test]
+    fn a_raster_band_forces_left_alignment() {
+        let profile = Profile {
+            id: String::from("test"),
+            name: String::from("test"),
+            vendor: String::new(),
+            notes: String::new(),
+            protocol: Protocol::EscPos,
+            media: Media {
+                kind: MediaKind::Roll,
+                dpi: Some(203),
+                width_mm: None,
+                width_dots: Some(576),
+            },
+            fonts: alloc::vec::Vec::new(),
+            code_pages: alloc::vec::Vec::new(),
+            caps: Capabilities {
+                bit_image_raster: true,
+                ..Capabilities::default()
+            },
+        };
+        let document = crate::Document::new(crate::Node::Text(crate::model::Text {
+            content: String::from("Hi"),
+            style: Default::default(),
+        }));
+        let laid = crate::layout::layout(&document, &profile);
+        let mut ops = alloc::vec::Vec::new();
+        let mut state = State {
+            align: TextAlign::Right,
+            ..State::default()
+        };
+
+        let advance = crate::raster::emit_band(
+            &mut ops,
+            &crate::raster::RasterBand {
+                document: &document,
+                laid: &laid,
+                top: laid.leaves[0].y,
+                members: &[0],
+                target: &profile,
+                draw_profile: &profile,
+            },
+            &Marker,
+            &mut state,
+        )
+        .expect("raster band");
+
+        assert!(advance > 0);
+        assert_eq!(
+            ops.first(),
+            Some(&crate::protocol::Op::Align(TextAlign::Left))
+        );
+        assert_eq!(state.align, TextAlign::Left);
     }
 }

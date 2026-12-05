@@ -451,7 +451,7 @@ fn raster_mode_star_and_bad_dpi_are_unsupported() {
 
     let raster = to_ops(&empty, &tm_t88v(), RenderMode::Raster).unwrap_err();
     assert!(matches!(raster, Error::Unsupported(message)
-            if message == "raster output is not supported"));
+            if message == "raster output needs a rasterizer"));
 
     let star = profile_with(
         Capabilities::default(),

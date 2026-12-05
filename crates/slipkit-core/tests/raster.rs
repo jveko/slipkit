@@ -1,0 +1,1145 @@
+//! Raster lowering through a recording rasterizer.
+#![cfg(feature = "builtin-profiles")]
+
+use core::cell::{Cell, RefCell};
+
+use proptest::prelude::*;
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
+use slipkit_core::model::{
+    Barcode, BarcodeKind, Container, Cut, CutMode, Dither, Divider, Drawer, Ecc, Feed, Font, Hri,
+    Image, Justify, Length, Qr, Spacer, Style, Text, TextAlign,
+};
+use slipkit_core::profile::{
+    self, Capabilities, CodePageSlot, Media, MediaKind, Profile, Protocol,
+};
+use slipkit_core::protocol::escpos;
+use slipkit_core::protocol::{Bitmap, Op};
+use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
+use slipkit_core::{Document, Error, Node, RenderMode, to_ops_with};
+
+/// A 100x50 PNG.
+const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAAoElEQVR42mNgYGJl5+LhFxIRl5SRU1RR09TWMzA2s7C2dXBy9fDy9Q8KDY+KiU9MSc/MySssLqusrmtobu3o7p0waer0WXPnL1qyfNWa9Ru3bNu5Z9/Bw8dOnD534fLVG7fuPnj09PmrN+8/ffn+889/hlFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtYQ0SwBTq7FkZq8o7wAAAABJRU5ErkJggg==";
+
+fn tm_t20iii() -> Profile {
+    profile::by_id("TM-T20III").unwrap()
+}
+
+fn tm_p80() -> Profile {
+    profile::by_id("TM-P80").unwrap()
+}
+
+fn document(json: &str) -> Document {
+    Document::from_json(json).unwrap()
+}
+
+/// A bare ESC/POS profile with the given code pages and capabilities.
+fn bare(pages: &[(u8, &str)], caps: Capabilities) -> Profile {
+    Profile {
+        id: "test".into(),
+        name: "test".into(),
+        vendor: "test".into(),
+        notes: String::new(),
+        protocol: Protocol::EscPos,
+        media: Media {
+            kind: MediaKind::Roll,
+            dpi: Some(203),
+            width_mm: None,
+            width_dots: Some(576),
+        },
+        fonts: Vec::new(),
+        code_pages: pages
+            .iter()
+            .map(|(slot, name)| CodePageSlot {
+                slot: *slot,
+                name: String::from(*name),
+            })
+            .collect(),
+        caps,
+    }
+}
+
+fn raster_caps() -> Capabilities {
+    Capabilities {
+        bit_image_raster: true,
+        ..Capabilities::default()
+    }
+}
+
+/// One recorded band, owned so it outlives the borrowed document strings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Band {
+    width: u16,
+    height: u16,
+    parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Part {
+    Text {
+        text: String,
+        mode: TextMode,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+        align: TextAlign,
+        size: [u8; 2],
+        font: Font,
+        bold: bool,
+    },
+    Image {
+        data: Vec<u8>,
+        dither: Dither,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+    },
+    Qr {
+        data: String,
+        module: u8,
+        ecc: Ecc,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+    },
+    Barcode {
+        kind: BarcodeKind,
+        data: String,
+        bar_height: u8,
+        hri: Hri,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+    },
+}
+
+impl From<&BandImage<'_>> for Band {
+    fn from(band: &BandImage<'_>) -> Self {
+        Self {
+            width: band.width,
+            height: band.height,
+            parts: band.parts.iter().map(Part::from).collect(),
+        }
+    }
+}
+
+impl From<&BandPart<'_>> for Part {
+    fn from(part: &BandPart<'_>) -> Self {
+        match *part {
+            BandPart::Text {
+                text,
+                style,
+                mode,
+                x,
+                y,
+                width,
+                height,
+            } => Self::Text {
+                text: String::from(text),
+                mode,
+                x,
+                y,
+                width,
+                height,
+                align: style.align,
+                size: style.size,
+                font: style.font,
+                bold: style.bold,
+            },
+            BandPart::Image {
+                data,
+                dither,
+                x,
+                y,
+                width,
+                height,
+            } => Self::Image {
+                data: data.to_vec(),
+                dither,
+                x,
+                y,
+                width,
+                height,
+            },
+            BandPart::Qr {
+                data,
+                module,
+                ecc,
+                x,
+                y,
+                width,
+                height,
+            } => Self::Qr {
+                data: String::from(data),
+                module,
+                ecc,
+                x,
+                y,
+                width,
+                height,
+            },
+            BandPart::Barcode {
+                kind,
+                data,
+                bar_height,
+                hri,
+                x,
+                y,
+                width,
+                height,
+            } => Self::Barcode {
+                kind,
+                data: String::from(data),
+                bar_height,
+                hri,
+                x,
+                y,
+                width,
+                height,
+            },
+            _ => unreachable!("unknown band part"),
+        }
+    }
+}
+
+/// The profile one `draw` call received, owned for comparison.
+#[derive(Debug, Clone, PartialEq)]
+struct DrawProfile {
+    id: String,
+    fonts_empty: bool,
+    code_pages_empty: bool,
+    caps: Capabilities,
+    media: Media,
+}
+
+impl From<&Profile> for DrawProfile {
+    fn from(profile: &Profile) -> Self {
+        Self {
+            id: profile.id.clone(),
+            fonts_empty: profile.fonts.is_empty(),
+            code_pages_empty: profile.code_pages.is_empty(),
+            caps: profile.caps,
+            media: profile.media.clone(),
+        }
+    }
+}
+
+/// A rasterizer that records every band and draws one marker per row.
+struct Stub {
+    bitmaps: RefCell<Vec<(u16, u16, Vec<u8>)>>,
+    profiles: RefCell<Vec<DrawProfile>>,
+    bands: RefCell<Vec<Band>>,
+    draws: Cell<usize>,
+    content: Option<(usize, String)>,
+    render: Option<String>,
+}
+
+impl Stub {
+    fn new() -> Self {
+        Self {
+            bitmaps: RefCell::new(Vec::new()),
+            profiles: RefCell::new(Vec::new()),
+            bands: RefCell::new(Vec::new()),
+            draws: Cell::new(0),
+            content: None,
+            render: None,
+        }
+    }
+
+    fn failing(part: usize, reason: &str) -> Self {
+        Self {
+            content: Some((part, String::from(reason))),
+            ..Self::new()
+        }
+    }
+
+    fn render_failing(reason: &str) -> Self {
+        Self {
+            render: Some(String::from(reason)),
+            ..Self::new()
+        }
+    }
+
+    fn bands(&self) -> Vec<Band> {
+        self.bands.borrow().clone()
+    }
+
+    fn bitmaps(&self) -> Vec<(u16, u16, Vec<u8>)> {
+        self.bitmaps.borrow().clone()
+    }
+
+    fn profiles(&self) -> Vec<DrawProfile> {
+        self.profiles.borrow().clone()
+    }
+
+    fn draws(&self) -> usize {
+        self.draws.get()
+    }
+}
+
+impl TextMeasure for Stub {
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        _fit: TextFit,
+    ) -> MeasuredText {
+        let cell = profile.cell(style.font);
+        let char_width = u32::from(cell.width) * u32::from(style.size[0]);
+        let lines: Vec<String> = text.split('\n').map(String::from).collect();
+        let widest = lines
+            .iter()
+            .map(|line| display_width(line))
+            .max()
+            .unwrap_or(0);
+        let width = (widest as u32 * char_width).min(u32::from(u16::MAX)) as u16;
+        let reserve = cell.height + (cell.height / 12).max(1);
+        let line_height = u32::from(reserve) * u32::from(style.size[1]);
+        MeasuredText {
+            width,
+            lines,
+            line_height: line_height.min(u32::from(u16::MAX)) as u16,
+        }
+    }
+}
+
+impl Rasterize for Stub {
+    fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+        self.draws.set(self.draws.get() + 1);
+        self.profiles.borrow_mut().push(DrawProfile::from(profile));
+        self.bands.borrow_mut().push(Band::from(band));
+        if let Some((part, reason)) = &self.content {
+            return Err(RasterError::Content {
+                part: *part,
+                reason: reason.clone(),
+            });
+        }
+        if let Some(reason) = &self.render {
+            return Err(RasterError::Render(reason.clone()));
+        }
+        for (index, part) in band.parts.iter().enumerate() {
+            if let BandPart::Text {
+                text,
+                style,
+                mode: TextMode::Shaped,
+                width,
+                ..
+            } = part
+            {
+                let cell = profile.cell(style.font);
+                let dots = u32::from(display_width(text) as u16)
+                    * u32::from(cell.width)
+                    * u32::from(style.size[0]);
+                if dots > u32::from(*width) {
+                    return Err(RasterError::Content {
+                        part: index,
+                        reason: format!(
+                            "shaped text is {dots} dots wide but its box is {width} dots"
+                        ),
+                    });
+                }
+            }
+        }
+        let mut bitmap = Bitmap::new(band.width, band.height).expect("band size");
+        for y in 0..band.height {
+            bitmap.set(y % band.width, y, true);
+        }
+        self.bitmaps
+            .borrow_mut()
+            .push((band.width, band.height, bitmap.data().to_vec()));
+        Ok(bitmap)
+    }
+}
+
+/// Lowers `json` in raster mode and returns the ops, recorded bands and draws.
+fn raster_ops(json: &str, profile: &Profile) -> (Vec<Op>, Vec<Band>, usize) {
+    let document = document(json);
+    let stub = Stub::new();
+    let ops = to_ops_with(&document, profile, RenderMode::Raster, &stub).unwrap();
+    (ops, stub.bands(), stub.draws())
+}
+
+fn rasters(ops: &[Op]) -> Vec<&Bitmap> {
+    ops.iter()
+        .filter_map(|op| match op {
+            Op::Raster(bitmap) => Some(bitmap),
+            _ => None,
+        })
+        .collect()
+}
+
+fn error_of(json: &str, profile: &Profile) -> Error {
+    let document = document(json);
+    to_ops_with(&document, profile, RenderMode::Raster, &Stub::new()).unwrap_err()
+}
+
+#[test]
+fn raster_mode_draws_every_content_band() {
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+            {{"type":"text","content":"Hi"}},
+            {{"type":"divider","char":"="}},
+            {{"type":"image","data":"{LOGO}"}},
+            {{"type":"qr","data":"hi"}},
+            {{"type":"barcode","kind":"code128","data":"ABC"}}
+        ]}}}}"#
+    );
+    let (ops, bands, draws) = raster_ops(&json, &tm_t20iii());
+
+    assert_eq!(draws, 5, "one drawing pass per content band");
+    assert_eq!(bands.len(), 5);
+    assert!(bands.iter().all(|band| !band.parts.is_empty()));
+    assert!(
+        ops.iter().all(|op| !matches!(
+            op,
+            Op::Text(_) | Op::CodePage(_) | Op::Qr { .. } | Op::Barcode { .. }
+        )),
+        "raster mode emits no text or native code ops: {ops:?}"
+    );
+    assert!(!rasters(&ops).is_empty());
+}
+
+#[test]
+fn raster_mode_draws_on_the_media_only_profile() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let document = document(json);
+    let stub = Stub::new();
+    let target = tm_t20iii();
+    to_ops_with(&document, &target, RenderMode::Raster, &stub).unwrap();
+
+    let profiles = stub.profiles();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(
+        profiles[0],
+        DrawProfile {
+            id: String::new(),
+            fonts_empty: true,
+            code_pages_empty: true,
+            caps: Capabilities::default(),
+            media: target.media.clone(),
+        }
+    );
+}
+
+#[test]
+fn a_band_taller_than_forty_eight_rows_is_chunked() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"a\nb\nc\nd\ne"}}"#;
+    let (ops, bands, _) = raster_ops(json, &tm_t20iii());
+
+    assert_eq!(bands.len(), 1);
+    assert_eq!(bands[0].height, 160);
+    assert_eq!(bands[0].width, 16);
+    let chunks = rasters(&ops);
+    let heights: Vec<u16> = chunks.iter().map(|bitmap| bitmap.height()).collect();
+    assert_eq!(heights, [48, 48, 48, 16]);
+    assert!(
+        ops[4..].iter().all(|op| matches!(op, Op::Raster(_))),
+        "chunks abut with no other op between them: {ops:?}"
+    );
+}
+
+#[test]
+fn raster_chunks_carry_the_drawn_rows_in_order() {
+    // A 64-dot wide, 160-row band: 48 is not a multiple of the width, so a
+    // chunk sliced from row 0 cannot equal the rows it replaces.
+    let json =
+        r#"{"schema":1,"root":{"type":"text","content":"abcde\nabcde\nabcde\nabcde\nabcde"}}"#;
+    let document = document(json);
+    let stub = Stub::new();
+    let ops = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub).unwrap();
+
+    let drawn = stub.bitmaps();
+    assert_eq!(drawn.len(), 1);
+    let (width, height, data) = &drawn[0];
+    assert_eq!((*width, *height), (64, 160));
+
+    let chunks = rasters(&ops);
+    assert_eq!(chunks.len(), 4);
+    let mut joined = Vec::new();
+    for chunk in &chunks {
+        joined.extend_from_slice(chunk.data());
+    }
+    assert_eq!(&joined, data, "each chunk carries its own rows");
+}
+
+#[test]
+fn the_canvas_width_is_the_ink_extent_rounded_to_eight() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"abcde"}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    assert_eq!(bands[0].width, 64);
+    assert_eq!(
+        bands[0].parts.first(),
+        Some(&Part::Text {
+            text: String::from("abcde"),
+            mode: TextMode::Cell,
+            x: 0,
+            y: 0,
+            width: 60,
+            height: 24,
+            align: TextAlign::Left,
+            size: [1, 1],
+            font: Font::A,
+            bold: false,
+        })
+    );
+}
+
+#[test]
+fn the_canvas_width_rounds_ink_up_past_the_paper_edge() {
+    // A 590-dot paper gives a 588-dot grid, so the ink extent rounds up to
+    // 592. The last byte extends two blank columns past the paper edge, which
+    // the printer does not print.
+    let mut profile = bare(&[(0, "CP437")], raster_caps());
+    profile.media.width_dots = Some(590);
+    let json = r#"{"schema":1,"root":{"type":"text","content":"X","style":{"align":"right"}}}"#;
+    let (_, bands, _) = raster_ops(json, &profile);
+
+    assert_eq!(bands[0].width, 592);
+    match &bands[0].parts[0] {
+        Part::Text { x, width, .. } => {
+            assert_eq!((*x, *width), (576, 12));
+        }
+        other => panic!("expected a text part, got {other:?}"),
+    }
+}
+
+#[test]
+fn raster_mode_keeps_the_canonical_cells_on_forty_two_columns() {
+    let json =
+        r#"{"schema":1,"root":{"type":"text","content":"e\u0301","style":{"align":"right"}}}"#;
+    for id in ["TM-T20II-42col", "TM-P80-42col"] {
+        let (_, bands, _) = raster_ops(json, &profile::by_id(id).unwrap());
+
+        assert_eq!(bands[0].width, 544, "{id}");
+        match &bands[0].parts[0] {
+            Part::Text { x, width, .. } => assert_eq!((*x, *width), (528, 12), "{id}"),
+            other => panic!("expected a text part, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_canvas_height_is_the_part_bottom() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"a\nb"}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    assert_eq!(bands[0].height, 58);
+    assert_eq!(bands[0].parts.len(), 2);
+}
+
+#[test]
+fn a_blank_middle_line_keeps_the_stride_between_parts() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"a\n\nb"}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    let ys: Vec<u16> = bands[0]
+        .parts
+        .iter()
+        .map(|part| match part {
+            Part::Text { y, .. } => *y,
+            other => panic!("expected a text part, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(ys, [0, 68]);
+    assert_eq!(bands[0].height, 92);
+}
+
+#[test]
+fn a_band_too_tall_to_draw_is_a_render_error() {
+    // 1928 lines at a 34-dot stride put the last line box's bottom past
+    // 65535 dots, the largest band position.
+    let content = "a\\n".repeat(1927) + "a";
+    let json = format!(r#"{{"schema":1,"root":{{"type":"text","content":"{content}"}}}}"#);
+    match error_of(&json, &tm_t20iii()) {
+        Error::Render(reason) => assert_eq!(reason, "the page is too tall to draw"),
+        other => panic!("expected a render error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_divider_is_cell_text_of_the_fill_character() {
+    let json = r#"{"schema":1,"root":{"type":"divider","char":"="}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    assert_eq!(
+        bands[0].parts[0],
+        Part::Text {
+            text: "=".repeat(48),
+            mode: TextMode::Cell,
+            x: 0,
+            y: 0,
+            width: 576,
+            height: 24,
+            align: TextAlign::Left,
+            size: [1, 1],
+            font: Font::A,
+            bold: false,
+        }
+    );
+}
+
+#[test]
+fn a_wide_divider_fill_is_measured_at_its_display_width() {
+    let json = r#"{"schema":1,"root":{"type":"divider","char":"漢","style":{"width":300}}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    assert_eq!(
+        bands[0].parts[0],
+        Part::Text {
+            text: "漢".repeat(12),
+            mode: TextMode::Cell,
+            x: 0,
+            y: 0,
+            width: 288,
+            height: 24,
+            align: TextAlign::Left,
+            size: [1, 1],
+            font: Font::A,
+            bold: false,
+        }
+    );
+    assert_eq!(bands[0].width, 288);
+}
+
+#[test]
+fn a_profile_without_raster_graphics_is_unsupported() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let profile = bare(&[(0, "CP437")], Capabilities::default());
+    match error_of(json, &profile) {
+        Error::Unsupported(message) => assert_eq!(message, "no raster graphics on test"),
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_star_profile_stays_unsupported() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let profile = Profile {
+        protocol: Protocol::StarPrnt,
+        ..bare(&[(0, "CP437")], raster_caps())
+    };
+    match error_of(json, &profile) {
+        Error::Unsupported(message) => assert_eq!(message, "StarPRNT is not supported"),
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_dpi_outside_motion_units_is_unsupported() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let mut profile = bare(&[(0, "CP437")], raster_caps());
+    profile.media.dpi = Some(300);
+    match error_of(json, &profile) {
+        Error::Unsupported(message) => {
+            assert_eq!(message, "printer dpi does not fit the motion-unit command");
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_partial_cut_and_a_drawer_survive_raster_mode() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"Hi"},
+        {"type":"cut","mode":"partial"},
+        {"type":"drawer","pin":5}
+    ]}}"#;
+    let (ops, _, _) = raster_ops(json, &tm_t20iii());
+
+    assert!(ops.contains(&Op::Cut(CutMode::Partial)));
+    assert!(ops.contains(&Op::Drawer {
+        pin: 5,
+        on_ms: 100,
+        off_ms: 500,
+    }));
+}
+
+#[test]
+fn a_full_cut_becomes_partial_without_full_cut_support() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"Hi"},
+        {"type":"cut","mode":"full"}
+    ]}}"#;
+    let generic = profile::by_id("generic-80mm").unwrap();
+    let (ops, _, _) = raster_ops(json, &generic);
+
+    assert!(ops.contains(&Op::Cut(CutMode::Partial)));
+    assert!(!ops.contains(&Op::Cut(CutMode::Full)));
+}
+
+#[test]
+fn a_content_error_names_the_text_field() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let document = document(json);
+    let stub = Stub::failing(0, "no loaded font has a glyph for 'H'");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Invalid { path, reason }) => {
+            assert_eq!(path, "root.content");
+            assert_eq!(reason, "no loaded font has a glyph for 'H'");
+        }
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_content_error_names_the_data_field_of_an_image() {
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+            {{"type":"image","data":"{LOGO}"}},
+            {{"type":"text","content":"Hi"}}
+        ]}}}}"#
+    );
+    let document = document(&json);
+    let stub = Stub::failing(0, "image data is not a PNG or JPEG");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Invalid { path, reason }) => {
+            assert_eq!(path, "root.children[0].data");
+            assert_eq!(reason, "image data is not a PNG or JPEG");
+        }
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_content_error_names_the_second_part_of_a_band() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"Hi"},
+        {"type":"qr","data":"hi"}
+    ]}}"#;
+    let document = document(json);
+    let stub = Stub::failing(1, "no module fits");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Invalid { path, reason }) => {
+            assert_eq!(path, "root.children[1].data");
+            assert_eq!(reason, "no module fits");
+        }
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_content_error_names_the_char_field_of_a_divider() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"Hi"},
+        {"type":"divider","char":"="}
+    ]}}"#;
+    let document = document(json);
+    let stub = Stub::failing(1, "no glyph for '-'");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Invalid { path, reason }) => {
+            assert_eq!(path, "root.children[1].char");
+            assert_eq!(reason, "no glyph for '-'");
+        }
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_content_error_names_the_data_field_of_a_qr_code() {
+    let json = r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#;
+    let document = document(json);
+    let stub = Stub::failing(0, "no module fits");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Invalid { path, .. }) => assert_eq!(path, "root.data"),
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_content_error_names_the_data_field_of_a_barcode() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC"}}"#;
+    let document = document(json);
+    let stub = Stub::failing(0, "no bar fits");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Invalid { path, .. }) => assert_eq!(path, "root.data"),
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_part_index_past_the_band_is_a_render_error() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let document = document(json);
+    let stub = Stub::failing(7, "no glyph");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Render(reason)) => {
+            assert_eq!(reason, "the rasterizer reported a part that does not exist");
+        }
+        other => panic!("expected a render error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_render_error_is_a_render_error() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let document = document(json);
+    let stub = Stub::render_failing("no font is loaded");
+    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        Err(Error::Render(reason)) => assert_eq!(reason, "no font is loaded"),
+        other => panic!("expected a render error, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_image_that_is_not_png_or_jpeg_is_invalid_even_at_zero_height() {
+    let json = r#"{"schema":1,"root":{"type":"image","data":"AA=="}}"#;
+    match error_of(json, &tm_t20iii()) {
+        Error::Invalid { path, reason } => {
+            assert_eq!(path, "root.data");
+            assert_eq!(reason, "image data is not a PNG or JPEG");
+        }
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn ink_past_the_media_names_the_part_and_both_widths() {
+    // Two images that each fit the grid overflow the row; the second one ends
+    // past the 576-dot media edge.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"image","data":"{LOGO}","style":{{"width":400}}}},
+            {{"type":"image","data":"{LOGO}","style":{{"width":400}}}}
+        ]}}}}"#
+    );
+    match error_of(&json, &tm_t20iii()) {
+        Error::Unsupported(message) => {
+            assert_eq!(
+                message,
+                "root.children[1] ink is 800 dots wide but the media is 576 dots wide"
+            );
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_barcode_narrower_than_its_symbol_names_both_widths() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC",
+        "style":{"width":30}}}"#;
+    match error_of(json, &tm_t20iii()) {
+        Error::Unsupported(message) => {
+            assert_eq!(message, "a barcode is 204 dots wide but its box is 30 dots");
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn every_line_of_a_shaped_leaf_is_shaped() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"مرحبا hello\nworld"}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    let modes: Vec<TextMode> = bands[0]
+        .parts
+        .iter()
+        .map(|part| match part {
+            Part::Text { mode, .. } => *mode,
+            other => panic!("expected a text part, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(modes, [TextMode::Shaped, TextMode::Shaped]);
+}
+
+#[test]
+fn a_shaped_part_uses_the_leaf_stride_and_line_box() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"مرحبا hello\nworld"}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+
+    let positions: Vec<(u16, u16, u16, u16)> = bands[0]
+        .parts
+        .iter()
+        .map(|part| match part {
+            Part::Text {
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => (*x, *y, *width, *height),
+            other => panic!("expected a text part, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(positions, [(0, 0, 576, 34), (0, 34, 576, 34)]);
+}
+
+#[test]
+fn an_unbreakable_shaped_run_wider_than_its_box_is_invalid() {
+    let text = "مرحبا بكم في المقهى";
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":96}}}}}}"#
+    );
+    let dots = display_width(text) as u16 * 12;
+    match error_of(&json, &tm_t20iii()) {
+        Error::Invalid { path, reason } => {
+            assert_eq!(path, "root.content");
+            assert_eq!(
+                reason,
+                format!("shaped text is {dots} dots wide but its box is 96 dots")
+            );
+        }
+        other => panic!("expected an invalid error, got {other:?}"),
+    }
+}
+
+/// A full fixture with every content kind and both controls.
+fn fixture() -> String {
+    format!(
+        r#"{{"schema":1,"root":{{"type":"column","style":{{"gap":8}},"children":[
+            {{"type":"text","content":"KOPI SENJA","style":{{"size":[2,2],"bold":true,"align":"center"}}}},
+            {{"type":"divider","char":"="}},
+            {{"type":"row","style":{{"justify":"space-between"}},"children":[
+                {{"type":"text","content":"Latte x2","style":{{"width":"70%"}}}},
+                {{"type":"text","content":"56.000","style":{{"width":"12ch","align":"right"}}}}
+            ]}},
+            {{"type":"image","data":"{LOGO}"}},
+            {{"type":"qr","data":"hi"}},
+            {{"type":"barcode","kind":"code128","data":"ABC"}},
+            {{"type":"feed","lines":2}},
+            {{"type":"cut","mode":"partial"}}
+        ]}}}}"#
+    )
+}
+
+#[test]
+fn raster_output_is_the_same_on_two_brands() {
+    let json = fixture();
+    let document = document(&json);
+    let left = Stub::new();
+    let right = Stub::new();
+    let t20 = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &left).unwrap();
+    let p80 = to_ops_with(&document, &tm_p80(), RenderMode::Raster, &right).unwrap();
+
+    assert_eq!(left.bands(), right.bands(), "recorded bands differ");
+    let left_profiles = left.profiles();
+    let right_profiles = right.profiles();
+    assert_eq!(left_profiles.len(), right_profiles.len());
+    for (left, right) in left_profiles.iter().zip(&right_profiles) {
+        // The two brands print on different paper widths in millimeters; only
+        // these fields can change a drawn bitmap.
+        assert_eq!(left.id, right.id, "recorded draw profile ids differ");
+        assert!(left.fonts_empty && right.fonts_empty);
+        assert!(left.code_pages_empty && right.code_pages_empty);
+        assert_eq!(left.caps, right.caps, "recorded capabilities differ");
+        assert_eq!(left.media.dpi, right.media.dpi, "recorded dpi differs");
+        assert_eq!(
+            left.media.width_dots, right.media.width_dots,
+            "recorded paper widths differ"
+        );
+    }
+    assert_eq!(t20, p80, "op lists differ");
+    assert_eq!(
+        escpos::encode(&t20, &tm_t20iii()).unwrap(),
+        escpos::encode(&p80, &tm_p80()).unwrap(),
+        "byte streams differ"
+    );
+}
+
+#[test]
+fn auto_right_aligned_output_differs_between_the_brands() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Total","style":{"align":"right"}}}"#;
+    let document = document(json);
+    let left = Stub::new();
+    let right = Stub::new();
+    let t20 = to_ops_with(&document, &tm_t20iii(), RenderMode::Auto, &left).unwrap();
+    let p80 = to_ops_with(&document, &tm_p80(), RenderMode::Auto, &right).unwrap();
+
+    assert_ne!(t20, p80, "native alignment follows the profile grid");
+    assert_eq!((left.draws(), right.draws()), (0, 0));
+}
+
+/// A comparable summary of a lowering result.
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    Ops(Vec<Op>),
+    Unsupported(String),
+    Invalid { path: String, reason: String },
+    Render(String),
+}
+
+fn outcome(result: Result<Vec<Op>, Error>) -> Outcome {
+    match result {
+        Ok(ops) => Outcome::Ops(ops),
+        Err(Error::Unsupported(reason)) => Outcome::Unsupported(reason),
+        Err(Error::Invalid { path, reason }) => Outcome::Invalid { path, reason },
+        Err(Error::Render(reason)) => Outcome::Render(reason),
+        Err(other) => panic!("unexpected error: {other:?}"),
+    }
+}
+
+const TEXTS: &[&str] = &[
+    "A",
+    "Hello",
+    "漢字",
+    "مرحبا",
+    "Total 12.500",
+    "%",
+    "e\u{301}",
+    "\u{00AD}",
+];
+
+fn style_strategy() -> impl Strategy<Value = Style> {
+    prop::sample::select(vec![
+        Style::default(),
+        Style {
+            align: Some(TextAlign::Right),
+            ..Style::default()
+        },
+        Style {
+            align: Some(TextAlign::Center),
+            size: Some([2, 2]),
+            ..Style::default()
+        },
+        Style {
+            bold: Some(true),
+            underline: Some(true),
+            ..Style::default()
+        },
+        Style {
+            width: Some(Length::Chars(12)),
+            wrap: Some(false),
+            ..Style::default()
+        },
+        Style {
+            width: Some(Length::Percent(50)),
+            ..Style::default()
+        },
+    ])
+}
+
+fn content_strategy() -> impl Strategy<Value = Node> {
+    let text =
+        (prop::sample::select(TEXTS.to_vec()), style_strategy()).prop_map(|(content, style)| {
+            Node::Text(Text {
+                content: content.to_owned(),
+                style,
+            })
+        });
+    let divider = style_strategy().prop_map(|style| {
+        Node::Divider(Divider {
+            fill: Some('='),
+            style,
+        })
+    });
+    let image = Just(Node::Image(Image {
+        data: String::from(LOGO),
+        width: None,
+        dither: None,
+        style: Style::default(),
+    }));
+    let qr = (
+        prop::sample::select(vec!["hi", "12345"]),
+        prop::sample::select(vec![None, Some(4u8)]),
+        prop::sample::select(vec![None, Some(Ecc::L)]),
+        style_strategy(),
+    )
+        .prop_map(|(data, module, ecc, style)| {
+            Node::Qr(Qr {
+                data: data.to_owned(),
+                module,
+                ecc,
+                style,
+            })
+        });
+    let barcode = (
+        prop::sample::select(vec!["ABC", "1234"]),
+        prop::sample::select(vec![None, Some(40u16)]),
+        prop::sample::select(vec![None, Some(Hri::None)]),
+        prop::sample::select(vec![
+            Style::default(),
+            Style {
+                width: Some(Length::Dots(30)),
+                ..Style::default()
+            },
+        ]),
+    )
+        .prop_map(|(data, height, hri, style)| {
+            Node::Barcode(Barcode {
+                kind: BarcodeKind::Code128,
+                data: data.to_owned(),
+                height,
+                hri,
+                style,
+            })
+        });
+    let spacer = style_strategy().prop_map(|style| Node::Spacer(Spacer { style }));
+
+    prop_oneof![text, divider, image, qr, barcode, spacer]
+}
+
+fn control_strategy() -> impl Strategy<Value = Node> {
+    prop_oneof![
+        (0u8..3).prop_map(|lines| Node::Feed(Feed { lines })),
+        prop::sample::select(vec![
+            Node::Cut(Cut {
+                mode: Some(CutMode::Full)
+            }),
+            Node::Cut(Cut {
+                mode: Some(CutMode::Partial)
+            }),
+            Node::Drawer(Drawer { pin: Some(2) }),
+            Node::Drawer(Drawer { pin: Some(5) }),
+        ]),
+    ]
+}
+
+fn node_strategy() -> impl Strategy<Value = Node> {
+    let column = prop::collection::vec(prop_oneof![content_strategy(), control_strategy()], 0..4)
+        .prop_map(|children| {
+            Node::Column(Container {
+                style: Style {
+                    gap: Some(Length::Dots(8)),
+                    ..Style::default()
+                },
+                children,
+            })
+        });
+    let row = prop::collection::vec(content_strategy(), 0..3).prop_map(|children| {
+        Node::Row(Container {
+            style: Style {
+                justify: Some(Justify::SpaceBetween),
+                ..Style::default()
+            },
+            children,
+        })
+    });
+    prop_oneof![content_strategy(), control_strategy(), column, row]
+}
+
+fn document_strategy() -> impl Strategy<Value = Document> {
+    // At least one content node, so the brand comparison sees ink.
+    (
+        content_strategy(),
+        prop::collection::vec(node_strategy(), 0..3),
+    )
+        .prop_map(|(first, mut rest)| {
+            rest.insert(0, first);
+            Document::new(Node::Column(Container {
+                style: Style::default(),
+                children: rest,
+            }))
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 48,
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn raster_output_is_brand_independent_for_generated_documents(document in document_strategy()) {
+        let left = Stub::new();
+        let right = Stub::new();
+        let t20 = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &left);
+        let p80 = to_ops_with(&document, &tm_p80(), RenderMode::Raster, &right);
+
+        prop_assert_eq!(outcome(t20), outcome(p80));
+        prop_assert_eq!(left.bands(), right.bands());
+    }
+}
