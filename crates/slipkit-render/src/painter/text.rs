@@ -1,14 +1,14 @@
 //! Cell-grid text drawing.
 
 use slipkit_core::Profile;
-use slipkit_core::layout::TextStyle;
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
 use slipkit_core::profile::Cell;
 use slipkit_core::protocol::Bitmap;
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
-use super::{Bounds, GlyphPen, Painter, ShapedLine, dot, fill_box, shape_lines};
-use crate::geometry::{Point, Size, TextOptions};
+use super::{Bounds, GlyphPen, Painter, ShapedLine, dot, fill_box, shape_buffer, shape_lines};
+use crate::Error;
+use crate::geometry::{Point, ShapedInk, Size, TextOptions};
 
 /// The cell grid of one line of text.
 struct CellLayout {
@@ -29,7 +29,7 @@ impl CellLayout {
         let scale_y = u32::from(style.size[1].clamp(1, 8));
         let cell_width = u32::from(cell.width).saturating_mul(scale_x);
         let cell_height = u32::from(cell.height).saturating_mul(scale_y);
-        let total = width_of(text);
+        let total = u32::try_from(display_width(text)).unwrap_or(u32::MAX);
         let size = Size {
             width: total.saturating_mul(cell_width),
             height: cell_height,
@@ -50,8 +50,6 @@ impl CellLayout {
 struct ShapedLayout {
     lines: Vec<ShapedLine>,
     scale_x: u32,
-    scale_y: u32,
-    cell_height: u32,
     size: Size,
 }
 
@@ -80,8 +78,6 @@ impl Painter {
         ShapedLayout {
             lines,
             scale_x,
-            scale_y,
-            cell_height: u32::from(cell.height),
             size: Size { width, height },
         }
     }
@@ -147,8 +143,9 @@ impl Painter {
             let Some(first) = cluster.chars().next() else {
                 continue;
             };
-            let prefix = width_of(&text[..start]);
-            let next = width_of(&text[..start + cluster.len()]);
+            let prefix = u32::try_from(display_width(&text[..start])).unwrap_or(u32::MAX);
+            let next =
+                u32::try_from(display_width(&text[..start + cluster.len()])).unwrap_or(u32::MAX);
             let cols = next.saturating_sub(prefix);
             if cols == 0 || first.is_control() {
                 continue;
@@ -192,9 +189,10 @@ impl Painter {
     ///
     /// The whole string is shaped at once, so joining, reordering, marks and
     /// fallback work across cluster boundaries. Glyphs keep their shaped
-    /// advances instead of the cell grid. Each line starts one cell height
-    /// below the previous one. Bold, underline, invert and magnification follow
-    /// the cell-grid rules.
+    /// advances instead of the cell grid. Each line starts one line box below
+    /// the previous one; the box is the cell height times the vertical
+    /// magnification unless [`TextOptions::line_height`] sets it. Bold,
+    /// underline, invert and magnification follow the cell-grid rules.
     ///
     /// When [`TextOptions::clip`] is set, every dot and fill is also clipped to
     /// that rectangle. The returned size is the unclipped extent of the text.
@@ -231,7 +229,13 @@ impl Painter {
     ) -> Size {
         let layout = self.shaped_layout(text, style, profile);
         let cell = profile.cell(style.font);
-        let primary = i64::from(self.primary_baseline(self.cell_px(cell), cell.height));
+        let scale_y = style.size[1].clamp(1, 8);
+        let box_height = options.line_height.unwrap_or_else(|| {
+            u16::try_from(u32::from(cell.height).saturating_mul(u32::from(scale_y)))
+                .unwrap_or(u16::MAX)
+        });
+        let primary = i64::from(self.shaped_baseline(style, profile, box_height));
+        let box_height = i64::from(box_height);
         let mut bounds = Bounds::of_bitmap(target);
         if let Some(clip) = options.clip {
             bounds = bounds.intersection(Bounds::of_rect(clip));
@@ -239,12 +243,10 @@ impl Painter {
         for line in &layout.lines {
             let advance = dot((line.width * layout.scale_x as f32).ceil() as i64);
             let line_index = i64::try_from(line.index).unwrap_or(i64::MAX);
-            let baseline = dot(i64::from(at.y)
-                + (primary + line_index * i64::from(cell.height)) * i64::from(layout.scale_y));
+            let baseline = dot(i64::from(at.y) + primary + line_index * box_height);
             if style.invert {
-                let top = dot(i64::from(at.y)
-                    + line_index * i64::from(layout.cell_height) * i64::from(layout.scale_y));
-                let height = dot(i64::from(layout.cell_height) * i64::from(layout.scale_y));
+                let top = dot(i64::from(at.y) + line_index * box_height);
+                let height = dot(box_height);
                 fill_box(
                     target,
                     bounds,
@@ -259,7 +261,7 @@ impl Painter {
                 x: at.x,
                 baseline_y: baseline,
                 scale_x: layout.scale_x,
-                scale_y: layout.scale_y,
+                scale_y: u32::from(scale_y),
                 ink_white: style.invert,
                 bold: style.bold,
                 bounds,
@@ -278,7 +280,12 @@ impl Painter {
                 );
             }
         }
-        layout.size
+        let mut size = layout.size;
+        if let Some(last) = layout.lines.iter().map(|line| line.index).max() {
+            let lines = u32::try_from(last.saturating_add(1)).unwrap_or(u32::MAX);
+            size.height = lines.saturating_mul(u32::try_from(box_height).unwrap_or(u32::MAX));
+        }
+        size
     }
 
     /// Measures shaped text without drawing it.
@@ -286,7 +293,7 @@ impl Painter {
     /// The width is the widest shaped line times the horizontal magnification,
     /// rounded up to whole dots. The height is the line count times the cell
     /// height and the vertical magnification. These are the values
-    /// [`Painter::draw_shaped_text`] returns.
+    /// [`Painter::draw_shaped_text`] returns with default [`TextOptions`].
     pub fn measure_shaped_text(&self, text: &str, style: &TextStyle, profile: &Profile) -> Size {
         self.shaped_layout(text, style, profile).size
     }
@@ -344,7 +351,238 @@ impl Painter {
     }
 }
 
-/// The whole-string display width, saturated to `u32`.
-fn width_of(text: &str) -> u32 {
-    u32::try_from(UnicodeWidthStr::width(text)).unwrap_or(u32::MAX)
+impl Painter {
+    /// The shaped width of one candidate line in target dots.
+    fn shaped_width(&self, text: &str, style: &TextStyle, profile: &Profile) -> u32 {
+        let cell = profile.cell(style.font);
+        let px = self.cell_px(cell);
+        let scale_x = u32::from(style.size[0].clamp(1, 8));
+        let widest = {
+            let mut state = self.state.borrow_mut();
+            let primary = state.primary.clone();
+            shape_lines(&mut state.fonts, &primary, text, px, f32::from(cell.height))
+                .iter()
+                .map(|line| line.width)
+                .fold(0.0_f32, f32::max)
+        };
+        (widest * scale_x as f32).ceil() as u32
+    }
+
+    /// The widest word of `text` as one line.
+    fn min_content_lines(&self, text: &str, style: &TextStyle, profile: &Profile) -> Vec<String> {
+        let mut widest: Option<(u32, &str)> = None;
+        for word in text.split('\n').flat_map(str::split_whitespace) {
+            let width = self.shaped_width(word, style, profile);
+            if widest.is_none_or(|(best, _)| width > best) {
+                widest = Some((width, word));
+            }
+        }
+        match widest {
+            Some((_, word)) => vec![word.to_owned()],
+            None => vec![String::new()],
+        }
+    }
+
+    /// Wraps `text` greedily at spaces for a `limit` dot box.
+    fn wrap_lines(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        limit: u16,
+    ) -> Vec<String> {
+        let limit = u32::from(limit);
+        let mut lines = Vec::new();
+        for paragraph in text.split('\n') {
+            let mut words = paragraph.split_whitespace();
+            let Some(first) = words.next() else {
+                lines.push(String::new());
+                continue;
+            };
+            let mut current = String::from(first);
+            for word in words {
+                let mut candidate = String::with_capacity(current.len() + 1 + word.len());
+                candidate.push_str(&current);
+                candidate.push(' ');
+                candidate.push_str(word);
+                if self.shaped_width(&candidate, style, profile) <= limit {
+                    current = candidate;
+                } else {
+                    lines.push(core::mem::replace(&mut current, String::from(word)));
+                }
+            }
+            lines.push(current);
+        }
+        lines
+    }
+}
+
+impl TextMeasure for Painter {
+    /// Measures shaped text for layout.
+    ///
+    /// The width is the widest line times the horizontal magnification, rounded
+    /// up to whole dots. The lines break at `\n` into paragraphs, then greedily
+    /// at spaces for [`TextFit::Width`]. A word with no break opportunity stays
+    /// alone on its line. [`TextFit::MinContent`] returns the widest word and
+    /// [`TextFit::MaxContent`] returns the paragraphs unwrapped. When the style
+    /// turns wrapping off, every fit returns the paragraphs.
+    ///
+    /// `line_height` is the minimum room for the ink: the profile cell height
+    /// plus a twelfth of it, times the vertical magnification. That is 26 dots
+    /// for a 24-dot cell and 18 for a 17-dot cell. Layout raises it to the line
+    /// stride and stores the stride in
+    /// [`slipkit_core::layout::PlacedLeaf::line_box`]. A caller that draws the
+    /// leaf passes that box here, so the draw and the ink check share one
+    /// height. [`Painter::measure_shaped_text`] reports the cell-height size of
+    /// a default draw instead.
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        fit: TextFit,
+    ) -> MeasuredText {
+        let cell = profile.cell(style.font);
+        let scale_y = u32::from(style.size[1].clamp(1, 8));
+        let reserve = u32::from(cell.height) + (u32::from(cell.height) / 12).max(1);
+        let line_height = reserve.saturating_mul(scale_y).min(u32::from(u16::MAX)) as u16;
+        let lines = if !style.wrap {
+            paragraphs(text)
+        } else {
+            match fit {
+                TextFit::MinContent => self.min_content_lines(text, style, profile),
+                TextFit::MaxContent => paragraphs(text),
+                TextFit::Width(limit) => self.wrap_lines(text, style, profile, limit),
+            }
+        };
+        let width = lines
+            .iter()
+            .map(|line| self.shaped_width(line, style, profile))
+            .max()
+            .unwrap_or(0)
+            .min(u32::from(u16::MAX)) as u16;
+        MeasuredText {
+            width,
+            lines,
+            line_height,
+        }
+    }
+}
+
+impl Painter {
+    /// Returns the baseline offset in dots that a shaped draw uses inside a
+    /// line box of `line_height`.
+    ///
+    /// The baseline comes from the primary face measured in the box, so a
+    /// taller box moves it down and keeps room above and below the glyphs. The
+    /// vertical magnification scales both the box and the baseline. Layout
+    /// stores the line stride in [`slipkit_core::layout::PlacedLeaf::line_box`].
+    /// A caller that draws the leaf passes that box here, so the draw and the
+    /// ink check share one height.
+    pub fn shaped_baseline(&self, style: &TextStyle, profile: &Profile, line_height: u16) -> u16 {
+        let cell = profile.cell(style.font);
+        let scale_y = u32::from(style.size[1].clamp(1, 8));
+        let unscaled = (u32::from(line_height) / scale_y).max(1);
+        let unscaled = u16::try_from(unscaled).unwrap_or(u16::MAX);
+        let baseline = self.primary_baseline(self.cell_px(cell), unscaled);
+        let scaled = i64::from(baseline.max(0)) * i64::from(scale_y);
+        scaled.clamp(0, i64::from(line_height)) as u16
+    }
+
+    /// Measures the greatest ink above and below the baseline, in dots.
+    ///
+    /// The result is the bounding box of the same glyph images the draw plots,
+    /// so text whose ink fits its box draws without clipping. Only images with
+    /// nonzero width and height count, and a blank glyph contributes nothing.
+    /// A non-blank glyph with no image is an error, because its ink would go
+    /// unmeasured. The vertical magnification scales the result.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Font`] when a glyph that is not blank has no raster
+    /// image.
+    pub fn shaped_ink(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+    ) -> Result<ShapedInk, Error> {
+        let cell = profile.cell(style.font);
+        let px = self.cell_px(cell);
+        let scale_y = u32::from(style.size[1].clamp(1, 8));
+        let mut above = 0u32;
+        let mut below = 0u32;
+        let mut seen = false;
+        {
+            let mut state = self.state.borrow_mut();
+            let primary = state.primary.clone();
+            let buffer = shape_buffer(&mut state.fonts, &primary, text, px, f32::from(cell.height));
+            let state = &mut *state;
+            for run in buffer.layout_runs() {
+                for glyph in run.glyphs {
+                    let blank = glyph_is_blank(run.text, glyph.start, glyph.end);
+                    let physical = glyph.physical((0.0, 0.0), 1.0);
+                    let Some(image) = state.cache.get_image(&mut state.fonts, physical.cache_key)
+                    else {
+                        if blank {
+                            continue;
+                        }
+                        return Err(Error::Font(format!(
+                            "no image for glyph {}",
+                            physical.cache_key.glyph_id
+                        )));
+                    };
+                    if image.placement.width == 0 || image.placement.height == 0 {
+                        continue;
+                    }
+                    seen = true;
+                    let top = i64::from(image.placement.top) - i64::from(physical.y);
+                    let height = i64::from(image.placement.height);
+                    if top > 0 {
+                        above = above.max(u32::try_from(top).unwrap_or(u32::MAX));
+                    }
+                    let bottom = height - top;
+                    if bottom > 0 {
+                        below = below.max(u32::try_from(bottom).unwrap_or(u32::MAX));
+                    }
+                }
+            }
+        }
+        if !seen {
+            return Ok(ShapedInk::default());
+        }
+        let above = above.saturating_mul(scale_y);
+        let below = below.saturating_mul(scale_y);
+        Ok(ShapedInk {
+            above: above.min(u32::from(u16::MAX)) as u16,
+            below: below.min(u32::from(u16::MAX)) as u16,
+        })
+    }
+}
+
+/// Whether the glyph's text slice holds only whitespace or control characters.
+///
+/// A slice that is out of range has no text to judge, so it is not blank.
+fn glyph_is_blank(text: &str, start: usize, end: usize) -> bool {
+    text.get(start..end)
+        .is_some_and(|slice| slice.chars().all(|c| c.is_whitespace() || c.is_control()))
+}
+
+/// The paragraphs of `text`, preserving each one byte for byte.
+fn paragraphs(text: &str) -> Vec<String> {
+    text.split('\n').map(String::from).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glyph_is_blank;
+
+    #[test]
+    fn an_unreadable_glyph_slice_is_not_blank() {
+        assert!(!glyph_is_blank("abc", 3, 5));
+        assert!(!glyph_is_blank("abc", 2, 1));
+        assert!(glyph_is_blank("a b", 1, 2));
+        assert!(glyph_is_blank("a\tb", 1, 2));
+        assert!(glyph_is_blank("abc", 3, 3));
+    }
 }

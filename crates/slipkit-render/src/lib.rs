@@ -28,6 +28,6 @@ mod page;
 mod painter;
 
 pub use error::Error;
-pub use geometry::{Point, Rect, Size, TextOptions, fill_rect};
+pub use geometry::{Point, Rect, ShapedInk, Size, TextOptions, fill_rect};
 pub use page::{render, render_png, render_png_with, render_with};
 pub use painter::{BarcodeSpec, Painter};

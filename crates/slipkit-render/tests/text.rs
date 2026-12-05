@@ -3,11 +3,10 @@
 
 mod common;
 
-use slipkit_core::layout::TextStyle;
+use slipkit_core::layout::{TextStyle, display_width};
 use slipkit_core::profile::by_id;
 use slipkit_core::protocol::Bitmap;
 use slipkit_render::{Error, Painter, Point, Rect, Size, TextOptions, fill_rect};
-use unicode_width::UnicodeWidthStr;
 
 use crate::common::{art, style};
 
@@ -95,6 +94,49 @@ fn shaped_text_counts_lines() {
 }
 
 #[test]
+fn shaped_text_lines_step_by_the_requested_line_box() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    let inverted = TextStyle {
+        invert: true,
+        ..style([1, 1])
+    };
+    let mut bitmap = Bitmap::new(32, 90).unwrap();
+    let size = painter.draw_shaped_text(
+        &mut bitmap,
+        "A\nA",
+        &inverted,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions {
+            line_height: Some(34),
+            ..TextOptions::default()
+        },
+    );
+    assert_eq!(size.height, 68);
+    let width = u16::try_from(size.width).unwrap();
+
+    // The inverted fill inks the background black and the glyphs white, so the
+    // first white row in each band is where that line's glyphs start.
+    let first_white_row =
+        |top: u16, bottom: u16| (top..bottom).find(|&y| (0..width).any(|x| !bitmap.get(x, y)));
+    let first = first_white_row(0, 34).expect("the first line draws glyphs");
+    let second = first_white_row(34, 68).expect("the second line draws glyphs");
+    assert_eq!(second - first, 34, "the lines step by the requested box");
+
+    for y in 0..68 {
+        assert!(
+            (0..width).any(|x| bitmap.get(x, y)),
+            "the inverted fill covers row {y}"
+        );
+    }
+    assert!(
+        !(0..width).any(|x| bitmap.get(x, 68)),
+        "the inverted fill stops at the returned height"
+    );
+}
+
+#[test]
 fn shaped_text_clips_to_the_box() {
     let profile = profile();
     let painter = Painter::new().unwrap();
@@ -113,6 +155,7 @@ fn shaped_text_clips_to_the_box() {
                 width: 20,
                 height: 24,
             }),
+            line_height: None,
         },
     );
     assert_eq!(size, painter.measure_shaped_text("Kopi", &style, &profile));
@@ -212,7 +255,7 @@ fn whole_string_width_matches_measure() {
     let style = style([1, 1]);
     for text in ["A", "漢", "e\u{301}", "👨‍👩‍👧‍👦", "لا", "A\tB"] {
         let expected = Size {
-            width: u32::try_from(UnicodeWidthStr::width(text)).unwrap() * 12,
+            width: u32::try_from(display_width(text)).unwrap() * 12,
             height: 24,
         };
         assert_eq!(
@@ -227,8 +270,8 @@ fn whole_string_width_matches_measure() {
             "draw {text:?}"
         );
     }
-    assert_eq!(UnicodeWidthStr::width("لا"), 1);
-    assert_eq!(UnicodeWidthStr::width("A\tB"), 3);
+    assert_eq!(display_width("لا"), 1);
+    assert_eq!(display_width("A\tB"), 3);
 }
 
 #[test]
@@ -508,7 +551,7 @@ fn whitespace_clusters_are_blank() {
         &profile,
         Point { x: 0, y: 0 },
     );
-    assert_eq!(size.width, UnicodeWidthStr::width("\u{2028}") as u32 * 12);
+    assert_eq!(size.width, display_width("\u{2028}") as u32 * 12);
     assert_eq!(ink(&bitmap), 0, "U+2028 drew ink");
 }
 

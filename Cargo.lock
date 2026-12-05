@@ -1110,7 +1110,6 @@ dependencies = [
  "thiserror",
  "unicode-script",
  "unicode-segmentation",
- "unicode-width",
 ]
 
 [[package]]

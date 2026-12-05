@@ -1,7 +1,8 @@
 # Unicode Scripts fixture
 
 `Scripts-18.0.0.txt` is the official Unicode Character Database `Scripts.txt` for Unicode
-18.0.0. It is test data for the frozen shaped-script block table; it is not part of the
+18.0.0. It is test data for the frozen shaped-script block table. It ships with the crate so
+the crate's unit tests build from the published package, but it is not linked into the
 library.
 
 - Source: `https://www.unicode.org/Public/18.0.0/ucd/Scripts.txt`

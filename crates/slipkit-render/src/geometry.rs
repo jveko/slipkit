@@ -36,11 +36,24 @@ pub struct Rect {
     pub height: u32,
 }
 
+/// Ink of one shaped line above and below its baseline, in dots.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShapedInk {
+    /// Ink above the baseline in dots.
+    pub above: u16,
+    /// Ink below the baseline in dots.
+    pub below: u16,
+}
+
 /// Options for shaped text drawing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TextOptions {
     /// Clip every drawn dot to this rectangle, in target dots.
     pub clip: Option<Rect>,
+    /// Line box height in dots. `None` uses the profile cell height times the
+    /// vertical magnification (`size[1]`). `Some` uses the box as given, so it
+    /// is already magnified.
+    pub line_height: Option<u16>,
 }
 
 /// Fills a rectangle with black dots.
