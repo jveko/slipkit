@@ -1173,10 +1173,23 @@ fn lam_alef_clusters_split_between_clusters() {
 }
 
 /// A measurer that records every request and wraps by character count.
-#[derive(Default)]
 struct StubMeasurer {
     calls: std::cell::RefCell<Vec<(String, TextFit, bool)>>,
     line_height: u16,
+    /// Whether to report the reserve times the text height. When false the
+    /// reserve is reported as is, as a measurer whose metrics do not divide by
+    /// the height would.
+    scale_line_height: bool,
+}
+
+impl Default for StubMeasurer {
+    fn default() -> Self {
+        Self {
+            calls: Default::default(),
+            line_height: 0,
+            scale_line_height: true,
+        }
+    }
 }
 
 impl TextMeasure for StubMeasurer {
@@ -1191,7 +1204,11 @@ impl TextMeasure for StubMeasurer {
             .borrow_mut()
             .push((text.to_owned(), fit, style.wrap));
         let unit = 10 * u16::from(style.size[0]);
-        let box_height = self.line_height * u16::from(style.size[1]);
+        let box_height = if self.scale_line_height {
+            self.line_height * u16::from(style.size[1])
+        } else {
+            self.line_height
+        };
         let paragraphs = || text.lines().map(str::to_owned).collect::<Vec<_>>();
         let lines = if !style.wrap {
             paragraphs()
@@ -1459,9 +1476,85 @@ fn magnified_shaped_text_uses_the_box_and_the_profile_advance() {
     let laid = layout_with(&doc, &tm_t20iii(), &stub);
     let leaf = &laid.leaves[0];
 
-    assert_eq!(leaf.line_box, 52);
-    assert_eq!(leaf.line_height, 52);
-    assert_eq!(leaf.height, 52);
+    assert_eq!(leaf.line_box, 68);
+    assert_eq!(leaf.line_height, 68);
+    assert_eq!(leaf.height, 68);
+}
+
+#[test]
+fn magnified_shaped_boxes_scale_the_size_one_stride() {
+    // At 203 dpi the size-one stride is 34 dots and at 180 dpi it is 30, so
+    // sizes 2 and 3 need 68 and 102, or 60 and 90, whichever font is set.
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let cases: [(Profile, u16, u16); 2] = [(tm_t20iii(), 68, 102), (tm_t88v(), 60, 90)];
+    for (profile, two, three) in cases {
+        for font in [Font::A, Font::B] {
+            for (size, expected) in [(2u8, two), (3, three)] {
+                let doc = column_document(vec![styled(
+                    "مرحبا",
+                    Style {
+                        size: Some([1, size]),
+                        font: Some(font),
+                        ..Default::default()
+                    },
+                )]);
+                let laid = layout_with(&doc, &profile, &stub);
+                let leaf = &laid.leaves[0];
+                assert_eq!(
+                    (leaf.line_box, leaf.line_height, leaf.height),
+                    (expected, expected, expected),
+                    "{font:?} at size {size} on {}",
+                    profile.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_reserve_taller_than_the_advance_scales_from_its_size_one_height() {
+    // The reserve divides exactly by the height, so the size-one reserve is 40
+    // and the stride stays the reserve. The test below pins the rounding up.
+    let stub = StubMeasurer {
+        line_height: 40,
+        ..Default::default()
+    };
+    let doc = column_document(vec![styled(
+        "مرحبا",
+        Style {
+            size: Some([1, 2]),
+            ..Default::default()
+        },
+    )]);
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    let leaf = &laid.leaves[0];
+
+    assert_eq!((leaf.line_box, leaf.line_height, leaf.height), (80, 80, 80));
+}
+
+#[test]
+fn a_reserve_that_is_not_a_multiple_of_the_height_rounds_up() {
+    // The measurer reports 81 dots at height 2. Layout must round the size-one
+    // reserve up to 41, so the box is never smaller than the reported 81.
+    let stub = StubMeasurer {
+        line_height: 81,
+        scale_line_height: false,
+        ..Default::default()
+    };
+    let doc = column_document(vec![styled(
+        "مرحبا",
+        Style {
+            size: Some([1, 2]),
+            ..Default::default()
+        },
+    )]);
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    let leaf = &laid.leaves[0];
+
+    assert_eq!((leaf.line_box, leaf.line_height, leaf.height), (82, 82, 82));
 }
 
 #[test]

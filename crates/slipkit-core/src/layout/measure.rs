@@ -93,15 +93,19 @@ pub(super) fn measure_shaped(
 
 /// Returns the line stride in dots for a shaped text leaf.
 ///
-/// The stride is the larger of the profile line advance at the style's height
-/// magnification and the measurer's minimum reserve, with a zero reserve
-/// treated as one dot. The leaf's `line_height` and `line_box` are both this
-/// stride, so the reserved room always covers the distance between lines and
-/// shaped lines are never closer than cell lines.
+/// The stride at height magnification `n` is `n` times the size-one stride:
+/// the larger of the one-line profile advance and the measurer's minimum
+/// reserve, with a zero reserve treated as one dot. The measurer reports its
+/// reserve times `n`, so dividing by `n` and rounding up recovers at least the
+/// size-one reserve. Glyph images scale by `n`, so the box and its margins
+/// scale with them, and the leaf's `line_height` and `line_box` are both this
+/// stride. The result saturates at `u16::MAX`, the same way
+/// `Profile::line_advance` does.
 pub(super) fn shaped_stride(measured: &MeasuredText, profile: &Profile, style: &TextStyle) -> u16 {
-    profile
-        .line_advance(style.font, style.size[1])
-        .max(measured.line_height.max(1))
+    let scale = u32::from(style.size[1].clamp(1, 8));
+    let reserve = u32::from(measured.line_height).div_ceil(scale);
+    let stride = u32::from(profile.line_advance(style.font, 1)).max(reserve.max(1));
+    stride.saturating_mul(scale).min(u32::from(u16::MAX)) as u16
 }
 
 /// Returns the line stride and line box in dots for a cell text leaf.

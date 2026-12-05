@@ -87,8 +87,11 @@ pub struct MeasuredText {
     pub width: u16,
     /// Wrapped lines, preserving their text.
     pub lines: Vec<String>,
-    /// Minimum line box height in dots, including reserved room for ink above
-    /// and below the cell. Layout raises it to the line stride; 0 is treated
+    /// Minimum line box height in dots at the request's text size, including
+    /// reserved room for ink above and below the cell. Layout divides it by the
+    /// height magnification and rounds that division up, then multiplies the
+    /// result by the magnification. The box is never smaller than this value
+    /// or the size-one line advance times the magnification, and 0 is treated
     /// as 1.
     pub line_height: u16,
 }
@@ -177,9 +180,10 @@ pub struct PlacedLeaf<'a> {
     pub lines: Vec<String>,
     /// Line stride in dots: the distance between line tops and the height of
     /// one line box. Cell text uses the profile line advance; shaped text uses
-    /// the larger of that advance and the measurer's minimum reserve. The leaf
-    /// height and each line's `y` use this. Images, codes and controls use 0.
-    /// A divider uses the cell text metrics.
+    /// the height magnification times the larger of the one-line advance and
+    /// the measurer's size-one reserve. The leaf height and each line's `y`
+    /// use this. Images, codes and controls use 0. A divider uses the cell
+    /// text metrics.
     pub line_height: u16,
     /// Height of one line box in dots. For cell text it is the cell height
     /// times the height magnification. For shaped text it is the line stride.

@@ -21,7 +21,6 @@ use slipkit_render::{
 use crate::common::scan_bitmap;
 
 const IN_WORD: &str = "في";
-const MARKS: &str = "مَرْحَبًا";
 const CJK: &str = "漢字あいうえおアイウエオ";
 const QR_DATA: &str = "https://example.com/r/1";
 const BARCODE_DATA: &str = "A";
@@ -730,33 +729,53 @@ fn shaped_text_aligns_inside_its_box() {
 }
 
 #[test]
-fn a_magnified_shaped_part_fills_its_doubled_box() {
+fn a_magnified_shaped_part_fills_its_scaled_box() {
     let painter = naskh();
     let profile = profile();
-    let style = TextStyle {
-        invert: true,
-        size: [2, 2],
-        ..style()
-    };
-    let measured = measure(&painter, MARKS, &style);
-    let stride = profile
-        .line_advance(slipkit_core::model::Font::A, 2)
-        .max(measured.line_height);
-    assert_eq!(stride, 52, "the doubled reserve is the part height");
-    let parts = [shaped_part(MARKS, style, 0, 0, measured.width, stride)];
-    let band = BandImage::new(bytes(measured.width), stride + 1, &parts);
-    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+    // TM-T88V is 180 dpi, so the size-one stride is 30 dots.
+    for (size, expected) in [(2u8, 60u16), (3, 90)] {
+        let style = TextStyle {
+            invert: true,
+            size: [1, size],
+            ..style()
+        };
+        let measured = measure(&painter, IN_WORD, &style);
+        let document = Document::new(Node::Text(slipkit_core::model::Text {
+            content: IN_WORD.into(),
+            style: slipkit_core::model::Style {
+                size: Some([1, size]),
+                ..Default::default()
+            },
+        }));
+        let laid = layout_with(&document, &profile, &painter);
+        let leaf = &laid.leaves[0];
+        assert_eq!(
+            (leaf.line_box, leaf.height),
+            (expected, expected),
+            "size {size} uses the size-one stride times its height"
+        );
+        let parts = [shaped_part(
+            IN_WORD,
+            style,
+            0,
+            0,
+            measured.width,
+            leaf.line_box,
+        )];
+        let band = BandImage::new(bytes(measured.width), leaf.line_box + 1, &parts);
+        let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
 
-    for y in 0..stride {
+        for y in 0..leaf.line_box {
+            assert!(
+                (0..measured.width).any(|x| bitmap.get(x, y)),
+                "the {size}x line box covers row {y}"
+            );
+        }
         assert!(
-            (0..measured.width).any(|x| bitmap.get(x, y)),
-            "the doubled line box covers row {y}"
+            !(0..measured.width).any(|x| bitmap.get(x, leaf.line_box)),
+            "the line box stops at the part height"
         );
     }
-    assert!(
-        !(0..measured.width).any(|x| bitmap.get(x, stride)),
-        "the line box stops at the part height"
-    );
 }
 
 /// A vertical gray ramp, encoded as a PNG.
