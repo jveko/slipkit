@@ -4,7 +4,9 @@
 //! parts in order and paints each one into one bitmap of exactly the band
 //! size. Text parts are one line each, already placed by the layout.
 
-use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
+use std::borrow::Cow;
+
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
 use slipkit_core::model::TextAlign;
 use slipkit_core::profile::Profile;
 use slipkit_core::protocol::Bitmap;
@@ -23,7 +25,8 @@ use crate::{BarcodeSpec, Error, Painter, Point, Rect, ShapedInk, Size, TextOptio
 /// [`Rasterize::draw`] returns [`RasterError::Content`] for a part that cannot
 /// be drawn: a character no loaded font covers, a shaped line wider than its
 /// box or one that wraps onto a second line, shaped ink above, below or beside
-/// its box, or an image or symbol the painter rejects. It returns
+/// its box, or an image or symbol the painter rejects. A missing whitespace
+/// character draws as a space instead. It returns
 /// [`RasterError::Render`] for a band size outside the bitmap range, a font
 /// failure while measuring ink, and a part kind or text mode this rasterizer
 /// does not draw.
@@ -176,7 +179,9 @@ impl Rasterizer<'_> {
         profile: &Profile,
     ) -> Result<(), RasterError> {
         let missing = self.painter.missing_glyphs(text, style, profile);
-        if let Some(character) = missing.first() {
+        let original = text;
+        let text = substitute_missing_spaces(text, &missing);
+        if let Some(character) = missing.iter().find(|character| !character.is_whitespace()) {
             return Err(RasterError::Content {
                 part: index,
                 reason: format!(
@@ -188,12 +193,12 @@ impl Rasterizer<'_> {
         match mode {
             TextMode::Cell => {
                 self.painter
-                    .draw_cell_text(bitmap, text, style, profile, point(x, y));
+                    .draw_cell_text(bitmap, &text, style, profile, point(x, y));
             }
             TextMode::Shaped => {
                 let measured =
                     self.painter
-                        .measure_shaped(text, style, profile, TextFit::Width(width));
+                        .measure_shaped(&text, style, profile, TextFit::Width(width));
                 if measured.lines.len() != 1 {
                     return Err(RasterError::Content {
                         part: index,
@@ -220,7 +225,7 @@ impl Rasterizer<'_> {
                 let baseline = self.painter.shaped_baseline(style, profile, height);
                 let ink = self
                     .painter
-                    .shaped_ink(text, style, profile)
+                    .shaped_ink(&text, style, profile)
                     .map_err(render)?;
                 if let Some(overflow) = ink_overflow(
                     ink,
@@ -233,19 +238,19 @@ impl Rasterizer<'_> {
                 ) {
                     let reason = match overflow {
                         Overflow::Above { needed, available } => format!(
-                            "shaped text line '{text}' needs {needed} dots above the \
+                            "shaped text line '{original}' needs {needed} dots above the \
                              baseline but its box has {available}"
                         ),
                         Overflow::Below { needed, available } => format!(
-                            "shaped text line '{text}' needs {needed} dots below the \
+                            "shaped text line '{original}' needs {needed} dots below the \
                              baseline but its box has {available}"
                         ),
                         Overflow::Left { past } => format!(
-                            "shaped text line '{text}' needs {past} dots past the left \
+                            "shaped text line '{original}' needs {past} dots past the left \
                              edge of its box"
                         ),
                         Overflow::Right { past } => format!(
-                            "shaped text line '{text}' needs {past} dots past the right \
+                            "shaped text line '{original}' needs {past} dots past the right \
                              edge of its box"
                         ),
                     };
@@ -269,7 +274,7 @@ impl Rasterizer<'_> {
                     line_height: Some(height),
                 };
                 self.painter
-                    .draw_shaped_text(bitmap, text, style, profile, at, options);
+                    .draw_shaped_text(bitmap, &text, style, profile, at, options);
             }
             _ => {
                 return Err(RasterError::Render(String::from(
@@ -279,6 +284,32 @@ impl Rasterizer<'_> {
         }
         Ok(())
     }
+}
+
+/// Replaces a character the painter lacks with spaces when it is whitespace.
+///
+/// A missing whitespace keeps the cells it occupied, so blank cells stand in
+/// for it: a two-cell space such as U+3000 becomes two U+0020 characters. A
+/// missing non-whitespace character stays in the text, and the caller reports
+/// it.
+fn substitute_missing_spaces<'t>(text: &'t str, missing: &[char]) -> Cow<'t, str> {
+    let substitutes = |character: char| character.is_whitespace() && missing.contains(&character);
+    if !text.chars().any(substitutes) {
+        return Cow::Borrowed(text);
+    }
+    let mut substituted = String::with_capacity(text.len());
+    for character in text.chars() {
+        if substitutes(character) {
+            let mut buffer = [0; 4];
+            let cells = display_width(character.encode_utf8(&mut buffer)).max(1);
+            for _ in 0..cells {
+                substituted.push(' ');
+            }
+        } else {
+            substituted.push(character);
+        }
+    }
+    Cow::Owned(substituted)
 }
 
 /// A point from band coordinates.
@@ -387,7 +418,7 @@ fn render(error: Error) -> RasterError {
 
 #[cfg(test)]
 mod tests {
-    use super::{Overflow, ShapedInk, content, ink_overflow, render};
+    use super::{Overflow, ShapedInk, content, ink_overflow, render, substitute_missing_spaces};
     use crate::Error;
     use slipkit_core::raster::RasterError;
 
@@ -511,5 +542,17 @@ mod tests {
             }
             other => panic!("expected a render error, got {other:?}"),
         }
+    }
+    #[test]
+    fn a_missing_space_takes_one_cell_per_display_column() {
+        assert_eq!(
+            substitute_missing_spaces("A\u{3000}B", &['\u{3000}']),
+            "A  B"
+        );
+        assert_eq!(
+            substitute_missing_spaces("A\u{1680}B", &['\u{1680}']),
+            "A B"
+        );
+        assert_eq!(substitute_missing_spaces("AB", &[]), "AB");
     }
 }

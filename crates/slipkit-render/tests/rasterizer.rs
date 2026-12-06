@@ -1416,3 +1416,68 @@ fn a_raster_document_draws_and_scans_every_part_kind() {
         "Raster mode prints the band as a raster image"
     );
 }
+
+#[test]
+fn a_space_without_a_glyph_draws_as_a_blank_cell() {
+    let painter = painter();
+    let profile = profile();
+    assert_eq!(
+        painter.missing_glyphs("A\u{1680}B", &style(), &profile),
+        ['\u{1680}']
+    );
+    let member = [cell_part("A\u{1680}B", style(), 0, 0, 72, 24)];
+    let space = [cell_part("A B", style(), 0, 0, 72, 24)];
+    let drawn = Rasterizer::new(&painter)
+        .draw(&profile, &BandImage::new(bytes(72), 24, &member))
+        .unwrap();
+    let blank = Rasterizer::new(&painter)
+        .draw(&profile, &BandImage::new(bytes(72), 24, &space))
+        .unwrap();
+    assert_eq!(drawn.data(), blank.data());
+    assert!(ink(&drawn) > 0);
+}
+
+#[test]
+fn a_two_cell_space_without_a_glyph_draws_as_two_blank_cells() {
+    let painter = painter();
+    let profile = profile();
+    let member = [cell_part("A\u{3000}B", style(), 0, 0, 72, 24)];
+    let space = [cell_part("A  B", style(), 0, 0, 72, 24)];
+    let drawn = Rasterizer::new(&painter)
+        .draw(&profile, &BandImage::new(bytes(72), 24, &member))
+        .unwrap();
+    let blank = Rasterizer::new(&painter)
+        .draw(&profile, &BandImage::new(bytes(72), 24, &space))
+        .unwrap();
+    assert_eq!(drawn.data(), blank.data());
+    assert!(ink(&drawn) > 0);
+}
+
+#[test]
+fn an_overflow_message_names_the_text_the_caller_wrote() {
+    let painter = painter();
+    let profile = profile();
+    let text = "p\u{1680}q";
+    let substituted = "p q";
+    let ink = painter.shaped_ink(substituted, &style(), &profile).unwrap();
+    let (height, baseline) = height_with_short_descent(&painter, substituted);
+    let width = measure(&painter, substituted, &style()).width;
+    let parts = [shaped_part(text, style(), 0, 0, width, height)];
+    let band = BandImage::new(bytes(width), height, &parts);
+    let error = Rasterizer::new(&painter).draw(&profile, &band).unwrap_err();
+    match error {
+        RasterError::Content { part, reason } => {
+            assert_eq!(part, 0);
+            assert_eq!(
+                reason,
+                format!(
+                    "shaped text line '{text}' needs {} dots below the baseline \
+                     but its box has {}",
+                    ink.below,
+                    height - baseline
+                )
+            );
+        }
+        other => panic!("expected a content error, got {other:?}"),
+    }
+}

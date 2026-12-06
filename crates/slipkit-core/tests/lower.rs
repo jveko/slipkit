@@ -1548,3 +1548,58 @@ fn a_layout_past_the_exact_height_limit_is_a_render_error() {
         other => panic!("expected Render, got {other:?}"),
     }
 }
+
+#[test]
+fn a_narrow_no_break_space_prints_as_a_space() {
+    let with_nnbsp = document(
+        r#"{"schema":1,"root":{"type":"text","content":"A\u202FB","style":{"wrap":false}}}"#,
+    );
+    let with_space =
+        document(r#"{"schema":1,"root":{"type":"text","content":"A B","style":{"wrap":false}}}"#);
+    for id in ["TM-T88V", "TSP100IV"] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(
+            encode(&with_nnbsp, &profile, RenderMode::Auto).unwrap(),
+            encode(&with_space, &profile, RenderMode::Auto).unwrap(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn every_substitutable_space_prints_as_a_space() {
+    for member in [
+        '\u{A0}', '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}',
+        '\u{2005}', '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200A}', '\u{202F}',
+        '\u{205F}',
+    ] {
+        if member == '\u{A0}' {
+            continue; // CP437 has a real byte for it; pinned below.
+        }
+        let with_member = document(&format!(
+            r#"{{"schema":1,"root":{{"type":"text","content":"A{member}B","style":{{"wrap":false}}}}}}"#
+        ));
+        let with_space = document(
+            r#"{"schema":1,"root":{"type":"text","content":"A B","style":{"wrap":false}}}"#,
+        );
+        let profile = profile::by_id("TM-T88V").unwrap();
+        assert_eq!(
+            encode(&with_member, &profile, RenderMode::Auto).unwrap(),
+            encode(&with_space, &profile, RenderMode::Auto).unwrap(),
+            "{member:?}"
+        );
+    }
+}
+
+// A pin: today the CP437 page already maps U+00A0 and the test passes.
+#[test]
+fn a_no_break_space_keeps_its_real_byte() {
+    let doc = document(
+        r#"{"schema":1,"root":{"type":"text","content":"A\u00A0B","style":{"wrap":false}}}"#,
+    );
+    let words =
+        slipkit_core::to_ops(&doc, &profile::by_id("TM-T88V").unwrap(), RenderMode::Auto).unwrap();
+    let bytes =
+        slipkit_core::protocol::encode(&words, &profile::by_id("TM-T88V").unwrap()).unwrap();
+    assert!(bytes.contains(&0xFF), "CP437 holds U+00A0 at 0xFF");
+}

@@ -60,6 +60,44 @@ fn slot_table(profile: &Profile, slot: u8) -> Option<&'static dyn yore::CodePage
     slot_name(profile, slot).and_then(table)
 }
 
+/// Tells whether `character` is a one-cell space that may print as a space.
+///
+/// These spaces carry layout meaning a code page need not store: they do not
+/// break a line, yet they occupy one cell. The set holds U+00A0, U+1680,
+/// U+2000 to U+200A, U+202F and U+205F.
+fn is_substitutable_space(character: char) -> bool {
+    matches!(character, '\u{A0}' | '\u{1680}' | '\u{202F}' | '\u{205F}')
+        || ('\u{2000}'..='\u{200A}').contains(&character)
+}
+
+/// Tells whether `table` has no byte for `character`.
+fn lacks_byte(table: &dyn yore::CodePage, character: char) -> bool {
+    let mut buffer = [0; 4];
+    table.encode(character.encode_utf8(&mut buffer)).is_err()
+}
+
+/// Maps every substitutable space the table lacks to U+0020.
+///
+/// Borrows the text when the table covers each space it holds.
+fn substitute_missing_spaces<'t>(table: &dyn yore::CodePage, text: &'t str) -> Cow<'t, str> {
+    let substitutes =
+        |character: char| is_substitutable_space(character) && lacks_byte(table, character);
+    if !text.chars().any(substitutes) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        text.chars()
+            .map(|character| {
+                if substitutes(character) {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect(),
+    )
+}
+
 /// Encodes `text` for the code page in `slot`.
 ///
 /// Returns `None` when the slot is unknown or any character has no printable
@@ -67,12 +105,17 @@ fn slot_table(profile: &Profile, slot: u8) -> Option<&'static dyn yore::CodePage
 /// 0x7F) are rejected too: in a command stream they would be read as commands.
 /// A page is usable only when its bytes decode back to the same text, so a
 /// page with a many-to-one mapping never prints a different character.
+///
+/// A one-cell space the page lacks prints as U+0020. A page that has a byte
+/// for the space keeps it.
 pub(crate) fn encode(profile: &Profile, slot: u8, text: &str) -> Option<Vec<u8>> {
-    let bytes = slot_table(profile, slot)?.encode(text).ok()?;
+    let table = slot_table(profile, slot)?;
+    let text = substitute_missing_spaces(table, text);
+    let bytes = table.encode(&text).ok()?;
     if bytes.iter().any(|&byte| byte < 0x20 || byte == 0x7F) {
         return None;
     }
-    if decode(profile, slot, &bytes) != text {
+    if decode(profile, slot, &bytes) != text.as_ref() {
         return None;
     }
     Some(bytes.into_owned())
@@ -227,5 +270,19 @@ mod tests {
         let printer = profile(&[(0, "CP437"), (17, "CP866")]);
         let bytes = encode(&printer, 17, "Привет").unwrap();
         assert_eq!(decode(&printer, 17, &bytes), "Привет");
+    }
+
+    #[test]
+    fn the_substitutable_space_set_is_exactly_the_one_cell_spaces() {
+        for member in [
+            '\u{A0}', '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}',
+            '\u{2005}', '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200A}', '\u{202F}',
+            '\u{205F}',
+        ] {
+            assert!(is_substitutable_space(member), "{member:?}");
+        }
+        for other in ['\u{1FFF}', '\u{200B}', ' ', '\u{3000}'] {
+            assert!(!is_substitutable_space(other), "{other:?}");
+        }
     }
 }
