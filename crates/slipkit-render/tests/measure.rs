@@ -12,6 +12,7 @@ const HARAKAT: &str = "مَرْحَبًا";
 const IN_WORD: &str = "في";
 const BASMALA: &str = "بِسْمِ اللَّهِ";
 const MOUNTAINS: &str = "جِبَال";
+const FATHA: &str = "\u{64E}";
 
 fn profile() -> Profile {
     by_id("TM-T88V").unwrap()
@@ -293,29 +294,59 @@ fn ink_pins_match_the_full_font() {
 }
 
 #[test]
-fn ink_counts_past_the_line_advance_on_its_own() {
+fn bold_hash_has_no_ink_past_its_advance() {
     let painter = Painter::new().unwrap();
     let profile = profile();
     let bold = TextStyle {
         bold: true,
         ..TextStyle::default()
     };
-    // The bold strike of `#` reaches one dot past the advance.
+    // The bundled bold face widens `#` inside its advance instead of a strike.
     let ink = painter.shaped_ink("#", &bold, &profile).unwrap();
-    assert_eq!(
-        ink,
-        ShapedInk {
-            above: 13,
-            below: 0,
-            left: 0,
-            right: 1
-        }
-    );
+    assert_eq!(ink.right, 0, "the bold face must not overhang its advance");
     let plain = painter
         .shaped_ink("#", &TextStyle::default(), &profile)
         .unwrap();
     assert_eq!(plain.right, 0);
     assert_eq!(plain.left, 0);
+}
+
+#[test]
+fn bold_fatha_has_one_more_right_dot_than_regular() {
+    let painter = naskh();
+    let profile = profile();
+    for font in [Font::A, Font::B] {
+        let bold = TextStyle {
+            bold: true,
+            ..style(font)
+        };
+        let plain = painter.shaped_ink(FATHA, &style(font), &profile).unwrap();
+        let struck = painter.shaped_ink(FATHA, &bold, &profile).unwrap();
+        assert!(
+            struck.right > plain.right,
+            "font {font:?}: the fallback strike must add a right dot"
+        );
+        assert_eq!(
+            struck.right,
+            plain.right + 1,
+            "font {font:?}: the strike is one dot"
+        );
+    }
+    let plain = painter
+        .shaped_ink(FATHA, &style(Font::A), &profile)
+        .unwrap();
+    assert!(plain.right > 0, "the fatha overhangs its advance");
+    let bold = painter
+        .shaped_ink(
+            FATHA,
+            &TextStyle {
+                bold: true,
+                ..style(Font::A)
+            },
+            &profile,
+        )
+        .unwrap();
+    assert_eq!(bold.right, plain.right + 1, "Font A");
 }
 
 #[test]

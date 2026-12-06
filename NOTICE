@@ -16,7 +16,9 @@ IBM Plex Mono
   Copyright IBM Corp.
   Licensed under the SIL Open Font License, Version 1.1
   Used for: default raster text when the `bundled-font` feature is enabled.
-  The full license text ships alongside the font file.
+  The bundled faces are IBM Plex Mono Medium and Bold. The weight-400 test
+  fixture in crates/slipkit-render/testdata/ is a stand-in for a system copy.
+  The full license text ships alongside each file.
 
 Noto Naskh Arabic
   https://github.com/notofonts/arabic

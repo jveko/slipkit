@@ -22,6 +22,23 @@ fn ink(bitmap: &Bitmap) -> usize {
         .count()
 }
 
+/// A mask unioned with a copy struck one dot to the right inside its box.
+fn struck_mask(bitmap: &Bitmap, box_width: u16) -> Bitmap {
+    let mut out = Bitmap::new(bitmap.width(), bitmap.height()).unwrap();
+    for y in 0..bitmap.height() {
+        for x in 0..box_width {
+            if !bitmap.get(x, y) {
+                continue;
+            }
+            out.set(x, y, true);
+            if x + 1 < box_width {
+                out.set(x + 1, y, true);
+            }
+        }
+    }
+    out
+}
+
 fn cjk_data() -> Vec<u8> {
     std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -33,6 +50,19 @@ fn cjk_data() -> Vec<u8> {
 /// A painter with the checked-in CJK subset as a Han and kana fallback.
 fn cjk() -> Painter {
     Painter::with_font_data(cjk_data()).unwrap()
+}
+
+fn naskh_data() -> Vec<u8> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/noto-naskh-arabic-subset.ttf"
+    ))
+    .expect("the Naskh fixture exists")
+}
+
+/// A painter with the checked-in Naskh subset as an Arabic fallback.
+fn naskh() -> Painter {
+    Painter::with_font_data(naskh_data()).unwrap()
 }
 
 #[test]
@@ -299,7 +329,7 @@ fn whole_string_width_matches_measure() {
 }
 
 #[test]
-fn bold_adds_a_second_strike() {
+fn bold_and_regular_masks_differ() {
     let profile = profile();
     let painter = Painter::new().unwrap();
     let normal = style([1, 1]);
@@ -307,21 +337,37 @@ fn bold_adds_a_second_strike() {
         bold: true,
         ..normal
     };
-    let mut plain = Bitmap::new(16, 24).unwrap();
-    let mut struck = Bitmap::new(16, 24).unwrap();
-    painter.draw_cell_text(&mut plain, "I", &normal, &profile, Point { x: 0, y: 0 });
-    painter.draw_cell_text(&mut struck, "I", &bold, &profile, Point { x: 0, y: 0 });
-    for y in 0..24 {
-        for x in 0..16 {
-            if plain.get(x, y) {
-                assert!(struck.get(x, y), "bold cleared ({x}, {y})");
-            }
-        }
-    }
-    assert!(ink(&struck) > ink(&plain));
-    let shifted = (0..15)
-        .any(|x| (0..24).any(|y| plain.get(x, y) && struck.get(x + 1, y) && !plain.get(x + 1, y)));
-    assert!(shifted, "no second strike one dot to the right");
+    let mut plain = Bitmap::new(24, 24).unwrap();
+    let mut heavy = Bitmap::new(24, 24).unwrap();
+    painter.draw_cell_text(&mut plain, "H", &normal, &profile, Point { x: 0, y: 0 });
+    painter.draw_cell_text(&mut heavy, "H", &bold, &profile, Point { x: 0, y: 0 });
+    assert!(ink(&heavy) > ink(&plain), "the bold face inks more");
+    assert_ne!(
+        heavy,
+        struck_mask(&plain, 12),
+        "a bold face is not a one-dot strike"
+    );
+}
+
+#[test]
+fn bold_adds_a_second_strike() {
+    let profile = profile();
+    let painter = naskh();
+    let normal = style([1, 1]);
+    let bold = TextStyle {
+        bold: true,
+        ..normal
+    };
+    let mut plain = Bitmap::new(24, 24).unwrap();
+    let mut struck = Bitmap::new(24, 24).unwrap();
+    painter.draw_cell_text(&mut plain, "م", &normal, &profile, Point { x: 0, y: 0 });
+    painter.draw_cell_text(&mut struck, "م", &bold, &profile, Point { x: 0, y: 0 });
+    assert!(ink(&plain) > 0, "the fallback glyph drew no ink");
+    assert_eq!(
+        struck,
+        struck_mask(&plain, 12),
+        "the fallback strike is the mask plus one dot"
+    );
 }
 
 #[test]
@@ -542,10 +588,29 @@ fn font_data_must_parse() {
 
 #[test]
 fn several_faces_register() {
-    let bytes = include_bytes!("../fonts/IBMPlexMono-Regular.ttf").to_vec();
+    let bytes = include_bytes!("../fonts/IBMPlexMono-Medium.ttf").to_vec();
     let mut painter = Painter::with_font_data(bytes.clone()).unwrap();
     painter.add_font_data(bytes.clone()).unwrap();
     painter.add_font_data(bytes).unwrap();
+}
+
+#[test]
+fn a_same_family_face_replaces_the_bundled_weight() {
+    let profile = profile();
+    let style = style([1, 1]);
+    let bundled = Painter::new().unwrap();
+    let regular =
+        Painter::with_font_data(include_bytes!("../testdata/IBMPlexMono-Regular.ttf").to_vec())
+            .unwrap();
+    let mut one = Bitmap::new(24, 24).unwrap();
+    let mut two = Bitmap::new(24, 24).unwrap();
+    bundled.draw_cell_text(&mut one, "H", &style, &profile, Point { x: 0, y: 0 });
+    regular.draw_cell_text(&mut two, "H", &style, &profile, Point { x: 0, y: 0 });
+    assert_ne!(
+        one.data(),
+        two.data(),
+        "a same-family face passed to with_font_data replaces the bundled weight"
+    );
 }
 
 #[test]
@@ -590,7 +655,7 @@ fn whitespace_clusters_are_blank() {
 #[test]
 fn add_font_data_clears_the_caches() {
     let profile = profile();
-    let bytes = include_bytes!("../fonts/IBMPlexMono-Regular.ttf").to_vec();
+    let bytes = include_bytes!("../fonts/IBMPlexMono-Medium.ttf").to_vec();
     let mut painter = Painter::with_font_data(bytes.clone()).unwrap();
     let style = style([1, 1]);
     let before = painter.missing_glyphs("A漢", &style, &profile);

@@ -547,15 +547,12 @@ fn ink_below_the_box_is_reported_on_its_own() {
 
 #[test]
 fn ink_past_the_line_advance_is_a_content_error() {
-    let painter = painter();
+    let painter = naskh();
     let profile = profile();
-    // A bold strike on the bundled face puts one dot of ink past the advance
-    // of `#`, so the line needs one dot more than its box holds.
-    let text = "#";
-    let style = TextStyle {
-        bold: true,
-        ..style()
-    };
+    // The lone fatha reaches past its advance, so a box its own width cannot
+    // hold it.
+    let text = "\u{64E}";
+    let style = shaped_style(TextAlign::Right);
     let ink = painter.shaped_ink(text, &style, &profile).unwrap();
     let width = measure(&painter, text, &style).width;
     let height = 30;
@@ -608,14 +605,12 @@ fn a_left_overhang_crossing_the_box_edge_is_a_content_error() {
 
 #[test]
 fn a_right_aligned_line_reports_the_dots_past_its_edge() {
-    let painter = painter();
+    let painter = naskh();
     let profile = profile();
-    let text = "#";
-    let style = TextStyle {
-        bold: true,
-        align: TextAlign::Right,
-        ..style()
-    };
+    // The fatha's ink reaches past its advance at every size, so right
+    // alignment pushes it past the box edge.
+    let text = "\u{64E}";
+    let style = shaped_style(TextAlign::Right);
     let ink = painter.shaped_ink(text, &style, &profile).unwrap();
     let width = measure(&painter, text, &style).width;
     let box_width = width + 24;

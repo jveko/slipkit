@@ -75,5 +75,5 @@ printers, a TCP transport, a command-line tool with a virtual printer, and Flutt
 ## License
 
 MIT. See [LICENSE](LICENSE). The ESC/POS printer profiles are derived from escpos-printer-db under
-CC-BY-4.0, and the bundled font is IBM Plex Mono under the SIL Open Font License. See
-[NOTICE](NOTICE) for every third-party source.
+CC-BY-4.0, and the bundled fonts are IBM Plex Mono Medium and Bold under the SIL Open Font
+License. See [NOTICE](NOTICE) for every third-party source.

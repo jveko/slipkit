@@ -32,6 +32,7 @@ struct State {
     advance_ratio: f32,
     clusters: HashMap<ClusterKey, ShapedCluster>,
     baselines: HashMap<(u32, u16), i32>,
+    wght_axes: HashMap<fontdb::ID, Option<(f32, f32)>>,
 }
 
 /// A cluster cache key.
@@ -40,6 +41,7 @@ struct ClusterKey {
     text: String,
     px_bits: u32,
     cell_height: u16,
+    weight: fontdb::Weight,
 }
 
 /// One shaped grapheme cluster.
@@ -126,7 +128,7 @@ struct GlyphPen {
     scale_y: u32,
     /// Draw the mask white instead of black.
     ink_white: bool,
-    /// Draw a second strike one dot to the right.
+    /// Request the bold face of the shaped glyph.
     bold: bool,
     /// Dot bounds that every write is clipped to.
     bounds: Bounds,
@@ -140,10 +142,14 @@ struct GlyphPen {
 /// threads.
 ///
 /// With the `bundled-font` feature the painter is deterministic: it draws with
-/// the bundled IBM Plex Mono face, fixes the locale to `en-US`, disables layout
-/// hinting, rasterizes hinted glyph masks, and inks a mask dot when its coverage
-/// reaches 50 percent. [`Painter::with_system_fonts`] adds the installed system
-/// fonts as fallback for symbols the bundled face lacks.
+/// the bundled IBM Plex Mono Medium face for regular text and the bundled IBM
+/// Plex Mono Bold face for bold text, fixes the locale to `en-US`, disables
+/// layout hinting, rasterizes hinted glyph masks, and inks a mask dot when its
+/// coverage reaches 50 percent. A fallback face that cannot reach the requested
+/// weight draws as its nearest face plus a one-dot strike.
+/// [`Painter::with_system_fonts`] adds the installed system fonts as fallback
+/// for symbols the bundled faces lack, but drops system faces of the bundled
+/// family so they cannot shadow the bundled weights.
 pub struct Painter {
     state: RefCell<State>,
 }
@@ -155,11 +161,13 @@ impl fmt::Debug for Painter {
 }
 
 impl Painter {
-    /// Creates a painter that uses only the bundled font.
+    /// Creates a painter that uses only the bundled fonts.
     ///
     /// This is the deterministic route. Use [`Painter::with_font_data`] to add
     /// another face from bytes, or [`Painter::with_system_fonts`] when the
-    /// picture should draw symbols outside the bundled face, such as CJK text.
+    /// picture should draw symbols outside the bundled faces, such as CJK text.
+    /// Bold text uses the bundled bold face; a fallback face that cannot reach
+    /// the bold weight gets a one-dot strike.
     ///
     /// # Errors
     ///
@@ -186,10 +194,11 @@ impl Painter {
         }
     }
 
-    /// Creates a painter from the bundled font and every installed system font.
+    /// Creates a painter from the bundled fonts and every installed system font.
     ///
-    /// The bundled face stays first, so a system copy of IBM Plex Mono cannot
-    /// shadow it. System faces are only fallback.
+    /// The bundled faces stay first, and system faces of their family are
+    /// dropped, so a copy of IBM Plex Mono cannot shadow the bundled Medium or
+    /// Bold face. System faces are only fallback.
     ///
     /// # Errors
     ///
@@ -198,10 +207,13 @@ impl Painter {
         Self::from_db(bundled_db(true))
     }
 
-    /// Creates a painter from the bundled font and the given face data.
+    /// Creates a painter from the bundled fonts and the given face data.
     ///
     /// `data` holds a TrueType or OpenType file, or a font collection. When the
-    /// `bundled-font` feature is off the given face is the only face.
+    /// `bundled-font` feature is off the given face is the only face. A face of
+    /// the bundled family in `data` can win the regular weight query, so it
+    /// replaces the bundled face for that weight. Pass a copy of the bundled
+    /// family only when that replacement is wanted.
     ///
     /// # Errors
     ///
@@ -218,7 +230,9 @@ impl Painter {
     /// Adds another fallback face to this painter.
     ///
     /// The caches are cleared so a cluster that used to fall back to
-    /// `.notdef` can resolve against the new face.
+    /// `.notdef` can resolve against the new face. A face of the bundled family
+    /// in `data` joins the fallback set and can shadow the bundled weights, so
+    /// add a copy of the bundled family only when that is wanted.
     ///
     /// # Errors
     ///
@@ -239,6 +253,7 @@ impl Painter {
         let mut state = self.state.borrow_mut();
         state.clusters.clear();
         state.baselines.clear();
+        state.wght_axes.clear();
         Ok(())
     }
 
@@ -256,6 +271,7 @@ impl Painter {
                 advance_ratio,
                 clusters: HashMap::new(),
                 baselines: HashMap::new(),
+                wght_axes: HashMap::new(),
             }),
         })
     }
@@ -268,12 +284,19 @@ impl Painter {
         by_width.min(by_height).floor().max(6.0)
     }
 
-    /// Shapes one grapheme cluster at `px`, caching the result.
-    fn shape_cluster(&self, text: &str, px: f32, cell_height: u16) -> Option<ShapedCluster> {
+    /// Shapes one grapheme cluster at `px` and `weight`, caching the result.
+    fn shape_cluster(
+        &self,
+        text: &str,
+        px: f32,
+        cell_height: u16,
+        weight: fontdb::Weight,
+    ) -> Option<ShapedCluster> {
         let key = ClusterKey {
             text: text.to_owned(),
             px_bits: px.to_bits(),
             cell_height,
+            weight,
         };
         {
             let state = self.state.borrow();
@@ -283,7 +306,14 @@ impl Painter {
         }
         let mut state = self.state.borrow_mut();
         let primary = state.primary.clone();
-        let run = shape_text(&mut state.fonts, &primary, text, px, f32::from(cell_height))?;
+        let run = shape_text(
+            &mut state.fonts,
+            &primary,
+            text,
+            px,
+            f32::from(cell_height),
+            weight,
+        )?;
         let shaped = ShapedCluster {
             advance: run.advance,
             glyphs: run.glyphs,
@@ -304,19 +334,36 @@ impl Painter {
         let baseline = {
             let mut state = self.state.borrow_mut();
             let primary = state.primary.clone();
-            shape_text(&mut state.fonts, &primary, "M", px, f32::from(cell_height))
-                .map_or(0, |run| run.baseline.round() as i32)
+            shape_text(
+                &mut state.fonts,
+                &primary,
+                "M",
+                px,
+                f32::from(cell_height),
+                requested_weight(false),
+            )
+            .map_or(0, |run| run.baseline.round() as i32)
         };
         self.state.borrow_mut().baselines.insert(key, baseline);
         baseline
     }
 
     /// Draws glyph masks scaled by the pen's magnification.
+    ///
+    /// A bold request draws the glyph's own bold face. The one-dot strike is
+    /// added only for a glyph whose face cannot reach the requested weight.
     fn draw_glyph_masks(&self, target: &mut Bitmap, glyphs: &[PhysicalGlyph], pen: &GlyphPen) {
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
         for glyph in glyphs {
             let cache_key = glyph.cache_key;
+            let strike = pen.bold
+                && !face_reaches_weight(
+                    state.fonts.db(),
+                    &mut state.wght_axes,
+                    cache_key.font_id,
+                    cache_key.font_weight,
+                );
             let Some(image) = state.cache.get_image(&mut state.fonts, cache_key) else {
                 continue;
             };
@@ -345,7 +392,7 @@ impl Painter {
                             let x = dx + i64::from(ox);
                             let y = dy + i64::from(oy);
                             plot(target, pen.bounds, x, y, !pen.ink_white);
-                            if pen.bold {
+                            if strike {
                                 plot(target, pen.bounds, x + 1, y, !pen.ink_white);
                             }
                         }
@@ -356,6 +403,39 @@ impl Painter {
     }
 }
 
+/// The weight that regular or bold text asks a face to draw.
+fn requested_weight(bold: bool) -> fontdb::Weight {
+    if bold {
+        fontdb::Weight::BOLD
+    } else {
+        fontdb::Weight::NORMAL
+    }
+}
+
+/// Whether the face behind a shaped glyph reaches the requested weight.
+///
+/// The `wght` axis is read once per face and cached, because a system face
+/// backed by a file would otherwise be reopened for every glyph.
+fn face_reaches_weight(
+    db: &fontdb::Database,
+    axes: &mut HashMap<fontdb::ID, Option<(f32, f32)>>,
+    id: fontdb::ID,
+    requested: fontdb::Weight,
+) -> bool {
+    let Some(face) = db.face(id) else {
+        return true;
+    };
+    let axis = match axes.get(&id) {
+        Some(axis) => *axis,
+        None => {
+            let axis = fonts::wght_axis(db, id);
+            axes.insert(id, axis);
+            axis
+        }
+    };
+    fonts::face_can_reach_weight(face.weight, axis, requested)
+}
+
 /// Shapes a string with the primary face's attributes.
 fn shape_text(
     fonts: &mut FontSystem,
@@ -363,8 +443,9 @@ fn shape_text(
     text: &str,
     px: f32,
     line_height: f32,
+    weight: fontdb::Weight,
 ) -> Option<ShapedRun> {
-    let buffer = shape_buffer(fonts, primary, text, px, line_height);
+    let buffer = shape_buffer(fonts, primary, text, px, line_height, weight);
     let run = buffer.layout_runs().next()?;
     Some(ShapedRun {
         advance: run.line_w,
@@ -384,8 +465,9 @@ fn shape_lines(
     text: &str,
     px: f32,
     line_height: f32,
+    weight: fontdb::Weight,
 ) -> Vec<ShapedLine> {
-    let buffer = shape_buffer(fonts, primary, text, px, line_height);
+    let buffer = shape_buffer(fonts, primary, text, px, line_height, weight);
     buffer
         .layout_runs()
         .map(|run| ShapedLine {
@@ -407,9 +489,10 @@ fn shape_buffer(
     text: &str,
     px: f32,
     line_height: f32,
+    weight: fontdb::Weight,
 ) -> Buffer {
     let family = primary.family.clone();
-    let attrs = face_attrs(&family, primary);
+    let attrs = face_attrs(&family, primary, weight);
     let mut buffer = Buffer::new_empty(Metrics::new(px, line_height.max(1.0)));
     buffer.set_hinting(Hinting::Disabled);
     buffer.set_wrap(Wrap::None);
@@ -421,8 +504,8 @@ fn shape_buffer(
 
 /// The advance of "M" at 100 px over 100, with a sane fallback.
 fn advance_ratio(fonts: &mut FontSystem, primary: &FaceRef) -> f32 {
-    let ratio =
-        shape_text(fonts, primary, "M", 100.0, 100.0).map_or(0.6, |run| run.advance / 100.0);
+    let ratio = shape_text(fonts, primary, "M", 100.0, 100.0, requested_weight(false))
+        .map_or(0.6, |run| run.advance / 100.0);
     if (0.1..=3.0).contains(&ratio) {
         ratio
     } else {
@@ -461,4 +544,66 @@ fn fill_box(target: &mut Bitmap, bounds: Bounds, x0: i64, y0: i64, x1: i64, y1: 
 /// Clamps a dot position to the `i32` range.
 fn dot(value: i64) -> i32 {
     value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use cosmic_text::fontdb::Weight;
+
+    use super::requested_weight;
+
+    #[test]
+    fn the_requested_weights_are_four_hundred_and_seven_hundred() {
+        assert_eq!(requested_weight(false), Weight(400));
+        assert_eq!(requested_weight(true), Weight(700));
+    }
+}
+
+#[cfg(all(test, feature = "bundled-font"))]
+mod bundled_face_tests {
+    use std::sync::Arc;
+
+    use cosmic_text::fontdb::{Family, Query, Source, Stretch, Style, Weight};
+
+    use super::fonts::bundled_db_with;
+
+    #[test]
+    fn a_plex_regular_system_face_does_not_shadow_medium() {
+        let regular = include_bytes!("../../testdata/IBMPlexMono-Regular.ttf");
+        let naskh = include_bytes!("../../testdata/noto-naskh-arabic-subset.ttf");
+        let (db, bundled) = bundled_db_with(|db| {
+            db.load_font_source(Source::Binary(Arc::new(regular)));
+            db.load_font_source(Source::Binary(Arc::new(naskh)));
+        });
+        let medium = bundled.regular.expect("the bundled regular face loads");
+        let family = String::from("IBM Plex Mono");
+        let faces: Vec<_> = db
+            .faces()
+            .filter(|face| {
+                face.families
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(&family))
+            })
+            .collect();
+        assert_eq!(faces.len(), 2, "only the bundled faces keep the family");
+        assert!(
+            db.faces().any(|face| face
+                .families
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("Noto Naskh Arabic"))),
+            "a face outside the bundled family survives the filter"
+        );
+        let query = Query {
+            families: &[Family::Name(&family)],
+            weight: Weight::NORMAL,
+            stretch: Stretch::Normal,
+            style: Style::Normal,
+        };
+        let resolved = db.query(&query).expect("the family resolves");
+        assert_eq!(resolved, medium, "the bundled face wins the family");
+        assert_eq!(
+            db.face(resolved).map(|face| face.weight),
+            Some(Weight::MEDIUM)
+        );
+    }
 }

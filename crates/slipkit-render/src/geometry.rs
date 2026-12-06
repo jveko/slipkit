@@ -52,8 +52,9 @@ pub struct ShapedInk {
     /// Ink past the last advance dot on the right, in dots.
     ///
     /// The line advance covers the columns `0..advance`; ink that reaches the
-    /// column after it counts here. The doubled bold strike counts when it is
-    /// the right-most black dot.
+    /// column after it counts here. The doubled strike of a fallback face that
+    /// cannot reach the bold weight counts when it is the right-most black dot.
+    /// A face that draws the bold weight itself counts only its own ink.
     pub right: u16,
 }
 

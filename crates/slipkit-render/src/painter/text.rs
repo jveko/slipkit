@@ -10,7 +10,8 @@ use slipkit_core::protocol::Bitmap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
-    Bounds, GlyphPen, INK_ALPHA, Painter, ShapedLine, dot, fill_box, shape_buffer, shape_lines,
+    Bounds, GlyphPen, INK_ALPHA, Painter, ShapedLine, dot, face_reaches_weight, fill_box,
+    requested_weight, shape_buffer, shape_lines,
 };
 use crate::Error;
 use crate::geometry::{Point, ShapedInk, Size, TextOptions};
@@ -68,7 +69,14 @@ impl Painter {
         let lines = {
             let mut state = self.state.borrow_mut();
             let primary = state.primary.clone();
-            shape_lines(&mut state.fonts, &primary, text, px, f32::from(cell.height))
+            shape_lines(
+                &mut state.fonts,
+                &primary,
+                text,
+                px,
+                f32::from(cell.height),
+                requested_weight(style.bold),
+            )
         };
         let mut line_count = 0u32;
         let mut widest = 0.0f32;
@@ -165,7 +173,12 @@ impl Painter {
             }
 
             if !first.is_whitespace()
-                && let Some(shape) = self.shape_cluster(cluster, px, layout.cell.height)
+                && let Some(shape) = self.shape_cluster(
+                    cluster,
+                    px,
+                    layout.cell.height,
+                    requested_weight(style.bold),
+                )
             {
                 let shaped_width = (shape.advance * layout.scale_x as f32).round() as i64;
                 let offset = (i64::from(box_width) - shaped_width) / 2;
@@ -338,16 +351,17 @@ impl Painter {
             if first.is_control() {
                 continue;
             }
-            let absent = match self.shape_cluster(cluster, px, cell.height) {
-                None => true,
-                Some(shape) => {
-                    shape.glyphs.is_empty()
-                        || shape
-                            .glyphs
-                            .iter()
-                            .any(|glyph| glyph.cache_key.glyph_id == 0)
-                }
-            };
+            let absent =
+                match self.shape_cluster(cluster, px, cell.height, requested_weight(style.bold)) {
+                    None => true,
+                    Some(shape) => {
+                        shape.glyphs.is_empty()
+                            || shape
+                                .glyphs
+                                .iter()
+                                .any(|glyph| glyph.cache_key.glyph_id == 0)
+                    }
+                };
             if absent && !missing.contains(&first) {
                 missing.push(first);
             }
@@ -365,10 +379,17 @@ impl Painter {
         let widest = {
             let mut state = self.state.borrow_mut();
             let primary = state.primary.clone();
-            shape_lines(&mut state.fonts, &primary, text, px, f32::from(cell.height))
-                .iter()
-                .map(|line| line.width)
-                .fold(0.0_f32, f32::max)
+            shape_lines(
+                &mut state.fonts,
+                &primary,
+                text,
+                px,
+                f32::from(cell.height),
+                requested_weight(style.bold),
+            )
+            .iter()
+            .map(|line| line.width)
+            .fold(0.0_f32, f32::max)
         };
         (widest * scale_x as f32).ceil() as u32
     }
@@ -539,13 +560,27 @@ impl Painter {
         {
             let mut state = self.state.borrow_mut();
             let primary = state.primary.clone();
-            let buffer = shape_buffer(&mut state.fonts, &primary, text, px, f32::from(cell.height));
+            let buffer = shape_buffer(
+                &mut state.fonts,
+                &primary,
+                text,
+                px,
+                f32::from(cell.height),
+                requested_weight(style.bold),
+            );
             let state = &mut *state;
             for run in buffer.layout_runs() {
                 let advance = (run.line_w * scale_x as f32).ceil() as i64;
                 for glyph in run.glyphs {
                     let blank = glyph_is_blank(run.text, glyph.start, glyph.end);
                     let physical = glyph.physical((0.0, 0.0), 1.0);
+                    let strike = style.bold
+                        && !face_reaches_weight(
+                            state.fonts.db(),
+                            &mut state.wght_axes,
+                            physical.cache_key.font_id,
+                            physical.cache_key.font_weight,
+                        );
                     let Some(image) = state.cache.get_image(&mut state.fonts, physical.cache_key)
                     else {
                         if blank {
@@ -595,7 +630,7 @@ impl Painter {
                             let base = i64::from(physical.x) + i64::from(image.placement.left);
                             let start = (base + i64::from(first as u32)) * i64::from(scale_x);
                             let mut end = (base + i64::from(last as u32) + 1) * i64::from(scale_x);
-                            if style.bold {
+                            if strike {
                                 end += 1;
                             }
                             if start < 0 {

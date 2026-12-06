@@ -3,6 +3,23 @@
 These fonts are test fixtures. They ship with the crate as test data and are not linked
 into the library.
 
+## Bundled face stand-in
+
+`IBMPlexMono-Regular.ttf` is a test fixture for a system copy of the bundled family
+at weight 400.
+
+- Source: IBM Plex Mono Regular, from google/fonts at commit
+  `633f3200539c52ee0aba2dfd7f46921417a81877`
+  (`https://github.com/google/fonts/raw/633f3200539c52ee0aba2dfd7f46921417a81877/ofl/ibmplexmono/IBMPlexMono-Regular.ttf`).
+- sha256: `6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46`.
+- Size: 135580 bytes, weight 400, version 2.3. The full face is used as is, with no
+  subset step.
+- License: SIL Open Font License 1.1, `OFL-IBMPlexMono.txt` in this directory.
+  Copyright 2017 IBM Corp.
+
+The bundled `IBMPlexMono-Medium.ttf` and `IBMPlexMono-Bold.ttf` under `../fonts/`
+come from the same google/fonts commit.
+
 ## Shaped text
 
 `noto-naskh-arabic-subset.ttf` is a test fixture for shaped text.
