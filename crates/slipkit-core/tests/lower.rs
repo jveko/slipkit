@@ -1624,7 +1624,6 @@ fn every_substitutable_space_prints_as_a_space() {
     }
 }
 
-// A pin: today the CP437 page already maps U+00A0 and the test passes.
 #[test]
 fn a_no_break_space_keeps_its_real_byte() {
     let doc = document(

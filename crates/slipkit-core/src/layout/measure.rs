@@ -439,7 +439,6 @@ mod tests {
         assert_eq!(wrap_paragraphs("a\u{A0}b", 2), ["a\u{A0}b"]);
     }
 
-    // A pin: the hanging space matches UAX #14 and CSS.
     #[test]
     fn a_hanging_space_stays() {
         assert_eq!(wrap_paragraphs("Total : 5", 5), ["Total", ": 5"]);
@@ -448,7 +447,6 @@ mod tests {
         assert_eq!(wrap_paragraphs("Prix :", 4), ["Prix", ":"]);
     }
 
-    // A pin: ordinary runs still print with one space before punctuation.
     #[test]
     fn total_spaces_collapse_before_punctuation() {
         assert_eq!(wrap_paragraphs("Total    : 5", 40), ["Total : 5"]);
@@ -459,7 +457,6 @@ mod tests {
         assert_eq!(wrap_paragraphs("ab\u{2060}cd", 2), ["a", "b\u{2060}c", "d"]);
     }
 
-    // A pin: a combining mark stays with its base.
     #[test]
     fn a_combining_mark_stays_with_its_base() {
         assert_eq!(wrap_paragraphs("a\u{0301}b", 1), ["a\u{0301}", "b"]);
@@ -480,13 +477,11 @@ mod tests {
         assert_eq!(wrap_paragraphs("a\u{1}b", 1), ["a\u{1}", "b"]);
     }
 
-    // A pin: one cluster wider than the box stays on its line.
     #[test]
     fn a_single_cluster_may_overflow() {
         assert_eq!(wrap_paragraphs("漢", 1), ["漢"]);
     }
 
-    // A pin: a long word still splits at grapheme boundaries and prints.
     #[test]
     fn a_500_character_word_splits_and_prints() {
         let word = "0123456789".repeat(50);
@@ -498,9 +493,8 @@ mod tests {
         }
     }
 
-    // A pin: a plain paragraph wraps exactly as before.
     #[test]
-    fn a_plain_ascii_paragraph_wraps_as_before() {
+    fn a_plain_ascii_paragraph_wraps() {
         assert_eq!(
             wrap_paragraphs("The quick brown fox jumps over the lazy dog", 20),
             ["The quick brown fox", "jumps over the lazy", "dog"]
@@ -548,9 +542,9 @@ mod tests {
         });
     }
 
-    /// The wrapping algorithm before Unicode line breaking, kept as an oracle
+    /// A whitespace-only wrapping algorithm, kept as an oracle
     /// for plain ASCII.
-    fn legacy_wrap(content: &str, columns: usize) -> Vec<String> {
+    fn split_whitespace_wrap(content: &str, columns: usize) -> Vec<String> {
         let mut lines = Vec::new();
         for paragraph in content.split('\n') {
             let mut words = paragraph.split_whitespace();
@@ -559,9 +553,9 @@ mod tests {
                 continue;
             };
             let mut current = String::new();
-            legacy_place(&mut current, first, columns, &mut lines);
+            split_whitespace_place(&mut current, first, columns, &mut lines);
             for word in words {
-                legacy_place(&mut current, word, columns, &mut lines);
+                split_whitespace_place(&mut current, word, columns, &mut lines);
             }
             if !current.is_empty() {
                 lines.push(current);
@@ -570,8 +564,13 @@ mod tests {
         lines
     }
 
-    /// Places one word with the pre-UAX algorithm.
-    fn legacy_place(current: &mut String, word: &str, columns: usize, lines: &mut Vec<String>) {
+    /// Places one word with whitespace-only breaking.
+    fn split_whitespace_place(
+        current: &mut String,
+        word: &str,
+        columns: usize,
+        lines: &mut Vec<String>,
+    ) {
         let word_width = display_width(word);
         let current_width = display_width(current);
         if word_width <= columns {
@@ -615,16 +614,16 @@ mod tests {
         }
     }
 
-    // A characterization test: plain ASCII keeps the previous output.
+    // A characterization test: plain ASCII matches whitespace-only wrapping.
     #[test]
-    fn plain_ascii_wrapping_matches_the_previous_algorithm() {
+    fn plain_ascii_wrapping_matches_whitespace_wrapping() {
         let alphabet = proptest::sample::select(alloc::vec!['a', 'B', 'z', '0', '9', ' ']);
         proptest::proptest!(|(characters in proptest::collection::vec(alphabet, 0..120),
                                columns in 1usize..=40)| {
             let text: String = characters.into_iter().collect();
             assert_eq!(
                 wrap_paragraphs(&text, columns),
-                legacy_wrap(&text, columns),
+                split_whitespace_wrap(&text, columns),
                 "{text:?} at {columns} columns"
             );
         });

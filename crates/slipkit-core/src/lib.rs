@@ -28,6 +28,6 @@ mod text;
 
 pub use error::Error;
 pub use lower::{RenderMode, encode, to_ops, to_ops_with};
-pub use model::{Document, Node, SCHEMA_VERSION};
+pub use model::{Document, MAX_DEPTH, Node, SCHEMA_VERSION};
 pub use profile::Profile;
 pub use raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};

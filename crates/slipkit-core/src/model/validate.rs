@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use super::{BarcodeKind, Document, Ecc, Node, Style};
+use super::{BarcodeKind, Document, Ecc, MAX_DEPTH, Node, Style};
 use crate::Error;
 
 const MAX_MAGNIFICATION: u8 = 8;
@@ -12,17 +12,29 @@ const MAX_BARCODE_HEIGHT: u16 = 255;
 const DRAWER_PINS: [u8; 2] = [2, 5];
 
 pub(super) fn document(document: &Document) -> Result<(), Error> {
-    node(&document.root, "root", false)
+    node(&document.root, "root", false, 1)
 }
 
 /// `in_row` is true when any ancestor is a row, not only the direct parent.
-fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
+/// `level` counts the root as level 1.
+fn node(node: &Node, path: &str, in_row: bool, level: u16) -> Result<(), Error> {
+    if level > MAX_DEPTH {
+        return Err(invalid(
+            path,
+            &format!("nests deeper than {MAX_DEPTH} levels"),
+        ));
+    }
     match node {
         Node::Column(container) | Node::Row(container) => {
             style(&container.style, path)?;
             let in_row = in_row || matches!(node, Node::Row(_));
             for (index, child) in container.children.iter().enumerate() {
-                self::node(child, &format!("{path}.children[{index}]"), in_row)?;
+                self::node(
+                    child,
+                    &format!("{path}.children[{index}]"),
+                    in_row,
+                    level + 1,
+                )?;
             }
             Ok(())
         }

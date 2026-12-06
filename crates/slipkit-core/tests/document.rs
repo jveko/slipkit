@@ -296,3 +296,200 @@ fn image_data_must_be_base64() {
     assert_eq!(invalid_path(parse(&json)), "root.children[0].data");
     assert!(parse(&with_children(r#"{"type": "image", "data": "AA=="}"#)).is_ok());
 }
+
+fn nested(levels: usize) -> Node {
+    let mut node = Node::Text(Text {
+        content: "x".into(),
+        style: Default::default(),
+    });
+    for _ in 1..levels {
+        node = Node::Column(Container {
+            style: Default::default(),
+            children: vec![node],
+        });
+    }
+    node
+}
+
+fn json_columns(k: usize) -> String {
+    let mut node = String::from(r#"{"type":"text","content":"x"}"#);
+    for _ in 0..k {
+        node = format!(r#"{{"type":"column","children":[{node}]}}"#);
+    }
+    format!(r#"{{"schema":1,"root":{node}}}"#)
+}
+
+#[test]
+fn sixteen_levels_are_accepted_and_round_trip() {
+    let doc = Document::new(nested(16));
+    doc.validate().unwrap();
+    assert_eq!(Document::from_json(&doc.to_json().unwrap()).unwrap(), doc);
+}
+
+#[test]
+fn seventeen_levels_are_rejected_with_the_path() {
+    let doc = Document::new(nested(17));
+    match doc.validate() {
+        Err(Error::Invalid { path, reason }) => {
+            assert_eq!(reason, "nests deeper than 16 levels");
+            assert_eq!(path, "root".to_owned() + &".children[0]".repeat(16));
+        }
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    let json = doc.to_json().unwrap();
+    match Document::from_json(&json) {
+        Err(Error::Invalid { path, reason }) => {
+            assert_eq!(reason, "nests deeper than 16 levels");
+            assert_eq!(path, "root".to_owned() + &".children[0]".repeat(16));
+        }
+        other => panic!("expected Invalid from JSON, got {other:?}"),
+    }
+}
+
+#[cfg(feature = "builtin-profiles")]
+#[test]
+fn seventeen_levels_fail_lowering() {
+    let doc = Document::new(nested(17));
+    let profile = slipkit_core::profile::by_id("generic-80mm").unwrap();
+    assert!(matches!(
+        slipkit_core::to_ops(&doc, &profile, slipkit_core::RenderMode::Auto),
+        Err(Error::Invalid { .. })
+    ));
+}
+
+#[test]
+fn an_empty_container_at_level_sixteen_is_accepted() {
+    let mut node = Node::Column(Container::default());
+    for _ in 1..16 {
+        node = Node::Column(Container {
+            style: Default::default(),
+            children: vec![node],
+        });
+    }
+    Document::new(node).validate().unwrap();
+}
+
+#[test]
+fn a_very_deep_document_errors_instead_of_overflowing() {
+    let kb = if cfg!(debug_assertions) { 160 } else { 64 };
+    let result = std::thread::Builder::new()
+        .stack_size(kb * 1024)
+        .spawn(|| {
+            let doc = Document::new(nested(200));
+            doc.validate().map(|_| ())
+        })
+        .unwrap()
+        .join();
+    assert!(matches!(result, Ok(Err(Error::Invalid { .. }))));
+}
+
+#[test]
+fn a_deep_json_is_rejected_before_parsing() {
+    let json = json_columns(62);
+    let result = std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(move || Document::from_json(&json))
+        .unwrap()
+        .join();
+    match result {
+        Ok(Err(Error::Invalid { path, reason })) => {
+            assert_eq!(path, "root");
+            assert_eq!(reason, "the JSON nests deeper than 40 levels");
+        }
+        _ => panic!("expected Invalid"),
+    }
+}
+
+#[test]
+fn a_forty_level_json_parses_within_its_budget() {
+    let kb = if cfg!(debug_assertions) { 160 } else { 40 };
+    let json = json_columns(19);
+    let result = std::thread::Builder::new()
+        .stack_size(kb * 1024)
+        .spawn(move || Document::from_json(&json))
+        .unwrap()
+        .join();
+    let expected = "root".to_owned() + &".children[0]".repeat(16);
+    assert!(
+        matches!(result, Ok(Err(Error::Invalid { path, reason })) if path == expected && reason == "nests deeper than 16 levels")
+    );
+}
+
+#[test]
+fn a_forty_one_level_json_is_rejected() {
+    let mut node = String::from(r#"{"type":"text","content":"x","style":{}}"#);
+    for _ in 0..19 {
+        node = format!(r#"{{"type":"column","children":[{node}]}}"#);
+    }
+    let json = format!(r#"{{"schema":1,"root":{node}}}"#);
+    match Document::from_json(&json) {
+        Err(Error::Invalid { reason, .. }) => {
+            assert_eq!(reason, "the JSON nests deeper than 40 levels")
+        }
+        _ => panic!("expected the scan error"),
+    }
+}
+
+#[test]
+fn the_scan_accepts_a_wide_document() {
+    let children: Vec<String> = (0..50)
+        .map(|i| format!(r#"{{"type":"text","content":"line {i}"}}"#))
+        .collect();
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[{}]}}}}"#,
+        children.join(",")
+    );
+    Document::from_json(&json).unwrap();
+}
+
+#[test]
+fn the_scan_counts_only_structural_brackets() {
+    let brackets = "[".repeat(50);
+    let json = format!(r#"{{"schema":1,"root":{{"type":"text","content":"\"{brackets}"}}}}"#);
+    Document::from_json(&json).unwrap();
+}
+
+#[test]
+fn the_scan_decrements_arrays() {
+    let children: Vec<String> = (0..50)
+        .map(|i| format!(r#"{{"type":"text","content":"line {i}","style":{{"size":[1,1]}}}}"#))
+        .collect();
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[{}]}}}}"#,
+        children.join(",")
+    );
+    Document::from_json(&json).unwrap();
+}
+
+#[test]
+fn unmatched_closing_brackets_return_a_json_error() {
+    assert!(matches!(Document::from_json("]}"), Err(Error::Json(_))));
+}
+
+#[test]
+fn the_scan_runs_before_the_parser() {
+    for json in [json_columns(1000), "[".repeat(1000)] {
+        match Document::from_json(&json) {
+            Err(Error::Invalid { path, reason }) => {
+                assert_eq!(path, "root");
+                assert_eq!(reason, "the JSON nests deeper than 40 levels");
+            }
+            _ => panic!("expected the scan error before the parser sees the input"),
+        }
+    }
+}
+
+#[test]
+fn the_scan_resumes_after_an_escaped_quote() {
+    let mut node = String::from(r#"{"type":"text","content":"\"","style":{}}"#);
+    for _ in 0..19 {
+        node = format!(r#"{{"type":"column","children":[{node}]}}"#);
+    }
+    let json = format!(r#"{{"schema":1,"root":{node}}}"#);
+    match Document::from_json(&json) {
+        Err(Error::Invalid { reason, .. }) => {
+            assert_eq!(reason, "the JSON nests deeper than 40 levels")
+        }
+        _ => panic!("expected the scan error"),
+    }
+}

@@ -7,6 +7,7 @@
 mod style;
 mod validate;
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -18,6 +19,24 @@ use crate::Error;
 
 /// Version of the document format this crate reads and writes.
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// The largest nesting depth a document may have.
+///
+/// The root node is level 1. Each child of a container is one level deeper, so
+/// a root-to-leaf path holds at most [`MAX_DEPTH`] nodes. A document that nests
+/// deeper fails validation with the path of the first node past the limit.
+///
+/// Laying out and lowering a document at this limit needs about 52 KB of
+/// stack on an x86-64 release build. Parsing bounds JSON nesting so a
+/// document at the limit stays within about 40 KB.
+pub const MAX_DEPTH: u16 = 16;
+
+/// Largest JSON nesting the parser accepts before serde sees the input.
+///
+/// A document at [`MAX_DEPTH`] is at most twice that many JSON levels, or two
+/// more when its deepest node has a style object and a size array. This bound
+/// leaves margin and rejects hostile depth before serde recurses.
+const MAX_JSON_DEPTH: usize = 40;
 
 /// A receipt: the root of the document format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -69,17 +88,28 @@ impl Document {
 
     /// Parses and validates a document from JSON.
     ///
-    /// The schema version is checked before anything else, so a document from
-    /// a newer slipkit fails with [`Error::Schema`] rather than a confusing
-    /// parse error about fields it does not know.
+    /// The input is scanned for JSON nesting deeper than the parser's
+    /// `MAX_JSON_DEPTH` bound of 40 levels before serde parses it, so this is
+    /// the guarded entry point for untrusted text. Parsing a document at
+    /// [`MAX_DEPTH`] fits in about 64 KB of stack on an x86-64 release build.
+    /// Unoptimized debug builds and other targets use more stack. Deserializing
+    /// a [`Document`] through serde directly skips the scan and needs a stack
+    /// sized for serde's own 128-level budget.
+    ///
+    /// The schema version is checked before the document shape, so a document
+    /// from a newer slipkit fails with [`Error::Schema`] rather than a
+    /// confusing parse error about fields it does not know.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Json`] when the input is not JSON or does not match the
     /// document shape. Returns [`Error::Schema`] when `schema` is not the
-    /// supported version. Returns [`Error::Invalid`] when a node breaks a rule
+    /// supported version. Returns [`Error::Invalid`] when the JSON nests too
+    /// deeply to parse safely, with path `root`, or when a node breaks a rule
     /// the JSON shape cannot express.
     pub fn from_json(json: &str) -> Result<Self, Error> {
+        check_nesting(json)?;
+
         #[derive(Deserialize)]
         struct Header {
             schema: u32,
@@ -142,6 +172,45 @@ impl Document {
         }
         validate::document(self)
     }
+}
+
+/// Rejects input that nests JSON deeper than [`MAX_JSON_DEPTH`] levels.
+///
+/// Counts `{` and `[` outside strings, so a bracket inside a text value does
+/// not count. A backslash inside a string escapes the next byte, so an escaped
+/// quote does not end the string. Runs in constant stack and allocates nothing
+/// unless the limit is exceeded.
+fn check_nesting(json: &str) -> Result<(), Error> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for byte in json.bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'{' | b'[' => {
+                    depth += 1;
+                    if depth > MAX_JSON_DEPTH {
+                        return Err(Error::Invalid {
+                            path: String::from("root"),
+                            reason: format!("the JSON nests deeper than {MAX_JSON_DEPTH} levels"),
+                        });
+                    }
+                }
+                b'}' | b']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One element of the receipt.

@@ -62,7 +62,7 @@
 //! ```
 
 pub use slipkit_core::{
-    Document, Error, Node, Profile, RenderMode, SCHEMA_VERSION, model, profile,
+    Document, Error, MAX_DEPTH, Node, Profile, RenderMode, SCHEMA_VERSION, model, profile,
 };
 
 #[cfg(feature = "raster")]
@@ -370,5 +370,15 @@ impl Rasterize for DefaultRasterizer {
     fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
         with_default_painter(|painter| slipkit_render::Rasterizer::new(painter).draw(profile, band))
             .map_err(RasterError::Render)?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The facade publishes the model's nesting limit.
+    #[test]
+    fn max_depth_matches_the_model_limit() {
+        assert_eq!(super::MAX_DEPTH, 16);
+        assert_eq!(super::MAX_DEPTH, slipkit_core::MAX_DEPTH);
     }
 }
