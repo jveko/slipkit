@@ -33,11 +33,12 @@ const HIGH: i32 = 216;
 impl Painter {
     /// Draws a PNG or JPEG image, dithered to black and white.
     ///
-    /// The image is resized to `size`. Transparent pixels print as white
-    /// paper. Luma at or below 40 prints black, luma at or above 216 prints
-    /// white, and the range between is stretched across the full scale before
-    /// dithering. Dots outside `target` are clipped, so a negative `at` draws
-    /// the visible part. The returned size is the requested `size`.
+    /// The image is resized to `size` with Catmull-Rom interpolation when
+    /// either side grows and a triangle filter otherwise. Transparent pixels
+    /// print as white paper. Luma at or below 40 prints black, luma at or above
+    /// 216 prints white, and the range between is stretched across the full
+    /// scale before dithering. Dots outside `target` are clipped, so a negative
+    /// `at` draws the visible part. The returned size is the requested `size`.
     ///
     /// # Errors
     ///
@@ -101,7 +102,12 @@ impl Painter {
         let gray = if gray.width() == size.width && gray.height() == size.height {
             gray
         } else {
-            image::imageops::resize(&gray, size.width, size.height, FilterType::Triangle)
+            let filter = if size.width > gray.width() || size.height > gray.height() {
+                FilterType::CatmullRom
+            } else {
+                FilterType::Triangle
+            };
+            image::imageops::resize(&gray, size.width, size.height, filter)
         };
         let gray = levels(&gray);
         let bounds = Bounds::of_bitmap(target);

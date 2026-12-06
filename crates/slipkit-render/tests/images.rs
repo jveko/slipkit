@@ -28,6 +28,20 @@ fn gradient(width: u32, height: u32) -> GrayImage {
     })
 }
 
+/// A horizontal gray ramp that rises with the square of `x`, from 0 at the
+/// left edge to 255 at the right edge.
+fn horizontal_gradient(width: u32, height: u32) -> GrayImage {
+    let span = width.saturating_sub(1);
+    GrayImage::from_fn(width, height, |x, _y| {
+        let value = if span > 0 {
+            x * x * 255 / (span * span)
+        } else {
+            0
+        };
+        Luma([value as u8])
+    })
+}
+
 fn png_bytes(image: &GrayImage) -> Vec<u8> {
     let mut out = Vec::new();
     image
@@ -289,4 +303,91 @@ fn an_oversized_resize_is_an_image_error() {
         Point { x: 0, y: 0 },
     );
     assert!(matches!(result, Err(Error::Image(_))));
+}
+
+/// Dithers a picture through the painter at its own size and returns its dots
+/// as text, so no resize filter is applied.
+fn dither_art(image: &GrayImage) -> String {
+    let painter = painter();
+    let mut bitmap = Bitmap::new(image.width() as u16, image.height() as u16).unwrap();
+    painter
+        .draw_image(
+            &mut bitmap,
+            &png_bytes(image),
+            Size {
+                width: image.width(),
+                height: image.height(),
+            },
+            Dither::FloydSteinberg,
+            Point { x: 0, y: 0 },
+        )
+        .unwrap();
+    art(&bitmap)
+}
+
+/// Draws an 8x8 horizontal gradient enlarged to 16x8 and returns its dots as
+/// text.
+fn enlarged_dots() -> String {
+    let painter = painter();
+    let mut bitmap = Bitmap::new(16, 8).unwrap();
+    painter
+        .draw_image(
+            &mut bitmap,
+            &png_bytes(&horizontal_gradient(8, 8)),
+            Size {
+                width: 16,
+                height: 8,
+            },
+            Dither::FloydSteinberg,
+            Point { x: 0, y: 0 },
+        )
+        .unwrap();
+    art(&bitmap)
+}
+
+#[test]
+fn upscaling_uses_catmull_rom() {
+    let source = horizontal_gradient(8, 8);
+    let catmull = image::imageops::resize(&source, 16, 8, image::imageops::FilterType::CatmullRom);
+    let triangle = image::imageops::resize(&source, 16, 8, image::imageops::FilterType::Triangle);
+    let catmull_art = dither_art(&catmull);
+    let triangle_art = dither_art(&triangle);
+    assert_ne!(
+        catmull_art, triangle_art,
+        "the two reference filters must differ"
+    );
+    assert_eq!(enlarged_dots(), catmull_art);
+}
+
+/// Draws a 16x8 horizontal gradient shrunk to 8x8 and returns its dots as
+/// text.
+fn shrunk_dots() -> String {
+    let painter = painter();
+    let mut bitmap = Bitmap::new(8, 8).unwrap();
+    painter
+        .draw_image(
+            &mut bitmap,
+            &png_bytes(&horizontal_gradient(16, 8)),
+            Size {
+                width: 8,
+                height: 8,
+            },
+            Dither::FloydSteinberg,
+            Point { x: 0, y: 0 },
+        )
+        .unwrap();
+    art(&bitmap)
+}
+
+#[test]
+fn shrinking_keeps_triangle() {
+    let source = horizontal_gradient(16, 8);
+    let triangle = image::imageops::resize(&source, 8, 8, image::imageops::FilterType::Triangle);
+    let catmull = image::imageops::resize(&source, 8, 8, image::imageops::FilterType::CatmullRom);
+    assert_ne!(
+        dither_art(&triangle),
+        dither_art(&catmull),
+        "the two reference filters must differ"
+    );
+    assert_eq!(shrunk_dots(), dither_art(&triangle));
 }
