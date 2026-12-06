@@ -295,7 +295,7 @@
           "type": "object",
           "properties": {
             "content": {
-              "description": "The text to print. Line breaks use `\\n`. Other control characters are\nnot allowed.",
+              "description": "The text to print.\n\nLine breaks use `\\n`. Other control characters are not allowed.\n\nWith `wrap` on, wrapping follows the Unicode line-breaking rules. A run\nof ordinary spaces between characters prints as one space, and leading\nand trailing runs are dropped. A no-break space such as U+00A0 keeps the\ntext around it on one line. A run with no permitted break that is wider\nthan its box cannot print, and the document fails; shaped text reports a\nline wider than its box. A word followed by a spaced `?`, `!` or `:`\nstays with that punctuation, which raises the row minimum, so a row that\nonly just fits can fail with the print-grid error. Set `wrap` to false\nto keep each paragraph byte for byte.",
               "type": "string"
             },
             "style": {

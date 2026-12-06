@@ -75,6 +75,18 @@ fn shaped_text_wraps_at_spaces_and_reserves_the_line_box() {
 }
 
 #[test]
+fn shaped_text_breaks_at_hyphens_like_the_cell_measure() {
+    let painter = naskh();
+    let profile = profile();
+    let style = style(Font::A);
+    let limit = painter
+        .measure_shaped("abc-", &style, &profile, TextFit::MaxContent)
+        .width;
+    let wrapped = painter.measure_shaped("abc-def-ghi", &style, &profile, TextFit::Width(limit));
+    assert_eq!(wrapped.lines, ["abc-", "def-", "ghi"]);
+}
+
+#[test]
 fn a_smaller_cell_reserves_eighteen_dots() {
     let painter = naskh();
     let profile = profile();

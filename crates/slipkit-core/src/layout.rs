@@ -31,9 +31,11 @@
 //! the symbol a printer may draw: numeric and alphanumeric modes can produce a
 //! smaller symbol.
 
+mod linebreak;
 mod measure;
 mod style;
 
+pub use linebreak::{LineChunk, collapse_spaces, line_chunks};
 pub(crate) use style::{barcode_width, qr_size};
 
 use alloc::collections::BTreeMap;
@@ -108,9 +110,11 @@ pub struct MeasuredText {
 /// Layout calls this for a text leaf whose content is in a script that needs
 /// shaping, such as Arabic, Hebrew or Thai. The implementation reads only cell
 /// metrics from the profile and never its identity, so equal media give equal
-/// measurements. Wrap only at spaces. A run with no break opportunity wider
-/// than the fit stays on one line; the caller that draws the text reports a
-/// line wider than its box.
+/// measurements. Break lines with [`collapse_spaces`] and [`line_chunks`]: the
+/// first normalizes each paragraph, the second reports the pieces between the
+/// positions where the Unicode line-breaking rules allow a break. A run with no
+/// break opportunity wider than the fit stays on one line; the caller that
+/// draws the text reports a line wider than its box.
 ///
 /// The measurement must be deterministic and monotonic in width. Layout
 /// measures several times while sizing, and once more at the final width. It

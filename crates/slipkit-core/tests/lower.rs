@@ -1192,6 +1192,39 @@ fn empty_text_line_emits_only_line_feed() {
 }
 
 #[test]
+fn a_no_break_space_prints_as_itself() {
+    let content = "Harga Rp\u{A0}12.500 total";
+    let ops = ops(&format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{content}"}}}}"#
+    ));
+    assert!(
+        ops.iter()
+            .any(|op| matches!(op, Op::Text(text) if text == content)),
+        "{ops:?}"
+    );
+}
+
+#[test]
+fn an_unbreakable_run_wider_than_its_box_is_unsupported() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"text","content":"a\u00A0b","style":{"width":"2ch"}}}"#
+        ),
+        "a text line is wider than its box"
+    );
+}
+
+#[test]
+fn a_single_cluster_wider_than_its_box_is_unsupported() {
+    assert_eq!(
+        unsupported_message(
+            r#"{"schema":1,"root":{"type":"text","content":"漢","style":{"width":"1ch"}}}"#
+        ),
+        "a text line is wider than its box"
+    );
+}
+
+#[test]
 fn a_line_past_the_right_edge_is_unsupported() {
     let text = "x".repeat(45);
     assert_eq!(

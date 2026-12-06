@@ -192,8 +192,19 @@ pub struct Container {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Text {
-    /// The text to print. Line breaks use `\n`. Other control characters are
-    /// not allowed.
+    /// The text to print.
+    ///
+    /// Line breaks use `\n`. Other control characters are not allowed.
+    ///
+    /// With `wrap` on, wrapping follows the Unicode line-breaking rules. A run
+    /// of ordinary spaces between characters prints as one space, and leading
+    /// and trailing runs are dropped. A no-break space such as U+00A0 keeps the
+    /// text around it on one line. A run with no permitted break that is wider
+    /// than its box cannot print, and the document fails; shaped text reports a
+    /// line wider than its box. A word followed by a spaced `?`, `!` or `:`
+    /// stays with that punctuation, which raises the row minimum, so a row that
+    /// only just fits can fail with the print-grid error. Set `wrap` to false
+    /// to keep each paragraph byte for byte.
     pub content: String,
     /// Text and layout style.
     #[serde(default, skip_serializing_if = "Style::is_empty")]

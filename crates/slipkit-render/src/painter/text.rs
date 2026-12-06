@@ -2,7 +2,9 @@
 
 use cosmic_text::SwashContent;
 use slipkit_core::Profile;
-use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
+use slipkit_core::layout::{
+    MeasuredText, TextFit, TextMeasure, TextStyle, collapse_spaces, display_width, line_chunks,
+};
 use slipkit_core::profile::Cell;
 use slipkit_core::protocol::Bitmap;
 use unicode_segmentation::UnicodeSegmentation;
@@ -371,22 +373,26 @@ impl Painter {
         (widest * scale_x as f32).ceil() as u32
     }
 
-    /// The widest word of `text` as one line.
+    /// The widest piece of `text` as one line.
     fn min_content_lines(&self, text: &str, style: &TextStyle, profile: &Profile) -> Vec<String> {
-        let mut widest: Option<(u32, &str)> = None;
-        for word in text.split('\n').flat_map(str::split_whitespace) {
-            let width = self.shaped_width(word, style, profile);
-            if widest.is_none_or(|(best, _)| width > best) {
-                widest = Some((width, word));
+        let mut widest: Option<(u32, String)> = None;
+        for paragraph in text.split('\n') {
+            let normalized = collapse_spaces(paragraph);
+            for chunk in line_chunks(&normalized) {
+                let width = self.shaped_width(chunk.text, style, profile);
+                if widest.as_ref().is_none_or(|(best, _)| width > *best) {
+                    widest = Some((width, chunk.text.to_owned()));
+                }
             }
         }
         match widest {
-            Some((_, word)) => vec![word.to_owned()],
+            Some((_, piece)) => vec![piece],
             None => vec![String::new()],
         }
     }
 
-    /// Wraps `text` greedily at spaces for a `limit` dot box.
+    /// Wraps `text` greedily at the Unicode line-break opportunities for a
+    /// `limit` dot box.
     fn wrap_lines(
         &self,
         text: &str,
@@ -397,21 +403,23 @@ impl Painter {
         let limit = u32::from(limit);
         let mut lines = Vec::new();
         for paragraph in text.split('\n') {
-            let mut words = paragraph.split_whitespace();
-            let Some(first) = words.next() else {
-                lines.push(String::new());
-                continue;
-            };
-            let mut current = String::from(first);
-            for word in words {
-                let mut candidate = String::with_capacity(current.len() + 1 + word.len());
+            let normalized = collapse_spaces(paragraph);
+            let mut current = String::new();
+            for chunk in line_chunks(&normalized) {
+                let separator = usize::from(chunk.space_before && !current.is_empty());
+                let mut candidate =
+                    String::with_capacity(current.len() + separator + chunk.text.len());
                 candidate.push_str(&current);
-                candidate.push(' ');
-                candidate.push_str(word);
+                if separator == 1 {
+                    candidate.push(' ');
+                }
+                candidate.push_str(chunk.text);
                 if self.shaped_width(&candidate, style, profile) <= limit {
                     current = candidate;
+                } else if current.is_empty() {
+                    current.push_str(chunk.text);
                 } else {
-                    lines.push(core::mem::replace(&mut current, String::from(word)));
+                    lines.push(core::mem::replace(&mut current, chunk.text.to_owned()));
                 }
             }
             lines.push(current);
@@ -425,10 +433,13 @@ impl TextMeasure for Painter {
     ///
     /// The width is the widest line times the horizontal magnification, rounded
     /// up to whole dots. The lines break at `\n` into paragraphs, then greedily
-    /// at spaces for [`TextFit::Width`]. A word with no break opportunity stays
-    /// alone on its line. [`TextFit::MinContent`] returns the widest word and
-    /// [`TextFit::MaxContent`] returns the paragraphs unwrapped. When the style
-    /// turns wrapping off, every fit returns the paragraphs.
+    /// at the positions where the Unicode line-breaking rules allow a break for
+    /// [`TextFit::Width`]. Adjacent spaces collapse to one before the break
+    /// rules run, so a run of ordinary spaces prints as one space. A piece with
+    /// no break opportunity stays alone on its line; the drawing caller reports
+    /// a line wider than its box. [`TextFit::MinContent`] returns the widest
+    /// piece and [`TextFit::MaxContent`] returns the paragraphs unwrapped. When
+    /// the style turns wrapping off, every fit returns the paragraphs.
     ///
     /// `line_height` is the minimum room for the ink: the profile cell height
     /// plus a twelfth of it, times the vertical magnification. That is 26 dots

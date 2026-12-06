@@ -24,6 +24,8 @@ thiserror.workspace = true
 base64.workspace = true
 schemars = { workspace = true, optional = true }
 taffy.workspace = true
+unicode-linebreak.workspace = true
+unicode-segmentation.workspace = true
 unicode-width.workspace = true
 yore = { version = "2.1", default-features = false, features = ["alloc"] }
 

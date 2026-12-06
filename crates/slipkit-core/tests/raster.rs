@@ -598,6 +598,16 @@ fn a_band_too_tall_to_draw_is_a_render_error() {
 }
 
 #[test]
+fn a_narrow_no_break_space_keeps_its_character() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"A\u202FB"}}"#;
+    let (_, bands, _) = raster_ops(json, &tm_t20iii());
+    match bands[0].parts[0] {
+        Part::Text { ref text, .. } => assert_eq!(text, "A\u{202F}B"),
+        ref other => panic!("expected a text part, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_divider_is_cell_text_of_the_fill_character() {
     let json = r#"{"schema":1,"root":{"type":"divider","char":"="}}"#;
     let (_, bands, _) = raster_ops(json, &tm_t20iii());

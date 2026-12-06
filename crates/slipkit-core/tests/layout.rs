@@ -1069,6 +1069,28 @@ fn wide_characters_wrap_by_cells() {
 }
 
 #[test]
+fn a_narrow_no_break_space_does_not_break() {
+    for (columns, expected) in [
+        (8u16, ["Rp\u{202F}12.50", "0"].as_slice()),
+        (9, ["Rp\u{202F}12.500"].as_slice()),
+    ] {
+        let doc = column_document(vec![styled(
+            "Rp\u{202F}12.500",
+            Style {
+                width: Some(Length::Chars(columns)),
+                ..Default::default()
+            },
+        )]);
+        let leaf = &layout(&doc, &tm_t88v()).leaves[0];
+        assert_eq!(leaf.lines, expected);
+        for line in &leaf.lines {
+            assert!(!line.contains(' '), "{line:?} holds a space");
+            assert!(!line.ends_with('\u{202F}'), "{line:?} ends at U+202F");
+        }
+    }
+}
+
+#[test]
 fn emoji_presentation_sequences_wrap_by_cells() {
     // 30 "©️" clusters, 60 display cells. A 132-dot box holds 11 cells,
     // so each line holds five clusters and ten display cells: six lines.

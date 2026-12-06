@@ -1,19 +1,22 @@
 //! Measures text leaves: size requests, intrinsic sizes and line wrapping.
 //!
 //! Lengths count display cells, never bytes or code points. Wrapping is greedy
-//! and splits words that are longer than the column count at character
-//! boundaries.
+//! and follows the Unicode line-breaking rules, UAX #14. Space collapse is
+//! independent of the breaks, so a run of ordinary spaces between characters
+//! prints as one space and leading and trailing runs are dropped. A run with
+//! no permitted break that is wider than the column count overflows its line;
+//! the drawing caller reports the line wider than its box and the document
+//! fails.
 
 use alloc::string::String;
 use alloc::vec::Vec;
-
-use unicode_width::UnicodeWidthChar;
 
 use super::MeasuredText;
 use super::TextFit;
 use super::TextMeasure;
 use super::TextStyle;
 use super::display_width;
+use super::linebreak;
 use crate::Profile;
 
 /// The request a container makes of a leaf while sizing it.
@@ -137,13 +140,18 @@ pub(super) fn columns_for_width(width: u16, char_width: u32) -> usize {
     (u32::from(width) / char_width).max(1) as usize
 }
 
-/// Returns the wrap column count for min-content: the longest word, at least
+/// Returns the wrap column count for min-content: the widest piece, at least
 /// one.
 fn min_content_columns(content: &str) -> usize {
     content
         .split('\n')
-        .flat_map(|paragraph| paragraph.split_whitespace())
-        .map(display_width)
+        .map(|paragraph| {
+            let normalized = linebreak::collapse_spaces(paragraph);
+            linebreak::line_chunks(&normalized)
+                .map(|chunk| display_width(chunk.text))
+                .max()
+                .unwrap_or(0)
+        })
         .max()
         .unwrap_or(0)
         .max(1)
@@ -169,79 +177,102 @@ fn split_paragraphs(content: &str) -> Vec<String> {
     content.split('\n').map(String::from).collect()
 }
 
-/// Wraps every paragraph at `columns` character cells, normalizing whitespace.
+/// Wraps every paragraph at `columns` character cells.
+///
+/// Each paragraph is normalized with [`linebreak::collapse_spaces`], then
+/// walked as pieces between the positions where the Unicode line-breaking
+/// rules allow a break.
 fn wrap_paragraphs(content: &str, columns: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in content.split('\n') {
-        let mut words = paragraph.split_whitespace();
-        let Some(first) = words.next() else {
-            lines.push(String::new());
-            continue;
-        };
+        let normalized = linebreak::collapse_spaces(paragraph);
         let mut current = String::new();
-        place_word(&mut current, first, columns, &mut lines);
-        for word in words {
-            place_word(&mut current, word, columns, &mut lines);
+        for chunk in linebreak::line_chunks(&normalized) {
+            place_chunk(
+                &mut current,
+                chunk.text,
+                chunk.space_before,
+                columns,
+                &mut lines,
+            );
         }
-        if !current.is_empty() {
-            lines.push(current);
+        if current.is_empty() {
+            lines.push(String::new());
+        } else {
+            lines.push(linebreak::trim_end(&current).into());
         }
     }
     lines
 }
 
-/// Places one word on the current line, starting a new line when needed.
-fn place_word(current: &mut String, word: &str, columns: usize, lines: &mut Vec<String>) {
-    let word_width = display_width(word);
-    let current_width = display_width(current);
-    if word_width <= columns {
-        if current.is_empty() {
-            current.push_str(word);
-        } else if current_width + 1 + word_width <= columns {
+/// Places one piece on the current line, splitting it when it cannot fit.
+fn place_chunk(
+    current: &mut String,
+    chunk: &str,
+    space_before: bool,
+    columns: usize,
+    lines: &mut Vec<String>,
+) {
+    let separator = usize::from(space_before && !current.is_empty());
+    if display_width(current) + separator + display_width(chunk) <= columns {
+        if separator == 1 {
             current.push(' ');
-            current.push_str(word);
-        } else {
-            lines.push(core::mem::take(current));
-            current.push_str(word);
         }
+        current.push_str(chunk);
         return;
     }
     if !current.is_empty() {
-        lines.push(core::mem::take(current));
+        lines.push(linebreak::trim_end(current).into());
+        current.clear();
     }
-    // The byte index of the last positive-width character, the base of the
-    // cluster that following zero-width marks modify.
-    let mut last_base = None;
-    for character in word.chars() {
-        let character_bytes = character.len_utf8();
-        current.push(character);
-        if display_width(current) <= columns {
-            if UnicodeWidthChar::width(character).unwrap_or(0) > 0 {
-                last_base = Some(current.len() - character_bytes);
-            }
-            continue;
-        }
-        if UnicodeWidthChar::width(character).unwrap_or(0) > 0 {
-            current.pop();
-            if !current.is_empty() {
-                lines.push(core::mem::take(current));
-            }
-            current.push(character);
-            last_base = Some(0);
-        } else if let Some(index) = last_base.filter(|&index| index > 0) {
-            let tail = current.split_off(index);
-            lines.push(core::mem::take(current));
-            current.push_str(&tail);
-            last_base = Some(0);
-        }
-        // With no head before the base, the single cluster stays on one line
-        // even when it is wider than the columns.
+    if display_width(chunk) <= columns {
+        current.push_str(chunk);
+        return;
     }
+    split_piece(current, chunk, columns, lines);
+}
+
+/// Splits a piece wider than the line at its permitted grapheme boundaries.
+fn split_piece(current: &mut String, chunk: &str, columns: usize, lines: &mut Vec<String>) {
+    let mut run_start = 0;
+    let mut offset = 0;
+    let mut previous = None;
+    for cluster in linebreak::graphemes(chunk) {
+        if let Some(previous) = previous {
+            let first = cluster.chars().next().unwrap_or('\0');
+            if !linebreak::joins(previous, first) {
+                place_run(current, &chunk[run_start..offset], columns, lines);
+                run_start = offset;
+            }
+        }
+        previous = cluster.chars().last();
+        offset += cluster.len();
+    }
+    if run_start < chunk.len() {
+        place_run(current, &chunk[run_start..], columns, lines);
+    }
+}
+
+/// Places one unbreakable run, letting a trailing space hang.
+fn place_run(current: &mut String, run: &str, columns: usize, lines: &mut Vec<String>) {
+    if current.is_empty() {
+        current.push_str(run);
+        return;
+    }
+    let run_width = display_width(linebreak::trim_end(run));
+    if display_width(current) + run_width <= columns {
+        current.push_str(run);
+        return;
+    }
+    lines.push(linebreak::trim_end(current).into());
+    current.clear();
+    current.push_str(run);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unicode_width::UnicodeWidthChar;
 
     #[test]
     fn max_content_size_scales_with_magnification() {
@@ -357,6 +388,147 @@ mod tests {
     }
 
     #[test]
+    fn a_no_break_space_does_not_wrap() {
+        let lines = wrap_paragraphs("Harga Rp\u{A0}12.500 total", 12);
+        assert_eq!(lines, ["Harga", "Rp\u{A0}12.500", "total"]);
+        assert!(lines[1].contains('\u{A0}'));
+        assert!(!lines[1].contains(' '));
+    }
+
+    #[test]
+    fn an_ideographic_space_keeps_two_cells() {
+        let lines = wrap_paragraphs("a\u{3000}b", 3);
+        assert_eq!(lines, ["a\u{3000}", "b"]);
+        assert!(lines[0].contains('\u{3000}'));
+        assert!(!lines[0].contains(' '));
+        assert_eq!(display_width(&lines[0]), 3);
+    }
+
+    #[test]
+    fn a_hyphen_is_a_break_opportunity() {
+        assert_eq!(wrap_paragraphs("abc-def", 5), ["abc-", "def"]);
+    }
+
+    #[test]
+    fn min_content_values() {
+        assert_eq!(min_content_columns("Rp\u{A0}12.500"), 9);
+        assert_eq!(min_content_columns("漢字"), 2);
+        assert_eq!(min_content_columns("Total : 5"), 7);
+        assert_eq!(min_content_columns(""), 1);
+    }
+
+    #[test]
+    fn a_no_break_space_splits_between_digits() {
+        assert_eq!(
+            wrap_paragraphs("Rp\u{A0}12.500", 3),
+            ["R", "p\u{A0}1", "2.5", "00"]
+        );
+        assert_eq!(
+            wrap_paragraphs("Rp\u{A0}12.500", 2),
+            ["R", "p\u{A0}1", "2.", "50", "0"]
+        );
+    }
+
+    #[test]
+    fn a_glued_run_backtracks() {
+        assert_eq!(wrap_paragraphs("abcd\u{A0}e", 5), ["abc", "d\u{A0}e"]);
+    }
+
+    #[test]
+    fn a_no_break_run_overflows() {
+        assert_eq!(wrap_paragraphs("a\u{A0}b", 2), ["a\u{A0}b"]);
+    }
+
+    // A pin: the hanging space matches UAX #14 and CSS.
+    #[test]
+    fn a_hanging_space_stays() {
+        assert_eq!(wrap_paragraphs("Total : 5", 5), ["Total", ": 5"]);
+        assert_eq!(wrap_paragraphs("foo !", 3), ["foo", "!"]);
+        assert_eq!(wrap_paragraphs("foo !", 5), ["foo !"]);
+        assert_eq!(wrap_paragraphs("Prix :", 4), ["Prix", ":"]);
+    }
+
+    // A pin: ordinary runs still print with one space before punctuation.
+    #[test]
+    fn total_spaces_collapse_before_punctuation() {
+        assert_eq!(wrap_paragraphs("Total    : 5", 40), ["Total : 5"]);
+    }
+
+    #[test]
+    fn a_word_joiner_glues() {
+        assert_eq!(wrap_paragraphs("ab\u{2060}cd", 2), ["a", "b\u{2060}c", "d"]);
+    }
+
+    // A pin: a combining mark stays with its base.
+    #[test]
+    fn a_combining_mark_stays_with_its_base() {
+        assert_eq!(wrap_paragraphs("a\u{0301}b", 1), ["a\u{0301}", "b"]);
+    }
+
+    #[test]
+    fn a_zwj_joins() {
+        assert_eq!(wrap_paragraphs("a\u{200D}b", 1), ["a\u{200D}b"]);
+    }
+
+    #[test]
+    fn a_space_before_a_word_joiner_is_refused() {
+        assert_eq!(wrap_paragraphs("foo \u{2060}!", 3), ["fo", "o \u{2060}!"]);
+    }
+
+    #[test]
+    fn a_control_is_a_combining_mark_class_boundary() {
+        assert_eq!(wrap_paragraphs("a\u{1}b", 1), ["a\u{1}", "b"]);
+    }
+
+    // A pin: one cluster wider than the box stays on its line.
+    #[test]
+    fn a_single_cluster_may_overflow() {
+        assert_eq!(wrap_paragraphs("漢", 1), ["漢"]);
+    }
+
+    // A pin: a long word still splits at grapheme boundaries and prints.
+    #[test]
+    fn a_500_character_word_splits_and_prints() {
+        let word = "0123456789".repeat(50);
+        let lines = wrap_paragraphs(&word, 20);
+        assert_eq!(lines.concat(), word);
+        assert_eq!(lines.len(), 25);
+        for line in &lines {
+            assert_eq!(display_width(line), 20);
+        }
+    }
+
+    // A pin: a plain paragraph wraps exactly as before.
+    #[test]
+    fn a_plain_ascii_paragraph_wraps_as_before() {
+        assert_eq!(
+            wrap_paragraphs("The quick brown fox jumps over the lazy dog", 20),
+            ["The quick brown fox", "jumps over the lazy", "dog"]
+        );
+        assert_eq!(wrap_paragraphs("abc de", 6), ["abc de"]);
+    }
+
+    /// Whether `line` holds a boundary an emergency split may use.
+    fn has_permitted_break(line: &str) -> bool {
+        use crate::layout::linebreak::{graphemes, joins};
+
+        let mut clusters = graphemes(line);
+        let Some(mut previous) = clusters.next().and_then(|cluster| cluster.chars().last()) else {
+            return false;
+        };
+        for cluster in clusters {
+            let Some(first) = cluster.chars().next() else {
+                continue;
+            };
+            if !joins(previous, first) {
+                return true;
+            }
+            previous = cluster.chars().last().unwrap_or(previous);
+        }
+        false
+    }
+
+    #[test]
     fn long_words_never_overflow_without_a_single_cluster() {
         let alphabet = [
             'a', '©', '\u{FE0F}', '\u{200D}', '👨', '👩', 'ل', 'ا', '\u{0301}', '1', '\u{20E3}',
@@ -369,11 +541,92 @@ mod tests {
             assert_eq!(wrapped.concat(), word);
             for line in &wrapped {
                 assert!(
-                    display_width(line) <= columns
-                        || line.chars().filter(|c| UnicodeWidthChar::width(*c).unwrap_or(0) > 0).count() <= 1,
-                    "line {line:?} is wider than {columns} without being one cluster"
+                    display_width(line) <= columns || !has_permitted_break(line),
+                    "line {line:?} is wider than {columns} with a permitted break"
                 );
             }
+        });
+    }
+
+    /// The wrapping algorithm before Unicode line breaking, kept as an oracle
+    /// for plain ASCII.
+    fn legacy_wrap(content: &str, columns: usize) -> Vec<String> {
+        let mut lines = Vec::new();
+        for paragraph in content.split('\n') {
+            let mut words = paragraph.split_whitespace();
+            let Some(first) = words.next() else {
+                lines.push(String::new());
+                continue;
+            };
+            let mut current = String::new();
+            legacy_place(&mut current, first, columns, &mut lines);
+            for word in words {
+                legacy_place(&mut current, word, columns, &mut lines);
+            }
+            if !current.is_empty() {
+                lines.push(current);
+            }
+        }
+        lines
+    }
+
+    /// Places one word with the pre-UAX algorithm.
+    fn legacy_place(current: &mut String, word: &str, columns: usize, lines: &mut Vec<String>) {
+        let word_width = display_width(word);
+        let current_width = display_width(current);
+        if word_width <= columns {
+            if current.is_empty() {
+                current.push_str(word);
+            } else if current_width + 1 + word_width <= columns {
+                current.push(' ');
+                current.push_str(word);
+            } else {
+                lines.push(core::mem::take(current));
+                current.push_str(word);
+            }
+            return;
+        }
+        if !current.is_empty() {
+            lines.push(core::mem::take(current));
+        }
+        let mut last_base = None;
+        for character in word.chars() {
+            let character_bytes = character.len_utf8();
+            current.push(character);
+            if display_width(current) <= columns {
+                if UnicodeWidthChar::width(character).unwrap_or(0) > 0 {
+                    last_base = Some(current.len() - character_bytes);
+                }
+                continue;
+            }
+            if UnicodeWidthChar::width(character).unwrap_or(0) > 0 {
+                current.pop();
+                if !current.is_empty() {
+                    lines.push(core::mem::take(current));
+                }
+                current.push(character);
+                last_base = Some(0);
+            } else if let Some(index) = last_base.filter(|&index| index > 0) {
+                let tail = current.split_off(index);
+                lines.push(core::mem::take(current));
+                current.push_str(&tail);
+                last_base = Some(0);
+            }
+        }
+    }
+
+    // A characterization test: plain ASCII keeps the previous output.
+    #[test]
+    fn plain_ascii_wrapping_matches_the_previous_algorithm() {
+        let alphabet = proptest::sample::select(alloc::vec!['a', 'B', 'z', '0', '9', ' ']);
+        proptest::proptest!(|(characters in proptest::collection::vec(alphabet, 0..120),
+                               columns in 1usize..=40)| {
+            let text: String = characters.into_iter().collect();
+            assert_eq!(
+                wrap_paragraphs(&text, columns),
+                legacy_wrap(&text, columns),
+                "{text:?} at {columns} columns"
+            );
         });
     }
 }
