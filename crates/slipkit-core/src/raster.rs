@@ -25,7 +25,7 @@ use crate::Error;
 use crate::layout::{self, PlacedLeaf, TextStyle, display_width};
 use crate::lower::State;
 use crate::model::{Dither, Ecc, Hri, Node, TextAlign};
-use crate::profile::{Capabilities, Profile};
+use crate::profile::{Capabilities, Profile, Protocol};
 use crate::protocol::{Bitmap, Op};
 use crate::text::needs_shaping;
 
@@ -229,18 +229,20 @@ pub enum RasterError {
 
 /// Builds the drawing profile for a target profile.
 ///
-/// The drawing profile keeps the media and protocol and drops everything that
-/// identifies the printer: font tables, code pages and capabilities. Empty
-/// font tables make [`Profile::cell`] return the canonical 12x24 and 9x17
-/// cells, and make the grid derive from the paper width. Equal media therefore
-/// give equal layouts and equal bands, whatever the brand.
+/// The drawing profile keeps the media, drops everything that identifies the
+/// printer, and uses the ESC/POS line base. Font tables, code pages and
+/// capabilities are empty or default. Empty font tables make [`Profile::cell`]
+/// return the canonical 12x24 and 9x17 cells, and make the grid derive from
+/// the paper width. The ESC/POS protocol keeps the line grid at one sixth of
+/// an inch, so equal media give equal layouts and equal bands, whatever the
+/// brand.
 pub(crate) fn drawing_profile(profile: &Profile) -> Profile {
     Profile {
         id: String::new(),
         name: String::new(),
         vendor: String::new(),
         notes: String::new(),
-        protocol: profile.protocol,
+        protocol: Protocol::EscPos,
         media: profile.media.clone(),
         fonts: Vec::new(),
         code_pages: Vec::new(),
@@ -763,10 +765,12 @@ fn node_path(document: &Document, target: &Node) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{canvas_width, dots, ink_past_media, paper_width};
+    use super::{canvas_width, dots, drawing_profile, ink_past_media, paper_width};
     use crate::Error;
+    use crate::model::Font;
     use crate::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
     use alloc::string::String;
+    use alloc::vec::Vec;
 
     #[test]
     fn a_band_position_past_the_dot_limit_is_too_tall() {
@@ -831,6 +835,29 @@ mod tests {
             code_pages: alloc::vec::Vec::new(),
             caps: Capabilities::default(),
         }
+    }
+
+    #[test]
+    fn the_drawing_profile_uses_the_escpos_line_base() {
+        let profile = Profile {
+            id: String::from("star"),
+            name: String::from("star"),
+            vendor: String::new(),
+            notes: String::new(),
+            protocol: Protocol::StarPrnt,
+            media: Media {
+                kind: MediaKind::Roll,
+                dpi: Some(203),
+                width_mm: None,
+                width_dots: Some(576),
+            },
+            fonts: Vec::new(),
+            code_pages: Vec::new(),
+            caps: Capabilities::default(),
+        };
+        let drawing = drawing_profile(&profile);
+        assert_eq!(drawing.protocol, Protocol::EscPos);
+        assert_eq!(drawing.line_advance(Font::A, 1), 34);
     }
 
     #[test]

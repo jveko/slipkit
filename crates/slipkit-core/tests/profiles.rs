@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use slipkit_core::Error;
 use slipkit_core::model::Font;
 use slipkit_core::profile::Cell;
-use slipkit_core::profile::{self, Protocol};
+use slipkit_core::profile::{self, Capabilities, Protocol};
 
 #[test]
 fn bundled_profiles_load_with_unique_ids() {
@@ -147,6 +147,42 @@ fn line_advance_and_dpi_use_the_profile() {
     assert_eq!(u220.dpi(), 203);
     assert_eq!(u220.line_advance(Font::A, 1), 34);
     assert_eq!(u220.line_advance(Font::B, 1), 34);
+}
+
+#[test]
+fn capabilities_default_to_eight_and_forty() {
+    let caps = Capabilities::default();
+    assert_eq!(caps.max_magnification, 8);
+    assert_eq!(caps.max_qr_version, 40);
+}
+
+#[test]
+fn builtin_capabilities_use_the_serde_defaults() {
+    for id in ["generic-80mm", "TM-T88V"] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(profile.caps.max_magnification, 8, "{id}");
+        assert_eq!(profile.caps.max_qr_version, 40, "{id}");
+    }
+    let json = r#"{"barcode_a":false,"barcode_b":false,"bit_image_column":false,
+        "bit_image_raster":false,"graphics":false,"high_density":false,"qr":false,
+        "pdf417":false,"cut_full":false,"cut_partial":false,"pulse_standard":false,
+        "pulse_bel":false,"star_commands":false}"#;
+    let caps: Capabilities = serde_json::from_str(json).unwrap();
+    assert_eq!(caps.max_magnification, 8);
+    assert_eq!(caps.max_qr_version, 40);
+}
+
+#[test]
+fn star_line_advance_is_four_millimeters() {
+    let mut profile = profile::by_id("generic-80mm").unwrap();
+    profile.protocol = Protocol::StarPrnt;
+    profile.fonts[1].cell_height = Some(24);
+    assert_eq!(profile.line_advance(Font::A, 1), 32);
+    assert_eq!(profile.line_advance(Font::A, 2), 48);
+    assert_eq!(profile.line_advance(Font::B, 1), 32);
+    assert_eq!(profile.line_advance(Font::B, 2), 48);
+    profile.protocol = Protocol::EscPos;
+    assert_eq!(profile.line_advance(Font::A, 1), 34);
 }
 
 #[test]

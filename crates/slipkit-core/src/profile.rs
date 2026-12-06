@@ -113,7 +113,7 @@ pub struct CodePageSlot {
 }
 
 /// Optional printer features.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capabilities {
     /// Barcodes via the original (function A) command form.
@@ -142,6 +142,44 @@ pub struct Capabilities {
     pub pulse_bel: bool,
     /// Understands Star commands while in ESC/POS mode.
     pub star_commands: bool,
+    /// Largest text magnification the printer accepts, 1 to 8.
+    #[serde(default = "default_max_magnification")]
+    pub max_magnification: u8,
+    /// Largest QR symbol version the printer accepts, 1 to 40.
+    #[serde(default = "default_max_qr_version")]
+    pub max_qr_version: u8,
+}
+
+/// Default text magnification limit for profiles that do not set one.
+fn default_max_magnification() -> u8 {
+    8
+}
+
+/// Default QR version limit for profiles that do not set one.
+fn default_max_qr_version() -> u8 {
+    40
+}
+
+impl Default for Capabilities {
+    fn default() -> Self {
+        Self {
+            barcode_a: false,
+            barcode_b: false,
+            bit_image_column: false,
+            bit_image_raster: false,
+            graphics: false,
+            high_density: false,
+            qr: false,
+            pdf417: false,
+            cut_full: false,
+            cut_partial: false,
+            pulse_standard: false,
+            pulse_bel: false,
+            star_commands: false,
+            max_magnification: default_max_magnification(),
+            max_qr_version: default_max_qr_version(),
+        }
+    }
 }
 
 impl Profile {
@@ -198,17 +236,32 @@ impl Profile {
         self.media.dpi.filter(|dpi| *dpi != 0).unwrap_or(203)
     }
 
+    /// Returns the printer's default line advance in dots.
+    ///
+    /// StarPRNT selects a 4 mm line feed, which is 40/254 inch. Other
+    /// protocols use one sixth of an inch. The result is rounded to the
+    /// nearest dot.
+    pub(crate) fn native_line_advance(&self) -> u16 {
+        let dots = match self.protocol {
+            Protocol::StarPrnt => (u32::from(self.dpi()) * 40 + 127) / 254,
+            Protocol::EscPos => (u32::from(self.dpi()) + 3) / 6,
+        };
+        dots.min(u32::from(u16::MAX)) as u16
+    }
+
     /// Returns the distance between baselines in dots for a font at a size
     /// multiplier.
     ///
-    /// The result is the larger of the printer's default line spacing (one
-    /// sixth of an inch, rounded to the nearest dot) and the cell height times
-    /// the multiplier, so magnified text does not overlap. The multiplier is
-    /// clamped to `1..=8` and the result saturates at `u16::MAX`.
+    /// The result is the larger of the native line advance and the cell
+    /// height times the multiplier, so magnified text does not overlap.
+    /// StarPRNT uses a 4 mm advance and other protocols use one sixth of an
+    /// inch. The multiplier is clamped to `1..=8` and the result saturates at
+    /// `u16::MAX`.
     pub fn line_advance(&self, font: Font, size_height: u8) -> u16 {
-        let default_advance = (u32::from(self.dpi()) + 3) / 6;
         let cell = u32::from(self.cell(font).height) * u32::from(size_height.clamp(1, 8));
-        default_advance.max(cell).min(u32::from(u16::MAX)) as u16
+        u32::from(self.native_line_advance())
+            .max(cell)
+            .min(u32::from(u16::MAX)) as u16
     }
 }
 
