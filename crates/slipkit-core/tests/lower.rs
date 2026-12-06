@@ -4,7 +4,9 @@
 use core::cell::Cell;
 
 use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
-use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Style, Text, TextAlign};
+use slipkit_core::model::{
+    BarcodeKind, Container, CutMode, Ecc, Font, Hri, Length, Style, Text, TextAlign,
+};
 use slipkit_core::profile::{
     self, Capabilities, CodePageSlot, Media, MediaKind, PrinterFont, Profile, Protocol,
 };
@@ -1498,4 +1500,51 @@ fn a_wide_divider_fill_is_not_native() {
         unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#),
         "text has characters that are not one cell wide"
     );
+}
+
+#[test]
+fn a_single_tall_leaf_lays_out_and_lowers_in_auto() {
+    let profile = profile::by_id("generic-80mm").unwrap();
+    let body = "x\n".repeat(19_999) + "x";
+    let doc = Document::new(Node::Text(Text {
+        content: body,
+        style: Style::default(),
+    }));
+    let laid = slipkit_core::layout::layout(&doc, &profile);
+    assert_eq!(laid.height, 680_000);
+    let ops = to_ops(&doc, &profile, RenderMode::Auto).unwrap();
+    assert_eq!(
+        ops.iter().filter(|op| matches!(op, Op::Text(_))).count(),
+        20_000
+    );
+}
+
+#[test]
+fn a_layout_past_the_exact_height_limit_is_a_render_error() {
+    let children = (0..257)
+        .map(|_| {
+            Node::Text(Text {
+                content: "x".into(),
+                style: Style::default(),
+            })
+        })
+        .collect();
+    let doc = Document::new(Node::Column(Container {
+        style: Style {
+            gap: Some(Length::Dots(65_535)),
+            ..Default::default()
+        },
+        children,
+    }));
+    let profile = profile::by_id("generic-80mm").unwrap();
+    match to_ops(&doc, &profile, RenderMode::Auto) {
+        Err(Error::Render(reason)) => {
+            assert!(
+                reason.starts_with("the document is 16785698 dots tall"),
+                "{reason}"
+            );
+            assert!(reason.ends_with("the limit is 16777216 dots"), "{reason}")
+        }
+        other => panic!("expected Render, got {other:?}"),
+    }
 }

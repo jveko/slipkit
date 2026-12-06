@@ -587,8 +587,8 @@ fn a_blank_middle_line_keeps_the_stride_between_parts() {
 
 #[test]
 fn a_band_too_tall_to_draw_is_a_render_error() {
-    // 1928 lines at a 34-dot stride put the last line box's bottom past
-    // 65535 dots, the largest band position.
+    // 1928 lines at a 34-dot stride make the band 65,552 dots tall, past the
+    // largest bitmap a band can hold.
     let content = "a\\n".repeat(1927) + "a";
     let json = format!(r#"{{"schema":1,"root":{{"type":"text","content":"{content}"}}}}"#);
     match error_of(&json, &tm_t20iii()) {
@@ -1867,4 +1867,57 @@ fn auto_also_feeds_a_drawn_last_band_to_its_layout_bottom() {
         "the drawn band feeds its empty line: {ops:?}"
     );
     assert_eq!(printed_dots(&ops), 68);
+}
+
+#[test]
+fn a_2100_line_document_lowers_every_line_in_both_modes() {
+    let lines: Vec<String> = (0..2100).map(|i| format!("line {i}")).collect();
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[{}]}}}}"#,
+        lines
+            .iter()
+            .map(|line| format!(r#"{{"type":"text","content":"{line}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    for id in ["generic-80mm", "TSP100IV"] {
+        let profile = profile::by_id(id).unwrap();
+        for (mode, drawn) in [(RenderMode::Auto, false), (RenderMode::Raster, true)] {
+            let stub = Stub::new();
+            let ops = to_ops_with(&document(&json), &profile, mode, &stub).unwrap();
+            let texts: Vec<String> = if drawn {
+                assert_eq!(stub.bands().len(), 2100, "{id} {mode:?}");
+                stub.bands()
+                    .iter()
+                    .flat_map(|band| band.parts.iter())
+                    .filter_map(|part| match part {
+                        Part::Text { text, .. } => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                assert!(!ops.iter().any(|op| matches!(op, Op::Raster(_))));
+                ops.iter()
+                    .filter_map(|op| match op {
+                        Op::Text(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            assert_eq!(texts, lines, "{id} {mode:?}");
+            slipkit_core::protocol::encode(&ops, &profile).unwrap();
+        }
+    }
+}
+
+const TALL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAADICAAAAAAMmdQpAAAADklEQVR42mNgGAWDCQAAAZAAAc7TXogAAAAASUVORK5CYII=";
+
+#[test]
+fn a_tall_image_is_a_render_error() {
+    let json = format!(r#"{{"schema":1,"root":{{"type":"image","data":"{TALL}","width":576}}}}"#);
+    let profile = profile::by_id("generic-80mm").unwrap();
+    match to_ops_with(&document(&json), &profile, RenderMode::Raster, &Stub::new()) {
+        Err(Error::Render(reason)) => assert_eq!(reason, "the page is too tall to draw"),
+        other => panic!("expected Render, got {other:?}"),
+    }
 }

@@ -153,7 +153,7 @@ pub struct Layout<'a> {
     /// Native grid width in dots, the implicit root column.
     pub width: u16,
     /// Total content height in dots.
-    pub height: u16,
+    pub height: u32,
     /// Every leaf in document order (depth-first, parents before children).
     /// Control nodes are included with a zero-size box.
     pub leaves: Vec<PlacedLeaf<'a>>,
@@ -168,11 +168,11 @@ pub struct PlacedLeaf<'a> {
     /// The left edge, in printer dots from the grid's left edge.
     pub x: u16,
     /// The top edge, in printer dots from the document's start.
-    pub y: u16,
+    pub y: u32,
     /// Box width in printer dots.
     pub width: u16,
     /// Box height in printer dots.
-    pub height: u16,
+    pub height: u32,
     /// The [`TextStyle`] resolved for this leaf.
     pub style: TextStyle,
     /// The text leaf's lines after wrapping, or split only at newlines when
@@ -529,7 +529,7 @@ fn layout_inner<'a>(
                 };
                 TaffySize {
                     width: f32::from(size.width),
-                    height: f32::from(size.height),
+                    height: size.height as f32,
                 }
             },
         )
@@ -538,7 +538,7 @@ fn layout_inner<'a>(
 
     let mut leaves = Vec::new();
     emit_leaves(&tree, &entries, root_id, 0, 0, &pass, &mut leaves);
-    let height = round_dots(tree.layout(root).expect("implicit root").size.height);
+    let height = round_height(tree.layout(root).expect("implicit root").size.height);
     Layout {
         width: grid,
         height,
@@ -659,7 +659,7 @@ fn emit_leaves<'a>(
                 Entry::Control { node, style } => leaves.push(PlacedLeaf {
                     node,
                     x: 0,
-                    y: clamp_dots(last_bottom.unwrap_or(content_top)),
+                    y: clamp_y(last_bottom.unwrap_or(content_top)),
                     width: 0,
                     height: 0,
                     style: *style,
@@ -673,8 +673,8 @@ fn emit_leaves<'a>(
     }
 
     let context = tree.get_node_context(id).expect("leaf context");
-    let width = round_dots(layout.size.width);
-    let height = round_dots(layout.size.height);
+    let width = round_width(layout.size.width);
+    let height = round_height(layout.size.height);
     let (lines, line_height, line_box) = match context.text.as_ref() {
         Some(input) if input.shaped => {
             let measurer = pass.measurer.expect("shaped text needs a measurer");
@@ -705,8 +705,8 @@ fn emit_leaves<'a>(
     };
     leaves.push(PlacedLeaf {
         node: context.node,
-        x: clamp_dots(x),
-        y: clamp_dots(y),
+        x: clamp_x(x),
+        y: clamp_y(y),
         width,
         height,
         style: context.style,
@@ -724,14 +724,27 @@ fn floor(value: f32) -> f32 {
     (value as u32) as f32
 }
 
-/// Rounds a laid-out size in taffy dots to a `u16`, saturating.
-fn round_dots(value: f32) -> u16 {
+/// Rounds a laid-out width in taffy dots to a `u16`, saturating.
+fn round_width(value: f32) -> u16 {
     (value.max(0.0) + 0.5).min(f32::from(u16::MAX)) as u16
 }
 
-/// Clamps a signed absolute position to `0..=u16::MAX`.
-fn clamp_dots(value: i32) -> u16 {
+/// Rounds a laid-out height in taffy dots to a `u32`, saturating.
+///
+/// The conversion stops at `u32::MAX` rather than at the exactness limit, so a
+/// height above that limit stays visible to the check in the lowering step.
+fn round_height(value: f32) -> u32 {
+    (value.max(0.0) + 0.5) as u32
+}
+
+/// Clamps a signed absolute x to `0..=u16::MAX`.
+fn clamp_x(value: i32) -> u16 {
     value.clamp(0, i32::from(u16::MAX)) as u16
+}
+
+/// Clamps a signed absolute y to `0..=i32::MAX`.
+fn clamp_y(value: i32) -> u32 {
+    value.max(0) as u32
 }
 
 /// Truncates a measure constraint to whole dots.
@@ -740,4 +753,14 @@ fn clamp_dots(value: i32) -> u16 {
 /// is not truncated a dot below it.
 fn truncate_dots(value: f32) -> u16 {
     (value.max(0.0) + 1e-3).min(f32::from(u16::MAX)) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::round_height;
+
+    #[test]
+    fn a_height_above_the_exact_limit_is_not_flattened() {
+        assert_eq!(round_height(17_000_000.0), 17_000_000);
+    }
 }

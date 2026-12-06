@@ -1037,7 +1037,7 @@ fn measure_constraint_truncates_to_the_box_width() {
     assert_eq!(leaf.width, 167);
     assert_eq!(leaf.height, 120);
     assert_eq!(leaf.lines.len(), 4);
-    assert_eq!(leaf.height, leaf.lines.len() as u16 * 30);
+    assert_eq!(leaf.height, leaf.lines.len() as u32 * 30);
 }
 
 #[test]
@@ -1505,7 +1505,7 @@ fn magnified_shaped_boxes_scale_the_size_one_stride() {
                 let leaf = &laid.leaves[0];
                 assert_eq!(
                     (leaf.line_box, leaf.line_height, leaf.height),
-                    (expected, expected, expected),
+                    (expected, expected, u32::from(expected)),
                     "{font:?} at size {size} on {}",
                     profile.id
                 );
@@ -1584,4 +1584,15 @@ fn shaped_measure_calls_are_constant_across_layouts() {
             None => expected = Some(count),
         }
     }
+}
+
+#[test]
+fn a_column_of_2100_lines_places_every_line() {
+    let children = (0..2100).map(|i| text(&format!("line {i}"))).collect();
+    let doc = column_document(children);
+    let laid = layout(&doc, &tm_t20iii());
+    let ys: Vec<u32> = laid.leaves.iter().map(|leaf| leaf.y).collect();
+    assert!(ys.windows(2).all(|w| w[1] > w[0]));
+    assert_eq!(*ys.last().unwrap(), 2099 * 34);
+    assert_eq!(laid.height, 2100 * 34);
 }

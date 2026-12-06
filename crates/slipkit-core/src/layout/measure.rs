@@ -31,7 +31,7 @@ pub(super) struct Size {
     /// Width in dots.
     pub width: u16,
     /// Height in dots.
-    pub height: u16,
+    pub height: u32,
 }
 
 /// The inputs used to measure a text leaf.
@@ -87,7 +87,7 @@ pub(super) fn measure_shaped(
     };
     Size {
         width: measured.width.min(limit),
-        height: (line_count as u64 * u64::from(stride)).min(u64::from(u16::MAX)) as u16,
+        height: (line_count as u64 * u64::from(stride)).min(u64::from(u32::MAX)) as u32,
     }
 }
 
@@ -160,8 +160,8 @@ fn line_width(lines: &[String], char_width: u32) -> u16 {
 }
 
 /// Returns the height of `lines` lines in dots.
-fn line_height(lines: usize, advance: u16) -> u16 {
-    (lines as u64 * u64::from(advance)).min(u64::from(u16::MAX)) as u16
+fn line_height(lines: usize, advance: u16) -> u32 {
+    (lines as u64 * u64::from(advance)).min(u64::from(u32::MAX)) as u32
 }
 
 /// Splits text into paragraphs, preserving each one byte for byte.
@@ -299,6 +299,61 @@ mod tests {
         };
         let size = measure(&input, &style, MeasureRequest::Definite(252));
         assert_eq!(size.height, 30);
+    }
+
+    struct ManyLines;
+
+    impl TextMeasure for ManyLines {
+        fn measure_shaped(
+            &self,
+            _text: &str,
+            _style: &TextStyle,
+            _profile: &Profile,
+            _fit: TextFit,
+        ) -> MeasuredText {
+            MeasuredText {
+                width: 12,
+                lines: alloc::vec![String::new(); 2_000],
+                line_height: 34,
+            }
+        }
+    }
+
+    #[test]
+    fn a_shaped_height_past_u16_stays_exact() {
+        use crate::profile::{Capabilities, Media, MediaKind, Protocol};
+
+        let profile = Profile {
+            id: String::from("test"),
+            name: String::from("test"),
+            vendor: String::new(),
+            notes: String::new(),
+            protocol: Protocol::EscPos,
+            media: Media {
+                kind: MediaKind::Roll,
+                dpi: Some(203),
+                width_mm: None,
+                width_dots: Some(576),
+            },
+            fonts: Vec::new(),
+            code_pages: Vec::new(),
+            caps: Capabilities::default(),
+        };
+        let input = TextInput {
+            content: "x",
+            cell_width: 12,
+            line_advance: 34,
+            shaped: true,
+        };
+        let size = measure_shaped(
+            &input,
+            &TextStyle::default(),
+            &profile,
+            &ManyLines,
+            MeasureRequest::Definite(576),
+            576,
+        );
+        assert_eq!(size.height, 68_000);
     }
 
     #[test]

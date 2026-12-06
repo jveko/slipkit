@@ -70,7 +70,7 @@ enum Emission {
     /// A control node at its placement.
     Control {
         /// Absolute top edge in printer dots.
-        y: u16,
+        y: u32,
         /// Index of the leaf in the layout.
         index: usize,
     },
@@ -79,14 +79,14 @@ enum Emission {
 impl Emission {
     /// Absolute top edge of this emission point in printer dots.
     fn position(&self) -> u32 {
-        u32::from(match self {
+        match self {
             Self::Band(band) => band.top,
             Self::Control { y, .. } => *y,
-        })
+        }
     }
 
     /// Sort key: position first, document order second.
-    fn key(&self) -> (u16, usize) {
+    fn key(&self) -> (u32, usize) {
         match self {
             Self::Band(band) => (band.top, band.index),
             Self::Control { y, index } => (*y, *index),
@@ -97,7 +97,7 @@ impl Emission {
 /// Content leaves whose vertical intervals strictly overlap.
 struct Band {
     /// Absolute top edge in printer dots.
-    top: u16,
+    top: u32,
     /// Current bottom edge in printer dots, used while the band grows.
     bottom: u32,
     /// Smallest layout index among the members. Always a member.
@@ -111,7 +111,7 @@ impl Band {
     fn start(placed: &PlacedLeaf<'_>, index: usize) -> Self {
         Self {
             top: placed.y,
-            bottom: u32::from(placed.y) + u32::from(placed.height),
+            bottom: placed.y.saturating_add(placed.height),
             index,
             members: alloc::vec![index],
         }
@@ -119,9 +119,7 @@ impl Band {
 
     /// Absorbs a leaf whose interval overlaps this band.
     fn grow(&mut self, placed: &PlacedLeaf<'_>, index: usize) {
-        self.bottom = self
-            .bottom
-            .max(u32::from(placed.y) + u32::from(placed.height));
+        self.bottom = self.bottom.max(placed.y.saturating_add(placed.height));
         self.index = self.index.min(index);
         self.members.push(index);
     }
@@ -192,6 +190,8 @@ struct Run {
 /// # Errors
 ///
 /// Returns [`Error::Invalid`] or [`Error::Schema`] when validation fails.
+/// Returns [`Error::Render`] when the document is taller than 16,777,216 dots,
+/// the limit the layout places exactly.
 /// Returns [`Error::Unsupported`] when the mode is [`RenderMode::Raster`],
 /// when its dpi is outside 1 to 255, the range of [`Op::MotionUnits`], or
 /// when a band cannot be printed with the native commands. Examples are mixed
@@ -252,9 +252,10 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 ///
 /// Returns the validation errors of [`to_ops`], plus [`Error::Invalid`] with
 /// the node path and field when the rasterizer reports that a part cannot be
-/// drawn, and [`Error::Render`] when it cannot draw at all. A band that needs
-/// raster output and a profile without raster graphics also fail with
-/// [`Error::Unsupported`].
+/// drawn, and [`Error::Render`] when it cannot draw at all. A document taller
+/// than 16,777,216 dots, the limit the layout places exactly, is a render
+/// error. A band that needs raster output and a profile without raster
+/// graphics also fail with [`Error::Unsupported`].
 ///
 /// # Examples
 ///
@@ -366,10 +367,17 @@ fn lower(
     };
     let draw_profile = drawing.as_ref().unwrap_or(profile);
 
+    check_height(
+        laid.height,
+        laid.leaves
+            .iter()
+            .map(|placed| u64::from(placed.y) + u64::from(placed.height)),
+    )?;
+
     // Fatal geometry is checked over the whole layout before any band is
     // probed or drawn, so document order cannot change which error is
-    // reported. Raster mode still rejects a profile without raster graphics
-    // first, matching the per-band gate.
+    // reported. A profile without raster graphics is rejected here, after the
+    // height check, matching the per-band gate.
     if rasterizer.is_some() {
         if mode == RenderMode::Raster
             && !profile.caps.bit_image_raster
@@ -500,7 +508,9 @@ fn lower(
 /// # Errors
 ///
 /// Returns the same errors as [`to_ops`], plus the encoder errors of
-/// [`crate::protocol::encode`]. Both encoders return [`Error::Unsupported`]
+/// [`crate::protocol::encode`]. A document taller than 16,777,216 dots, the
+/// limit the layout places exactly, is a render error. Both encoders return
+/// [`Error::Unsupported`]
 /// when an operation needs a capability the profile does not report or a value
 /// does not fit its command. The StarPRNT encoder also needs a 203 dpi profile
 /// and reports `StarPRNT needs 203 dpi, got {dpi}` for any other resolution
@@ -539,6 +549,28 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
     crate::protocol::encode(&ops, profile)
 }
 
+/// The largest content height the layout places exactly, in dots.
+///
+/// Taffy stores coordinates as `f32` and rounds to whole dots. Above this
+/// limit consecutive dots merge, so lowering rejects a taller layout instead of
+/// printing a wrong page.
+const MAX_DOTS: u32 = 1 << 24;
+
+/// Rejects a layout taller than [`MAX_DOTS`].
+///
+/// `height` is the layout height and `bottoms` is each leaf's bottom edge. The
+/// comparison uses `u64`, so a saturated `u32` value cannot wrap.
+fn check_height(height: u32, bottoms: impl Iterator<Item = u64>) -> Result<(), Error> {
+    let required = bottoms.fold(u64::from(height), u64::max);
+    if required > u64::from(MAX_DOTS) {
+        return Err(Error::Render(format!(
+            "the document is {required} dots tall, the limit is {} dots",
+            MAX_DOTS
+        )));
+    }
+    Ok(())
+}
+
 /// Whether a node prints as a band member.
 fn is_content(node: &Node) -> bool {
     matches!(
@@ -565,7 +597,7 @@ fn collect_emissions(leaves: &[PlacedLeaf<'_>]) -> Vec<Emission> {
     let mut open: Option<Band> = None;
     for index in content {
         let placed = &leaves[index];
-        let top = u32::from(placed.y);
+        let top = placed.y;
         if let Some(band) = open.as_mut()
             && placed.height > 0
             && top < band.bottom
@@ -737,7 +769,7 @@ fn emit_text_band(
     let mut rows: BTreeMap<u32, Vec<Run>> = BTreeMap::new();
     for &index in &band.members {
         let placed = &laid.leaves[index];
-        let first_row = snap(u32::from(placed.y) - u32::from(band.top), advance_dots);
+        let first_row = snap(placed.y - band.top, advance_dots);
         match placed.node {
             Node::Text(_) => {
                 for (offset, line) in placed.lines.iter().enumerate() {
@@ -921,7 +953,7 @@ fn emit_code_band(
         ops.push(Op::Align(TextAlign::Left));
         state.align = TextAlign::Left;
     }
-    Ok(u32::from(placed.height))
+    Ok(placed.height)
 }
 
 /// Error message for a code box the print grid cannot classify.
@@ -1067,8 +1099,8 @@ pub(crate) fn snap(value: u32, unit: u32) -> u32 {
 /// Rounding a line to the next row can print past the band's bottom edge, so
 /// the next band's top edge may sit above the cursor. The band starts at the
 /// cursor and adds its printed height.
-fn advance_cursor(cursor: u32, top: u16, advance: u32) -> u32 {
-    cursor.max(u32::from(top)) + advance
+fn advance_cursor(cursor: u32, top: u32, advance: u32) -> u32 {
+    cursor.max(top) + advance
 }
 
 /// Emits a gap as [`Op::FeedDots`] chunks of at most 255 motion units.
@@ -1112,7 +1144,7 @@ pub(crate) fn unsupported(message: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{State, advance_cursor, snap};
+    use super::{State, advance_cursor, check_height, snap};
     use crate::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
     use crate::model::TextAlign;
     use crate::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
@@ -1134,6 +1166,16 @@ mod tests {
         assert_eq!(advance_cursor(60, 45, 30), 90);
         // A control never adds height, so it only keeps the cursor in place.
         assert_eq!(advance_cursor(60, 45, 0), 60);
+    }
+
+    #[test]
+    fn the_height_guard_pins_its_boundary() {
+        assert!(check_height(16_777_216, [].into_iter()).is_ok());
+        assert!(check_height(16_777_217, [].into_iter()).is_err());
+        assert!(check_height(1, [16_777_216].into_iter()).is_ok());
+        assert!(check_height(1, [16_777_217].into_iter()).is_err());
+        assert!(check_height(u32::MAX, [].into_iter()).is_err());
+        assert!(check_height(0, [u64::from(u32::MAX) + u64::from(u32::MAX)].into_iter()).is_err());
     }
 
     struct Marker;

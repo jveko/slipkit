@@ -375,7 +375,7 @@ pub(crate) struct RasterBand<'a> {
     /// The layout whose leaves form the band.
     pub(crate) laid: &'a layout::Layout<'a>,
     /// Absolute top edge of the band, in printer dots.
-    pub(crate) top: u16,
+    pub(crate) top: u32,
     /// Layout indices of the band members.
     pub(crate) members: &'a [usize],
     /// The profile used for capabilities, cut and drawer decisions.
@@ -466,7 +466,7 @@ pub(crate) fn emit_band(
     let mut bottom = 0_u32;
     for (slot, &index) in members.iter().enumerate() {
         let placed = &laid.leaves[index];
-        let relative_y = u32::from(placed.y).saturating_sub(u32::from(top));
+        let relative_y = placed.y.saturating_sub(top);
         let cell_width = u32::from(draw_profile.cell(placed.style.font).width);
         let grid_cells = grid / cell_width;
         match placed.node {
@@ -541,14 +541,13 @@ pub(crate) fn emit_band(
                 {
                     let x = u32::from(placed.x);
                     let width = u32::from(placed.width);
-                    let height = u32::from(placed.height);
                     parts.push(BandPart::Image {
                         data: images[position].as_slice(),
                         dither: image.dither.unwrap_or(Dither::FloydSteinberg),
                         x: placed.x,
                         y: dots(relative_y)?,
                         width: placed.width,
-                        height: placed.height,
+                        height: dots(placed.height)?,
                     });
                     part_leaf.push(index);
                     let ink = x + width;
@@ -556,7 +555,7 @@ pub(crate) fn emit_band(
                         right = ink;
                         right_leaf = Some(index);
                     }
-                    bottom = bottom.max(relative_y + height);
+                    bottom = bottom.max(relative_y + placed.height);
                 }
             }
             Node::Qr(qr) => {
@@ -567,7 +566,7 @@ pub(crate) fn emit_band(
                     x: placed.x,
                     y: dots(relative_y)?,
                     width: placed.width,
-                    height: placed.height,
+                    height: dots(placed.height)?,
                 });
                 part_leaf.push(index);
                 let ink = u32::from(placed.x) + u32::from(placed.width);
@@ -575,7 +574,7 @@ pub(crate) fn emit_band(
                     right = ink;
                     right_leaf = Some(index);
                 }
-                bottom = bottom.max(relative_y + u32::from(placed.height));
+                bottom = bottom.max(relative_y + placed.height);
             }
             Node::Barcode(barcode) => {
                 let bar_height = u8::try_from(barcode.height.unwrap_or(80))
@@ -588,7 +587,7 @@ pub(crate) fn emit_band(
                     x: placed.x,
                     y: dots(relative_y)?,
                     width: placed.width,
-                    height: placed.height,
+                    height: dots(placed.height)?,
                 });
                 part_leaf.push(index);
                 let ink = u32::from(placed.x) + u32::from(placed.width);
@@ -596,7 +595,7 @@ pub(crate) fn emit_band(
                     right = ink;
                     right_leaf = Some(index);
                 }
-                bottom = bottom.max(relative_y + u32::from(placed.height));
+                bottom = bottom.max(relative_y + placed.height);
             }
             _ => unreachable!("bands hold content leaves only"),
         }

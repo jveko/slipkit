@@ -733,7 +733,7 @@ fn a_magnified_shaped_part_fills_its_scaled_box() {
     let painter = naskh();
     let profile = profile();
     // TM-T88V is 180 dpi, so the size-one stride is 30 dots.
-    for (size, expected) in [(2u8, 60u16), (3, 90)] {
+    for (size, expected) in [(2u8, 60u32), (3, 90)] {
         let style = TextStyle {
             invert: true,
             size: [1, size],
@@ -750,7 +750,7 @@ fn a_magnified_shaped_part_fills_its_scaled_box() {
         let laid = layout_with(&document, &profile, &painter);
         let leaf = &laid.leaves[0];
         assert_eq!(
-            (leaf.line_box, leaf.height),
+            (u32::from(leaf.line_box), leaf.height),
             (expected, expected),
             "size {size} uses the size-one stride times its height"
         );
