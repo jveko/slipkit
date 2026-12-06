@@ -152,7 +152,7 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
         }
         _ => {
             let ops = slipkit_core::to_ops_with(document, profile, mode, &DefaultRasterizer)?;
-            slipkit_core::protocol::escpos::encode(&ops, profile)
+            slipkit_core::protocol::encode(&ops, profile)
         }
     }
 }
@@ -225,7 +225,7 @@ pub fn encode_with(
         mode,
         &slipkit_render::Rasterizer::new(painter),
     )?;
-    slipkit_core::protocol::escpos::encode(&ops, profile)
+    slipkit_core::protocol::encode(&ops, profile)
 }
 
 /// Draws a document as a PNG preview for a printer.

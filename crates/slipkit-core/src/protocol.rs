@@ -13,7 +13,26 @@ pub mod escpos;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::Error;
 use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
+use crate::profile::{Profile, Protocol};
+
+/// Encodes operations as printer bytes for `profile`.
+///
+/// Selects the encoder for the profile's protocol.
+///
+/// # Errors
+///
+/// Returns [`Error::Unsupported`] when the profile uses StarPRNT, which has no
+/// encoder.
+pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
+    match profile.protocol {
+        Protocol::EscPos => escpos::encode(ops, profile),
+        Protocol::StarPrnt => Err(Error::Unsupported(String::from(
+            "StarPRNT encoding is not available",
+        ))),
+    }
+}
 
 /// One print operation.
 ///

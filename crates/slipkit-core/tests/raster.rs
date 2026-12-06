@@ -28,6 +28,24 @@ fn tm_p80() -> Profile {
     profile::by_id("TM-P80").unwrap()
 }
 
+/// A StarPRNT profile with the capabilities the fallbacks need.
+fn star_profile() -> Profile {
+    Profile {
+        protocol: Protocol::StarPrnt,
+        ..bare(
+            &[(0, "Normal"), (1, "CP437")],
+            Capabilities {
+                qr: true,
+                barcode_b: true,
+                bit_image_raster: true,
+                max_magnification: 6,
+                max_qr_version: 40,
+                ..Capabilities::default()
+            },
+        )
+    }
+}
+
 fn document(json: &str) -> Document {
     Document::from_json(json).unwrap()
 }
@@ -659,16 +677,42 @@ fn a_profile_without_raster_graphics_is_unsupported() {
 }
 
 #[test]
-fn a_star_profile_stays_unsupported() {
+fn a_star_profile_prints_raster_bands() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
-    let profile = Profile {
-        protocol: Protocol::StarPrnt,
-        ..bare(&[(0, "CP437")], raster_caps())
-    };
-    match error_of(json, &profile) {
-        Error::Unsupported(message) => assert_eq!(message, "StarPRNT is not supported"),
-        other => panic!("expected an unsupported error, got {other:?}"),
-    }
+    let (ops, bands, draws) = raster_ops(json, &star_profile());
+    assert_eq!(draws, 1);
+    assert_eq!(bands.len(), 1);
+    assert_eq!(rasters(&ops).len(), 1);
+}
+
+#[test]
+fn star_raster_chunks_stay_under_the_sm_l_row_limit() {
+    // The SM-L series rejects raster rows above 3200 dots. Lowering chunks
+    // every band into 48-row images, so a band taller than the limit still
+    // produces commands the printer accepts.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{}"}}}}"#,
+        ["Hi"; 200].join("\\n")
+    );
+    let (ops, bands, _) = raster_ops(&json, &star_profile());
+    assert_eq!(bands.len(), 1);
+    assert!(
+        bands[0].height > 3200,
+        "the band exceeds the printer row limit: {}",
+        bands[0].height
+    );
+    let heights = rasters(&ops)
+        .iter()
+        .map(|bitmap| u32::from(bitmap.height()))
+        .collect::<Vec<_>>();
+    assert!(
+        heights.iter().all(|&height| height <= 48),
+        "every chunk stays within 48 rows: {heights:?}"
+    );
+    assert!(
+        heights.iter().sum::<u32>() > 3200,
+        "the chunks cover the tall band: {heights:?}"
+    );
 }
 
 #[test]
@@ -1329,6 +1373,87 @@ fn auto_ops(json: &str, profile: &Profile) -> (Vec<Op>, Vec<Band>, usize) {
 fn has_text(ops: &[Op], text: &str) -> bool {
     ops.iter()
         .any(|op| matches!(op, Op::Text(found) if found == text))
+}
+
+/// One recorded bitmap: width, height and packed rows.
+type RecordedBitmap = (u16, u16, Vec<u8>);
+
+/// Ops, recorded bitmaps and draw count for an Auto lowering.
+type AutoBitmaps = (Vec<Op>, Vec<RecordedBitmap>, usize);
+
+/// Lowers `json` in Auto mode and returns the ops, the recorded bitmaps and
+/// the draws.
+fn auto_bitmaps(json: &str, profile: &Profile) -> AutoBitmaps {
+    let document = document(json);
+    let stub = Stub::new();
+    let ops = to_ops_with(&document, profile, RenderMode::Auto, &stub).unwrap();
+    (ops, stub.bitmaps(), stub.draws())
+}
+
+/// Concatenates the bitmap data of every raster chunk.
+fn joined_raster_data(ops: &[Op]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for bitmap in rasters(ops) {
+        data.extend_from_slice(bitmap.data());
+    }
+    data
+}
+
+#[test]
+fn auto_on_star_draws_barcode_text_above_the_bars() {
+    for hri in ["above", "both"] {
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"A","hri":"{hri}"}}}}"#
+        );
+        let (ops, bitmaps, draws) = auto_bitmaps(&json, &star_profile());
+        assert_eq!(draws, 1, "{hri}");
+        assert_eq!(bitmaps.len(), 1, "{hri}");
+        assert!(
+            !ops.iter().any(|op| matches!(op, Op::Barcode { .. })),
+            "{hri}"
+        );
+        assert_eq!(
+            joined_raster_data(&ops).as_slice(),
+            bitmaps[0].2.as_slice(),
+            "{hri}"
+        );
+    }
+}
+
+#[test]
+fn auto_on_star_draws_a_qr_module_over_eight() {
+    let json = r#"{"schema":1,"root":{"type":"qr","data":"hi","module":9}}"#;
+    let (ops, bitmaps, draws) = auto_bitmaps(json, &star_profile());
+    assert_eq!(draws, 1);
+    assert_eq!(bitmaps.len(), 1);
+    assert!(!ops.iter().any(|op| matches!(op, Op::Qr { .. })));
+    assert_eq!(joined_raster_data(&ops).as_slice(), bitmaps[0].2.as_slice());
+}
+
+#[test]
+fn auto_on_star_sm_l200_draws_a_qr_version_over_nine() {
+    let mut profile = star_profile();
+    profile.caps.max_qr_version = 9;
+    // 231 bytes at ECC L needs version 10.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"qr","data":"{}","ecc":"l","module":1}}}}"#,
+        "A".repeat(231)
+    );
+    let (ops, bitmaps, draws) = auto_bitmaps(&json, &profile);
+    assert_eq!(draws, 1);
+    assert_eq!(bitmaps.len(), 1);
+    assert!(!ops.iter().any(|op| matches!(op, Op::Qr { .. })));
+    assert_eq!(joined_raster_data(&ops).as_slice(), bitmaps[0].2.as_slice());
+}
+
+#[test]
+fn auto_on_star_draws_text_over_the_magnification_limit() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[7,1]}}}"#;
+    let (ops, bitmaps, draws) = auto_bitmaps(json, &star_profile());
+    assert_eq!(draws, 1);
+    assert_eq!(bitmaps.len(), 1);
+    assert!(!has_text(&ops, "Hi"));
+    assert_eq!(joined_raster_data(&ops).as_slice(), bitmaps[0].2.as_slice());
 }
 
 #[test]

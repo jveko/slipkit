@@ -33,7 +33,7 @@ use crate::Error;
 use crate::codepage;
 use crate::layout::{self, PlacedLeaf, TextStyle};
 use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
-use crate::profile::{Profile, Protocol};
+use crate::profile::Profile;
 use crate::protocol::Op;
 use crate::raster::{Rasterize, drawing_profile};
 
@@ -193,14 +193,14 @@ struct Run {
 ///
 /// Returns [`Error::Invalid`] or [`Error::Schema`] when validation fails.
 /// Returns [`Error::Unsupported`] when the mode is [`RenderMode::Raster`],
-/// when the profile is not ESC/POS, when its dpi is outside 1 to 255, the
-/// range of [`Op::MotionUnits`], or when a band cannot be printed with the
-/// native commands. Examples are mixed fonts or sizes, a line wider than the
-/// grid, overlapping text, unencodable text, text with a character that is
-/// not one cell wide (such as a combining mark, a soft hyphen or a wide
-/// character), an image, text in a script that needs shaping (shaping joins,
-/// reorders or mirrors letters, and the native command set cannot do that),
-/// and a QR code or barcode that the profile cannot print.
+/// when its dpi is outside 1 to 255, the range of [`Op::MotionUnits`], or
+/// when a band cannot be printed with the native commands. Examples are mixed
+/// fonts or sizes, a line wider than the grid, overlapping text, unencodable
+/// text, text with a character that is not one cell wide (such as a combining
+/// mark, a soft hyphen or a wide character), an image, text in a script that
+/// needs shaping (shaping joins, reorders or mirrors letters, and the native
+/// command set cannot do that), and a QR code or barcode that the profile
+/// cannot print.
 ///
 /// # Examples
 ///
@@ -334,9 +334,6 @@ fn lower(
             return Err(unsupported("raster output needs a rasterizer"));
         }
         _ => {}
-    }
-    if profile.protocol != Protocol::EscPos {
-        return Err(unsupported("StarPRNT is not supported"));
     }
 
     let dpi = u8::try_from(profile.dpi())
@@ -497,12 +494,13 @@ fn lower(
 
 /// Encodes `document` as printer bytes for `profile`.
 ///
-/// Lowers the document with [`to_ops`] and serializes the operations with the
-/// profile's protocol encoder.
+/// Lowers the document with [`to_ops`] and serializes the operations with
+/// [`crate::protocol::encode`].
 ///
 /// # Errors
 ///
-/// Returns the same errors as [`to_ops`].
+/// Returns the same errors as [`to_ops`], plus [`Error::Unsupported`] when the
+/// profile uses StarPRNT, which has no encoder.
 ///
 /// # Examples
 ///
@@ -533,7 +531,7 @@ fn lower(
 /// ```
 pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Result<Vec<u8>, Error> {
     let ops = to_ops(document, profile, mode)?;
-    crate::protocol::escpos::encode(&ops, profile)
+    crate::protocol::encode(&ops, profile)
 }
 
 /// Whether a node prints as a band member.
@@ -669,6 +667,13 @@ fn emit_text_band(
                 "a line mixes fonts or character sizes",
             ));
         }
+    }
+
+    let max = profile.max_magnification();
+    if size[0] > max || size[1] > max {
+        return Err(NativeError::Fallback(
+            "character size needs raster output on this printer",
+        ));
     }
 
     let cell = profile.cell(font);
@@ -848,6 +853,17 @@ fn emit_code_band(
                     "a QR code needs raster output on this printer",
                 ));
             }
+            if module > profile.max_qr_module() {
+                return Err(NativeError::Fallback(
+                    "QR module size needs raster output on this printer",
+                ));
+            }
+            let version = crate::qr::version(ecc, qr.data.len());
+            if version > profile.max_qr_version() {
+                return Err(NativeError::Fallback(
+                    "QR symbol version needs raster output on this printer",
+                ));
+            }
             Op::Qr {
                 data: qr.data.clone(),
                 module,
@@ -866,6 +882,12 @@ fn emit_code_band(
                     "a barcode needs raster output on this printer",
                 ));
             }
+            let hri = barcode.hri.unwrap_or(Hri::Below);
+            if !profile.supports_hri(hri) {
+                return Err(NativeError::Fallback(
+                    "barcode text above the bars needs raster output on this printer",
+                ));
+            }
             // `to_ops` validates the height to 1 to 255 first, so this
             // conversion cannot fail. `map_err` keeps it total without a panic.
             let height = u8::try_from(barcode.height.unwrap_or(80)).map_err(|_| {
@@ -875,7 +897,7 @@ fn emit_code_band(
                 kind: barcode.kind,
                 data: barcode.data.clone(),
                 height,
-                hri: barcode.hri.unwrap_or(Hri::Below),
+                hri,
             }
         }
         _ => unreachable!("code bands hold one code leaf"),

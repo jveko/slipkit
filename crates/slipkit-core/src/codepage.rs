@@ -6,9 +6,9 @@ use alloc::vec::Vec;
 
 use yore::code_pages as cp;
 
-use crate::profile::Profile;
+use crate::profile::{Profile, Protocol};
 
-/// Code page assumed when a profile does not name slot 0.
+/// Code page assumed for slot 0 of an ESC/POS profile that does not name it.
 const DEFAULT_PAGE: &str = "CP437";
 
 /// Looks up a code page table by the name escpos-printer-db uses.
@@ -42,15 +42,18 @@ fn table(name: &str) -> Option<&'static dyn yore::CodePage> {
     })
 }
 
-/// Name of the code page in a printer slot. Slot 0 falls back to CP437, the
-/// power-on default of ESC/POS printers.
+/// Name of the code page in a printer slot.
+///
+/// Slot 0 falls back to CP437 only for ESC/POS profiles: it is that protocol's
+/// power-on page. A StarPRNT profile must name slot 0, because its Normal page
+/// need not use CP437.
 fn slot_name(profile: &Profile, slot: u8) -> Option<&str> {
     profile
         .code_pages
         .iter()
         .find(|page| page.slot == slot)
         .map(|page| page.name.as_str())
-        .or((slot == 0).then_some(DEFAULT_PAGE))
+        .or_else(|| (slot == 0 && profile.protocol == Protocol::EscPos).then_some(DEFAULT_PAGE))
 }
 
 fn slot_table(profile: &Profile, slot: u8) -> Option<&'static dyn yore::CodePage> {
@@ -87,10 +90,10 @@ pub(crate) fn decode(profile: &Profile, slot: u8, bytes: &[u8]) -> String {
 
 /// Chooses the first code page that encodes every text in `texts`.
 ///
-/// Slot 0 comes first and falls back to CP437 when the profile omits it: the
-/// ESC/POS power-on page. The profile's other slots follow in order,
-/// deduplicated. A candidate qualifies when its slot maps to a table and every
-/// text encodes to printable bytes that decode back to the same text.
+/// Slot 0 comes first, with the ESC/POS power-on CP437 fallback when an ESC/POS
+/// profile omits it. The profile's other slots follow in order, deduplicated. A
+/// candidate qualifies when its slot maps to a table and every text encodes to
+/// printable bytes that decode back to the same text.
 pub(crate) fn choose(profile: &Profile, texts: &[&str]) -> Option<u8> {
     let mut candidates = Vec::new();
     candidates.push(0);
@@ -136,6 +139,25 @@ mod tests {
                 .collect(),
             caps: Capabilities::default(),
         }
+    }
+
+    fn star_profile(pages: &[(u8, &str)]) -> Profile {
+        Profile {
+            protocol: Protocol::StarPrnt,
+            ..profile(pages)
+        }
+    }
+
+    #[test]
+    fn slot_zero_fallback_is_escpos_only() {
+        let escpos = profile(&[(1, "CP437")]);
+        assert_eq!(slot_name(&escpos, 0), Some("CP437"));
+        assert!(encode(&escpos, 0, "Hi").is_some());
+
+        let star = star_profile(&[(1, "CP437")]);
+        assert_eq!(slot_name(&star, 0), None);
+        assert_eq!(encode(&star, 0, "Hi"), None);
+        assert_eq!(choose(&star, &["Hi"]), Some(1));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::Font;
+use crate::model::{Font, Hri};
 
 #[cfg(feature = "builtin-profiles")]
 use crate::Error;
@@ -234,6 +234,57 @@ impl Profile {
     /// counts as unset.
     pub fn dpi(&self) -> u16 {
         self.media.dpi.filter(|dpi| *dpi != 0).unwrap_or(203)
+    }
+
+    /// Returns the largest text magnification the profile accepts.
+    ///
+    /// A limit of 0 counts as unset and uses 8, the document maximum. StarPRNT
+    /// accepts at most 6, so the result is clamped to 6 for that protocol.
+    pub(crate) fn max_magnification(&self) -> u8 {
+        let limit = self.caps.max_magnification;
+        let limit = if limit == 0 {
+            default_max_magnification()
+        } else {
+            limit
+        };
+        match self.protocol {
+            Protocol::StarPrnt => limit.min(6),
+            Protocol::EscPos => limit,
+        }
+    }
+
+    /// Returns the largest QR module size in dots for the protocol.
+    ///
+    /// StarPRNT prints modules from 1 to 8 dots. Other protocols accept the
+    /// document range of 1 to 16.
+    pub(crate) fn max_qr_module(&self) -> u8 {
+        match self.protocol {
+            Protocol::StarPrnt => 8,
+            Protocol::EscPos => 16,
+        }
+    }
+
+    /// Returns the largest QR symbol version the printer accepts.
+    ///
+    /// A limit of 0 counts as unset and uses 40, the largest version.
+    pub(crate) fn max_qr_version(&self) -> u8 {
+        let limit = self.caps.max_qr_version;
+        if limit == 0 {
+            default_max_qr_version()
+        } else {
+            limit
+        }
+    }
+
+    /// Reports whether the protocol can print `hri` natively.
+    ///
+    /// StarPRNT prints the text below the bars or not at all. Other protocols
+    /// print every placement.
+    pub(crate) fn supports_hri(&self, hri: Hri) -> bool {
+        match self.protocol {
+            Protocol::StarPrnt => matches!(hri, Hri::None | Hri::Below),
+            Protocol::EscPos => true,
+        }
     }
 
     /// Returns the printer's default line advance in dots.

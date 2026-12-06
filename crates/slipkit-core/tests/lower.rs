@@ -1,11 +1,18 @@
 //! Lowering documents to protocol-neutral print operations.
 #![cfg(feature = "builtin-profiles")]
 
+use core::cell::Cell;
+
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
 use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Font, Hri, Style, Text, TextAlign};
-use slipkit_core::profile::{self, Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol};
+use slipkit_core::profile::{
+    self, Capabilities, CodePageSlot, Media, MediaKind, PrinterFont, Profile, Protocol,
+};
+use slipkit_core::protocol::Bitmap;
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos;
-use slipkit_core::{Document, Error, Node, RenderMode, encode, to_ops};
+use slipkit_core::raster::{BandImage, RasterError, Rasterize};
+use slipkit_core::{Document, Error, Node, RenderMode, encode, to_ops, to_ops_with};
 
 fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
@@ -63,6 +70,87 @@ fn with_setup(tail: impl IntoIterator<Item = Op>) -> Vec<Op> {
     let mut ops = setup();
     ops.extend(tail);
     ops
+}
+
+/// A StarPRNT profile with the capabilities the fallbacks need.
+fn star_profile() -> Profile {
+    let mut profile = profile_with(
+        Capabilities {
+            qr: true,
+            barcode_b: true,
+            bit_image_raster: true,
+            cut_partial: true,
+            pulse_standard: true,
+            max_magnification: 6,
+            max_qr_version: 40,
+            ..Capabilities::default()
+        },
+        Protocol::StarPrnt,
+        Some(203),
+        Vec::new(),
+    );
+    profile.code_pages = vec![
+        CodePageSlot {
+            slot: 0,
+            name: "Normal".into(),
+        },
+        CodePageSlot {
+            slot: 1,
+            name: "CP437".into(),
+        },
+    ];
+    profile
+}
+
+/// A rasterizer that counts draws and returns a blank bitmap.
+struct Marker {
+    draws: Cell<usize>,
+}
+
+impl Marker {
+    fn new() -> Self {
+        Self {
+            draws: Cell::new(0),
+        }
+    }
+
+    fn draws(&self) -> usize {
+        self.draws.get()
+    }
+}
+
+impl TextMeasure for Marker {
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        _fit: TextFit,
+    ) -> MeasuredText {
+        let cell = profile.cell(style.font);
+        let char_width = u32::from(cell.width) * u32::from(style.size[0]);
+        let lines: Vec<String> = text.split('\n').map(String::from).collect();
+        let widest = lines
+            .iter()
+            .map(|line| display_width(line))
+            .max()
+            .unwrap_or(0);
+        let width = (widest as u32 * char_width).min(u32::from(u16::MAX)) as u16;
+        let reserve = cell.height + (cell.height / 12).max(1);
+        let line_height = u32::from(reserve) * u32::from(style.size[1]);
+        MeasuredText {
+            width,
+            lines,
+            line_height: line_height.min(u32::from(u16::MAX)) as u16,
+        }
+    }
+}
+
+impl Rasterize for Marker {
+    fn draw(&self, _profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+        self.draws.set(self.draws.get() + 1);
+        Ok(Bitmap::new(band.width, band.height).expect("band size"))
+    }
 }
 
 #[test]
@@ -464,22 +552,12 @@ fn text_around_a_code_band_repeats_only_size() {
 }
 
 #[test]
-fn raster_mode_star_and_bad_dpi_are_unsupported() {
+fn raster_mode_and_bad_dpi_are_unsupported() {
     let empty = document(r#"{"schema":1,"root":{"type":"column","children":[]}}"#);
 
     let raster = to_ops(&empty, &tm_t88v(), RenderMode::Raster).unwrap_err();
     assert!(matches!(raster, Error::Unsupported(message)
             if message == "raster output needs a rasterizer"));
-
-    let star = profile_with(
-        Capabilities::default(),
-        Protocol::StarPrnt,
-        Some(180),
-        Vec::new(),
-    );
-    let star_error = to_ops(&empty, &star, RenderMode::Auto).unwrap_err();
-    assert!(matches!(star_error, Error::Unsupported(message)
-            if message == "StarPRNT is not supported"));
 
     let bad_dpi = profile_with(
         Capabilities::default(),
@@ -490,6 +568,301 @@ fn raster_mode_star_and_bad_dpi_are_unsupported() {
     let dpi_error = to_ops(&empty, &bad_dpi, RenderMode::Auto).unwrap_err();
     assert!(matches!(dpi_error, Error::Unsupported(message)
             if message == "printer dpi does not fit the motion-unit command"));
+}
+
+#[test]
+fn star_text_lowers_to_star_ops() {
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+    assert_eq!(
+        to_ops(&document, &star_profile(), RenderMode::Auto).unwrap(),
+        vec![
+            Op::Init,
+            Op::KanjiMode(false),
+            Op::InternationalCharacterSet(0),
+            Op::MotionUnits {
+                horizontal: 203,
+                vertical: 203,
+            },
+            Op::CodePage(1),
+            Op::LineSpacing(32),
+            Op::Text("Hi".into()),
+            Op::LineFeed,
+            Op::LineSpacingDefault,
+        ]
+    );
+}
+
+#[test]
+fn star_profile_without_slot_zero_selects_a_listed_page() {
+    let mut profile = star_profile();
+    profile.code_pages.retain(|page| page.slot != 0);
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+
+    let printed = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    assert!(
+        printed.contains(&Op::CodePage(1)),
+        "the listed CP437 page is selected: {printed:?}"
+    );
+    assert!(
+        !printed.contains(&Op::CodePage(0)),
+        "slot 0 is not assumed: {printed:?}"
+    );
+
+    profile.code_pages.clear();
+    match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+        Error::Unsupported(message) => {
+            assert_eq!(
+                message,
+                "text cannot be encoded in any code page of this printer"
+            );
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn star_size_over_the_profile_limit_falls_back() {
+    for (size, json) in [
+        (
+            "[7,1]",
+            r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[7,1]}}}"#,
+        ),
+        (
+            "[1,7]",
+            r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[1,7]}}}"#,
+        ),
+    ] {
+        let document = document(json);
+        let profile = star_profile();
+        match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+            Error::Unsupported(message) => {
+                assert_eq!(
+                    message, "character size needs raster output on this printer",
+                    "{size}"
+                );
+            }
+            other => panic!("expected an unsupported error for {size}, got {other:?}"),
+        }
+
+        let marker = Marker::new();
+        let printed = to_ops_with(&document, &profile, RenderMode::Auto, &marker).unwrap();
+        assert_eq!(marker.draws(), 1, "{size}");
+        assert!(
+            printed.iter().any(|op| matches!(op, Op::Raster(_))),
+            "{size}"
+        );
+    }
+}
+
+#[test]
+fn star_qr_module_over_eight_falls_back() {
+    let big = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":9}}"#);
+    let profile = star_profile();
+    match to_ops(&big, &profile, RenderMode::Auto).unwrap_err() {
+        Error::Unsupported(message) => {
+            assert_eq!(
+                message,
+                "QR module size needs raster output on this printer"
+            );
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+
+    let marker = Marker::new();
+    let printed = to_ops_with(&big, &profile, RenderMode::Auto, &marker).unwrap();
+    assert_eq!(marker.draws(), 1);
+    assert!(printed.iter().any(|op| matches!(op, Op::Raster(_))));
+
+    let native = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":8}}"#);
+    let printed = to_ops(&native, &profile, RenderMode::Auto).unwrap();
+    assert!(
+        printed
+            .iter()
+            .any(|op| matches!(op, Op::Qr { module: 8, .. })),
+        "module 8 prints natively: {printed:?}"
+    );
+}
+
+#[test]
+fn escpos_qr_module_sixteen_is_native() {
+    let profile = profile_with(
+        Capabilities {
+            qr: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let document = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":16}}"#);
+    let printed = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    assert!(
+        printed
+            .iter()
+            .any(|op| matches!(op, Op::Qr { module: 16, .. })),
+        "module 16 prints natively: {printed:?}"
+    );
+}
+
+#[test]
+fn star_sm_l200_qr_version_over_nine_falls_back() {
+    let mut profile = star_profile();
+    profile.caps.max_qr_version = 9;
+
+    // 230 bytes at ECC L is version 9, the limit.
+    let native = document(&format!(
+        r#"{{"schema":1,"root":{{"type":"qr","data":"{}","ecc":"l","module":1}}}}"#,
+        "A".repeat(230)
+    ));
+    let printed = to_ops(&native, &profile, RenderMode::Auto).unwrap();
+    assert!(
+        printed.iter().any(|op| matches!(op, Op::Qr { .. })),
+        "version 9 prints natively: {printed:?}"
+    );
+
+    // One more byte needs version 10.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"qr","data":"{}","ecc":"l","module":1}}}}"#,
+        "A".repeat(231)
+    );
+    let document = document(&json);
+    match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+        Error::Unsupported(message) => {
+            assert_eq!(
+                message,
+                "QR symbol version needs raster output on this printer"
+            );
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+
+    let marker = Marker::new();
+    let printed = to_ops_with(&document, &profile, RenderMode::Auto, &marker).unwrap();
+    assert_eq!(marker.draws(), 1);
+    assert!(printed.iter().any(|op| matches!(op, Op::Raster(_))));
+}
+
+#[test]
+fn star_barcode_text_above_the_bars_falls_back() {
+    for hri in ["above", "both"] {
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"A","hri":"{hri}"}}}}"#
+        );
+        let document = document(&json);
+        let profile = star_profile();
+        match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+            Error::Unsupported(message) => assert_eq!(
+                message, "barcode text above the bars needs raster output on this printer",
+                "{hri}"
+            ),
+            other => panic!("expected an unsupported error for {hri}, got {other:?}"),
+        }
+
+        let marker = Marker::new();
+        let printed = to_ops_with(&document, &profile, RenderMode::Auto, &marker).unwrap();
+        assert_eq!(marker.draws(), 1, "{hri}");
+        assert!(
+            printed.iter().any(|op| matches!(op, Op::Raster(_))),
+            "{hri}"
+        );
+    }
+}
+
+#[test]
+fn star_itf_prints_natively() {
+    let document = document(r#"{"schema":1,"root":{"type":"barcode","kind":"itf","data":"1234"}}"#);
+    assert_eq!(
+        to_ops(&document, &star_profile(), RenderMode::Auto).unwrap(),
+        vec![
+            Op::Init,
+            Op::KanjiMode(false),
+            Op::InternationalCharacterSet(0),
+            Op::MotionUnits {
+                horizontal: 203,
+                vertical: 203,
+            },
+            Op::Barcode {
+                kind: BarcodeKind::Itf,
+                data: "1234".into(),
+                height: 80,
+                hri: Hri::Below,
+            },
+        ]
+    );
+}
+
+#[test]
+fn zero_profile_limits_use_the_defaults() {
+    let mut profile = star_profile();
+    profile.caps.max_magnification = 0;
+    profile.caps.max_qr_version = 0;
+
+    // StarPRNT accepts at most 6x, so size 6 prints natively under the default.
+    let sized =
+        document(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[6,6]}}}"#);
+    let printed = to_ops(&sized, &profile, RenderMode::Auto).unwrap();
+    assert!(
+        printed.iter().any(|op| matches!(
+            op,
+            Op::Size {
+                width: 6,
+                height: 6
+            }
+        )),
+        "size 6 prints natively: {printed:?}"
+    );
+
+    // 231 bytes at ECC L needs version 10, which the default 40 accepts.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"qr","data":"{}","ecc":"l","module":1}}}}"#,
+        "A".repeat(231)
+    );
+    let document = document(&json);
+    let printed = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    assert!(
+        printed.iter().any(|op| matches!(op, Op::Qr { .. })),
+        "version 10 prints natively: {printed:?}"
+    );
+}
+
+#[test]
+fn a_star_document_is_not_encoded() {
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+    match encode(&document, &star_profile(), RenderMode::Auto) {
+        Err(Error::Unsupported(message)) => {
+            assert_eq!(message, "StarPRNT encoding is not available");
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn star_magnification_is_capped_at_six() {
+    for limit in [0, 8] {
+        let mut profile = star_profile();
+        profile.caps.max_magnification = limit;
+
+        let sized = document(
+            r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[7,1]}}}"#,
+        );
+        match to_ops(&sized, &profile, RenderMode::Auto).unwrap_err() {
+            Error::Unsupported(message) => {
+                assert_eq!(
+                    message,
+                    "character size needs raster output on this printer"
+                )
+            }
+            other => panic!("expected an unsupported error for limit {limit}, got {other:?}"),
+        }
+
+        let marker = Marker::new();
+        let printed = to_ops_with(&sized, &profile, RenderMode::Auto, &marker).unwrap();
+        assert_eq!(marker.draws(), 1, "limit {limit}");
+        assert!(
+            printed.iter().any(|op| matches!(op, Op::Raster(_))),
+            "limit {limit}"
+        );
+    }
 }
 
 #[test]
