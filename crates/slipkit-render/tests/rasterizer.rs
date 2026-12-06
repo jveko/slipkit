@@ -9,7 +9,9 @@ use std::io::Cursor;
 use image::{GrayImage, ImageFormat, Luma};
 use rxing::BarcodeFormat;
 use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, layout_with};
-use slipkit_core::model::{BarcodeKind, Container, Dither, Ecc, Hri, Length, Text, TextAlign};
+use slipkit_core::model::{
+    BarcodeKind, Container, Dither, Ecc, Font, Hri, Length, Text, TextAlign,
+};
 use slipkit_core::profile::{Profile, by_id};
 use slipkit_core::protocol::{Bitmap, Op, escpos};
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
@@ -47,6 +49,14 @@ fn cjk_data() -> Vec<u8> {
         "/testdata/mplus1code-cjk-subset.otf"
     ))
     .expect("the CJK fixture exists")
+}
+
+fn thai_data() -> Vec<u8> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/noto-sans-thai.ttf"
+    ))
+    .expect("the Thai fixture exists")
 }
 
 /// A painter with the checked-in Naskh subset as an Arabic fallback.
@@ -114,6 +124,26 @@ fn crop(bitmap: &Bitmap, x: u16, y: u16, width: u16, height: u16) -> Bitmap {
 /// The first column that holds ink, or `None` when the bitmap is blank.
 fn first_ink_column(bitmap: &Bitmap) -> Option<u16> {
     (0..bitmap.width()).find(|&x| (0..bitmap.height()).any(|y| bitmap.get(x, y)))
+}
+
+/// The first row that holds ink in a column range, or `None`.
+fn first_ink_row(bitmap: &Bitmap, x: u16, width: u16) -> Option<u16> {
+    (0..bitmap.height()).find(|&y| (x..x + width).any(|column| bitmap.get(column, y)))
+}
+
+/// Asserts that two bitmaps agree over a rectangle.
+fn assert_rect_equal(actual: &Bitmap, expected: &Bitmap, x: u16, y: u16, width: u16, height: u16) {
+    for row in 0..height {
+        for column in 0..width {
+            assert_eq!(
+                actual.get(x + column, y + row),
+                expected.get(x + column, y + row),
+                "dot ({}, {})",
+                x + column,
+                y + row
+            );
+        }
+    }
 }
 
 fn measure(painter: &Painter, text: &str, style: &TextStyle) -> MeasuredText {
@@ -465,19 +495,6 @@ fn a_shaped_part_that_wraps_on_remeasure_is_a_content_error() {
     }
 }
 
-/// A height whose box leaves room below but not above the baseline.
-fn height_with_short_baseline(painter: &Painter, text: &str) -> (u16, u16) {
-    let profile = profile();
-    let ink = painter.shaped_ink(text, &style(), &profile).unwrap();
-    (1..=80)
-        .find_map(|height| {
-            let baseline = painter.shaped_baseline(&style(), &profile, height);
-            (ink.above > baseline && ink.below <= height.saturating_sub(baseline))
-                .then_some((height, baseline))
-        })
-        .expect("a height with ink above its baseline exists")
-}
-
 /// A height whose box leaves room above but not below the baseline.
 fn height_with_short_descent(painter: &Painter, text: &str) -> (u16, u16) {
     let profile = profile();
@@ -492,12 +509,14 @@ fn height_with_short_descent(painter: &Painter, text: &str) -> (u16, u16) {
 }
 
 #[test]
-fn ink_above_the_baseline_is_reported_on_its_own() {
+fn a_short_shaped_box_reports_the_below_side_after_the_shift() {
     let painter = naskh();
     let profile = profile();
-    let text = "ا";
-    let ink = painter.shaped_ink(text, &style(), &profile).unwrap();
-    let (height, baseline) = height_with_short_baseline(&painter, text);
+    // The line's ink rises above the cell baseline, so the band moves the
+    // shaped baseline down. This box is too short for the shifted ink, so the
+    // ink leaves the bottom of the box rather than the top it started over.
+    let text = IN_WORD;
+    let height = 8;
     let width = measure(&painter, text, &style()).width;
     let parts = [shaped_part(text, style(), 0, 0, width, height)];
     let band = BandImage::new(bytes(width), height, &parts);
@@ -505,13 +524,13 @@ fn ink_above_the_baseline_is_reported_on_its_own() {
     match error {
         RasterError::Content { part, reason } => {
             assert_eq!(part, 0);
-            assert_eq!(
-                reason,
-                format!(
-                    "shaped text line '{text}' needs {} dots above the baseline \
-                     but its box has {baseline}",
-                    ink.above
-                )
+            assert!(
+                reason.starts_with(&format!("shaped text line '{text}' needs ")),
+                "{reason}"
+            );
+            assert!(
+                reason.ends_with("dots below the baseline but its box has 0"),
+                "{reason}"
             );
         }
         other => panic!("expected a content error, got {other:?}"),
@@ -522,7 +541,6 @@ fn ink_above_the_baseline_is_reported_on_its_own() {
 fn ink_below_the_box_is_reported_on_its_own() {
     let painter = naskh();
     let profile = profile();
-    let ink = painter.shaped_ink(IN_WORD, &style(), &profile).unwrap();
     let (height, baseline) = height_with_short_descent(&painter, IN_WORD);
     let width = measure(&painter, IN_WORD, &style()).width;
     let parts = [shaped_part(IN_WORD, style(), 0, 0, width, height)];
@@ -531,14 +549,26 @@ fn ink_below_the_box_is_reported_on_its_own() {
     match error {
         RasterError::Content { part, reason } => {
             assert_eq!(part, 0);
-            assert_eq!(
-                reason,
-                format!(
-                    "shaped text line '{IN_WORD}' needs {} dots below the baseline \
-                     but its box has {}",
-                    ink.below,
-                    height - baseline
-                )
+            let needed: u16 = reason
+                .split("needs ")
+                .nth(1)
+                .and_then(|rest| rest.split(' ').next())
+                .and_then(|dots| dots.parse().ok())
+                .unwrap_or_else(|| panic!("no dot count in {reason}"));
+            let available = height - baseline;
+            assert!(
+                needed > available,
+                "the report names ink past the box: {reason}"
+            );
+            assert!(
+                reason.starts_with(&format!("shaped text line '{IN_WORD}' needs ")),
+                "{reason}"
+            );
+            assert!(
+                reason.ends_with(&format!(
+                    "dots below the baseline but its box has {available}"
+                )),
+                "{reason}"
             );
         }
         other => panic!("expected a content error, got {other:?}"),
@@ -637,8 +667,8 @@ fn a_right_aligned_line_reports_the_dots_past_its_edge() {
 fn an_underline_without_room_is_a_content_error() {
     let painter = naskh();
     let profile = profile();
-    // The alef and its fatha fit an 18-dot box, but its underline row, two
-    // dots below the baseline, falls one row past the box.
+    // The alef and its fatha fit a box two dots below the cell baseline, but
+    // the underline row, two dots below that baseline, falls past the box.
     let text = "اَ";
     let style = TextStyle {
         underline: true,
@@ -646,8 +676,9 @@ fn an_underline_without_room_is_a_content_error() {
     };
     let ink = painter.shaped_ink(text, &style, &profile).unwrap();
     let width = measure(&painter, text, &style).width;
-    let height = 18;
+    let height = 21;
     let baseline = painter.shaped_baseline(&style, &profile, height);
+    assert_eq!(baseline, 19, "the shaped baseline is the cell baseline");
     assert_eq!(baseline + 2, height, "the underline row is the box edge");
     let parts = [shaped_part(text, style, 0, 0, width, height)];
     let band = BandImage::new(bytes(width), height, &parts);
@@ -682,7 +713,7 @@ fn the_clip_keeps_a_neighbour_part_ink() {
         ..style()
     };
     let advance = measure(&painter, text, &shaped_style).width;
-    let height = 18;
+    let height = 21;
     assert_eq!(
         painter.shaped_baseline(&shaped_style, &profile, height) + 2,
         height,
@@ -703,6 +734,281 @@ fn the_clip_keeps_a_neighbour_part_ink() {
         usize::from(advance),
         "the clip keeps the neighbour part's row"
     );
+}
+
+#[test]
+fn shaped_text_shares_the_cell_baseline_in_a_band() {
+    let painter = painter();
+    let profile = by_id("TM-T20III").unwrap();
+    let style = style();
+    let cell_width = profile.cell(Font::A).width;
+    let line_box = profile.line_advance(Font::A, 1);
+    let width = painter
+        .measure_shaped("A", &style, &profile, TextFit::MaxContent)
+        .width;
+    let parts = [
+        cell_part("A", style, 0, 0, cell_width, 24),
+        shaped_part("A", style, cell_width, 0, width, line_box),
+    ];
+    let band = BandImage::new(bytes(cell_width + width), line_box, &parts);
+    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+    let cell_top = first_ink_row(&bitmap, 0, cell_width);
+    let shaped_top = first_ink_row(&bitmap, cell_width, width);
+    assert_eq!(
+        cell_top, shaped_top,
+        "cell and shaped text in one band share a baseline"
+    );
+}
+
+/// A Thai line whose ink rises above the cell baseline.
+const THAI: &str = "ที่นี่ น้ำปั่น ปี่ สวัสดีครับ";
+
+/// Records the band height and shaped part height that lowering produces.
+struct Recording<'a> {
+    inner: Rasterizer<'a>,
+    height: Cell<Option<u16>>,
+    shaped_height: Cell<Option<u16>>,
+}
+
+impl<'a> Recording<'a> {
+    fn new(painter: &'a Painter) -> Self {
+        Self {
+            inner: Rasterizer::new(painter),
+            height: Cell::new(None),
+            shaped_height: Cell::new(None),
+        }
+    }
+}
+
+impl TextMeasure for Recording<'_> {
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        fit: TextFit,
+    ) -> MeasuredText {
+        self.inner.measure_shaped(text, style, profile, fit)
+    }
+}
+
+impl Rasterize for Recording<'_> {
+    fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+        self.height.set(Some(band.height));
+        for part in band.parts {
+            if let BandPart::Text {
+                mode: TextMode::Shaped,
+                height,
+                ..
+            } = part
+            {
+                self.shaped_height.set(Some(*height));
+            }
+        }
+        self.inner.draw(profile, band)
+    }
+}
+
+#[test]
+fn a_thai_row_with_a_cell_sibling_prints_at_the_band_height_lowering_gives() {
+    let mut painter = Painter::new().unwrap();
+    painter.add_font_data(thai_data()).unwrap();
+    let profile = profile();
+    let document = Document::new(Node::Row(Container {
+        style: Default::default(),
+        children: vec![
+            Node::Text(Text {
+                content: THAI.into(),
+                style: Default::default(),
+            }),
+            Node::Text(Text {
+                content: "KOPI".into(),
+                style: Default::default(),
+            }),
+        ],
+    }));
+    let recording = Recording::new(&painter);
+    let ops = to_ops_with(&document, &profile, RenderMode::Raster, &recording)
+        .expect("the Thai row with a cell sibling prints");
+    let stride = profile.line_advance(Font::A, 1);
+    assert_eq!(
+        recording.height.get(),
+        Some(stride),
+        "lowering sizes the band from the line box, not the shifted ink"
+    );
+    assert_eq!(
+        recording.shaped_height.get(),
+        Some(stride),
+        "the shaped part's box is the line box lowering gives it"
+    );
+    assert!(
+        ops.iter().any(|op| matches!(op, Op::Raster(_))),
+        "the row prints as a raster image"
+    );
+}
+
+#[test]
+fn a_cell_only_band_has_zero_shift() {
+    let painter = painter();
+    let profile = profile();
+    // The last cluster reaches above the cell baseline when shaped, but cell
+    // text never raises the band.
+    let parts = [
+        cell_part("AB", style(), 3, 2, 24, 24),
+        cell_part("CD", style(), 31, 2, 24, 24),
+        cell_part("EF", style(), 3, 26, 24, 24),
+        cell_part("A\u{30A}\u{301}", style(), 31, 26, 24, 24),
+    ];
+    let band = BandImage::new(64, 50, &parts);
+    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+
+    let mut direct = Bitmap::new(64, 50).unwrap();
+    let cell_parts = [
+        ("AB", 3u16, 2u16),
+        ("CD", 31, 2),
+        ("EF", 3, 26),
+        ("A\u{30A}\u{301}", 31, 26),
+    ];
+    for (text, x, y) in cell_parts {
+        painter.draw_cell_text(
+            &mut direct,
+            text,
+            &style(),
+            &profile,
+            Point {
+                x: i32::from(x),
+                y: i32::from(y),
+            },
+        );
+    }
+    assert_eq!(
+        bitmap.data(),
+        direct.data(),
+        "a band without shaped text draws every cell part at its own origin"
+    );
+}
+
+#[test]
+fn a_shaped_only_band_keeps_its_ink_inside_the_box() {
+    let painter = painter();
+    let profile = profile();
+    let style = style();
+    let line_box = profile.line_advance(Font::A, 1);
+    let width = painter
+        .measure_shaped("A", &style, &profile, TextFit::MaxContent)
+        .width;
+    let (x, y) = (4u16, 3u16);
+    let parts = [shaped_part("A", style, x, y, width, line_box)];
+    let band = BandImage::new(bytes(x + width), y + line_box, &parts);
+    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+    assert!(ink(&bitmap) > 0, "the shaped line leaves ink");
+    for row in 0..bitmap.height() {
+        for column in 0..bitmap.width() {
+            if bitmap.get(column, row) {
+                assert!(
+                    (x..x + width).contains(&column) && (y..y + line_box).contains(&row),
+                    "dot ({column}, {row}) leaves the shaped part's box"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mixed_size_band_does_not_clip() {
+    let painter = painter();
+    let profile = profile();
+    let tall = "A\u{30A}\u{301}";
+    let style = style();
+    let tall_ink = painter.shaped_ink(tall, &style, &profile).unwrap();
+    let baseline = painter.shaped_baseline(&style, &profile, 30);
+    let shift = tall_ink.above - baseline;
+    assert_eq!(shift, 3, "the hand-built part raises the band three dots");
+    let cell_style = TextStyle {
+        size: [1, 2],
+        ..style
+    };
+    let cell_width = profile.cell(Font::A).width * 2;
+    let cell_height = 24 * 2;
+    assert!(
+        u32::from(shift) + u32::from(cell_height) > 48,
+        "the 2x part cannot follow the band shift inside the band"
+    );
+    let shaped_width = painter
+        .measure_shaped(tall, &style, &profile, TextFit::MaxContent)
+        .width;
+    let parts = [
+        cell_part("A", cell_style, 0, 0, cell_width, cell_height),
+        shaped_part(tall, style, cell_width, 0, shaped_width, 30),
+    ];
+    let band = BandImage::new(bytes(cell_width + shaped_width), 48, &parts);
+    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+
+    let mut direct = Bitmap::new(band.width, 48).unwrap();
+    painter.draw_cell_text(&mut direct, "A", &cell_style, &profile, Point::default());
+    assert_rect_equal(&bitmap, &direct, 0, 0, cell_width, 48);
+}
+
+#[test]
+fn a_missing_shaped_glyph_names_the_second_part() {
+    let painter = painter();
+    let profile = profile();
+    let parts = [
+        cell_part("A", style(), 0, 0, 12, 24),
+        shaped_part("漢", style(), 12, 0, 24, 30),
+    ];
+    let band = BandImage::new(40, 30, &parts);
+    let error = Rasterizer::new(&painter).draw(&profile, &band).unwrap_err();
+    match error {
+        RasterError::Content { part, .. } => assert_eq!(part, 1),
+        other => panic!("expected a content error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_bold_basmala_on_tm_t88v_keeps_printing() {
+    let painter = naskh();
+    let profile = by_id("TM-T88V").unwrap();
+    let document = Document::new(Node::Text(Text {
+        content: "بِسْمِ اللَّهِ".into(),
+        style: slipkit_core::model::Style {
+            bold: Some(true),
+            ..Default::default()
+        },
+    }));
+    to_ops_with(
+        &document,
+        &profile,
+        RenderMode::Raster,
+        &Rasterizer::new(&painter),
+    )
+    .expect("the bold basmala prints on the TM-T88V");
+}
+
+#[test]
+fn a_shaped_row_on_tm_t20iii_keeps_printing() {
+    let painter = naskh();
+    let profile = by_id("TM-T20III").unwrap();
+    let document = Document::new(Node::Row(Container {
+        style: Default::default(),
+        children: vec![
+            Node::Text(Text {
+                content: "مرحبا".into(),
+                style: Default::default(),
+            }),
+            Node::Text(Text {
+                content: "KOPI".into(),
+                style: Default::default(),
+            }),
+        ],
+    }));
+    to_ops_with(
+        &document,
+        &profile,
+        RenderMode::Raster,
+        &Rasterizer::new(&painter),
+    )
+    .expect("the shaped row prints on the TM-T20III");
 }
 
 #[test]

@@ -205,24 +205,30 @@ fn equal_media_profiles_measure_equal() {
 }
 
 #[test]
-fn shaped_baseline_follows_the_line_box() {
+fn shaped_baseline_is_the_cell_baseline() {
     let painter = naskh();
     let t88 = profile();
     let t20 = by_id("TM-T20III").unwrap();
 
-    assert_eq!(painter.shaped_baseline(&style(Font::A), &t88, 26), 20);
-    assert_eq!(painter.shaped_baseline(&style(Font::B), &t88, 18), 14);
+    assert_eq!(painter.shaped_baseline(&style(Font::A), &t88, 26), 19);
+    assert_eq!(painter.shaped_baseline(&style(Font::B), &t88, 18), 13);
+    assert_eq!(
+        painter.shaped_baseline(&style(Font::A), &t88, 10),
+        10,
+        "a short box keeps the baseline inside it"
+    );
 
     for font in [Font::A, Font::B] {
         let style = style(font);
+        let cell = if font == Font::A { 19 } else { 13 };
         assert_eq!(
             painter.shaped_baseline(&style, &t20, 34),
-            if font == Font::A { 24 } else { 22 },
+            cell,
             "font {font:?} in the 203 dpi stride"
         );
         assert_eq!(
             painter.shaped_baseline(&style, &t88, 30),
-            if font == Font::A { 22 } else { 20 },
+            cell,
             "font {font:?} in the 180 dpi stride"
         );
     }
@@ -255,11 +261,11 @@ fn ink_and_baseline_stay_inside_the_stride_box() {
             }
         }
     }
-    for (font, baseline) in [(Font::A, 23), (Font::B, 21)] {
+    for (font, baseline) in [(Font::A, 19), (Font::B, 17)] {
         assert_eq!(
             painter.shaped_baseline(&style(font), &tsp, 32),
             baseline,
-            "TSP100IV font {font:?} baseline"
+            "TSP100IV font {font:?} cell baseline"
         );
     }
 }
@@ -402,16 +408,14 @@ fn ink_counts_above_and_below_the_baseline_separately() {
 }
 
 #[test]
-fn the_draw_uses_the_reserved_baseline() {
+fn the_draw_uses_the_cell_baseline() {
     let painter = naskh();
     let profile = profile();
     let style = style(Font::A);
     let tall = painter.shaped_baseline(&style, &profile, 26);
     let cell = painter.shaped_baseline(&style, &profile, 24);
-    assert!(
-        tall > cell && tall - cell <= 2,
-        "the taller box moves the baseline {cell} -> {tall}, about one dot"
-    );
+    assert_eq!(tall, cell, "the line box does not move the shaped baseline");
+    assert_eq!(cell, 19, "the shaped baseline is the cell baseline");
 
     let mut cell_bitmap = Bitmap::new(200, 60).unwrap();
     painter.draw_shaped_text(

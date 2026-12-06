@@ -6,12 +6,13 @@
 
 use std::borrow::Cow;
 
-use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
 use slipkit_core::model::TextAlign;
 use slipkit_core::profile::Profile;
 use slipkit_core::protocol::Bitmap;
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
 
+use crate::painter::normalized_text;
 use crate::{BarcodeSpec, Error, Painter, Point, Rect, ShapedInk, Size, TextOptions};
 
 /// Draws bands with a [`Painter`].
@@ -82,6 +83,8 @@ impl Rasterize for Rasterizer<'_> {
         let mut bitmap = Bitmap::new(band.width, band.height).ok_or_else(|| {
             RasterError::Render(String::from("the band size is outside the bitmap range"))
         })?;
+        let placements = self.shaped_placements(profile, band)?;
+        let band_shift = band_shift(&placements);
         for (index, part) in band.parts.iter().enumerate() {
             match part {
                 BandPart::Text {
@@ -103,6 +106,8 @@ impl Rasterize for Rasterizer<'_> {
                     *width,
                     *height,
                     profile,
+                    band_shift,
+                    placements[index].as_ref(),
                 )?,
                 BandPart::Image {
                     data,
@@ -163,7 +168,106 @@ impl Rasterize for Rasterizer<'_> {
 }
 
 impl Rasterizer<'_> {
+    /// The pixel size and ink of each shaped text part, indexed by part.
+    ///
+    /// A part that is not shaped text has no entry. The pixel size starts at
+    /// the cell size and steps down, one dot at a time, until the part's ink
+    /// fits above and below the shifted baseline. It never goes below the
+    /// legacy size, so a part that fit at that size keeps it. A part at the
+    /// legacy size that still does not fit draws there and reports the
+    /// overflow.
+    ///
+    /// The band shift is the greatest rise of the chosen ink above the cell
+    /// baseline over all shaped parts. Selecting a smaller size can lower that
+    /// rise, so the choice and the shift are settled together. A shaped part
+    /// whose text has a missing glyph contributes default ink, so the pre-pass
+    /// never turns a content error into a render error. The draw pass reports
+    /// that glyph for the part. Any other failure while measuring ink is a
+    /// render error.
+    fn shaped_placements<'a>(
+        &self,
+        profile: &Profile,
+        band: &'a BandImage<'_>,
+    ) -> Result<Vec<Option<ShapedPlacement<'a>>>, RasterError> {
+        let mut placements = Vec::with_capacity(band.parts.len());
+        for part in band.parts {
+            let BandPart::Text {
+                text,
+                style,
+                mode: TextMode::Shaped,
+                height,
+                ..
+            } = part
+            else {
+                placements.push(None);
+                continue;
+            };
+            let original = text;
+            let missing = self
+                .painter
+                .missing_glyphs(original, style, profile)
+                .iter()
+                .any(|character| !character.is_whitespace());
+            let text = normalized_text(self.painter, original, style, profile);
+            let cell = profile.cell(style.font);
+            let size = self.painter.cell_px(cell);
+            let floor = self.painter.legacy_px(cell).min(size);
+            let ink = if missing {
+                ShapedInk::default()
+            } else {
+                self.painter
+                    .shaped_ink_at(text.as_ref(), style, profile, size)
+                    .map_err(render)?
+            };
+            placements.push(Some(ShapedPlacement {
+                text,
+                style: *style,
+                height: *height,
+                baseline: self.painter.shaped_baseline(style, profile, *height),
+                floor,
+                size,
+                ink,
+                missing,
+            }));
+        }
+        loop {
+            let shift = band_shift(&placements);
+            let mut changed = false;
+            for placement in placements.iter_mut().flatten() {
+                if placement.missing || placement.size <= placement.floor {
+                    continue;
+                }
+                let underline = placement.style.underline && !placement.style.invert;
+                let baseline = placement.baseline.saturating_add(shift);
+                if shaped_fits(placement.ink, baseline, placement.height, underline) {
+                    continue;
+                }
+                placement.size -= 1.0;
+                placement.ink = self
+                    .painter
+                    .shaped_ink_at(
+                        placement.text.as_ref(),
+                        &placement.style,
+                        profile,
+                        placement.size,
+                    )
+                    .map_err(render)?;
+                changed = true;
+            }
+            if !changed {
+                break;
+            }
+        }
+        Ok(placements)
+    }
+
     /// Draws one text part.
+    ///
+    /// Shaped text always moves down by `band_shift`; the shift only moves its
+    /// baseline inside the shaped box, and [`ink_overflow`] checks that box.
+    /// Cell text moves down by the shift when the shifted part still fits the
+    /// band. A cell part that would pass the band bottom keeps its own origin,
+    /// so the shift never clips it silently.
     #[allow(clippy::too_many_arguments)]
     fn draw_text(
         &self,
@@ -177,10 +281,13 @@ impl Rasterizer<'_> {
         width: u16,
         height: u16,
         profile: &Profile,
+        band_shift: u16,
+        placement: Option<&ShapedPlacement<'_>>,
     ) -> Result<(), RasterError> {
-        let missing = self.painter.missing_glyphs(text, style, profile);
         let original = text;
-        let text = substitute_missing_spaces(text, &missing);
+        let missing = self.painter.missing_glyphs(original, style, profile);
+        let text = normalized_text(self.painter, original, style, profile);
+        let text = text.as_ref();
         if let Some(character) = missing.iter().find(|character| !character.is_whitespace()) {
             return Err(RasterError::Content {
                 part: index,
@@ -192,23 +299,37 @@ impl Rasterizer<'_> {
         }
         match mode {
             TextMode::Cell => {
-                self.painter
-                    .draw_cell_text(bitmap, &text, style, profile, point(x, y));
+                let offset = fitted_shift(bitmap.height(), y, height, band_shift);
+                self.painter.draw_cell_text(
+                    bitmap,
+                    text,
+                    style,
+                    profile,
+                    point(x, y.saturating_add(offset)),
+                );
             }
             TextMode::Shaped => {
-                let measured =
+                let Some(placement) = placement else {
+                    return Err(RasterError::Render(String::from(
+                        "the shaped text part has no measured placement",
+                    )));
+                };
+                let wrapped =
                     self.painter
-                        .measure_shaped(&text, style, profile, TextFit::Width(width));
-                if measured.lines.len() != 1 {
+                        .measure_shaped(text, style, profile, TextFit::Width(width));
+                if wrapped.lines.len() != 1 {
                     return Err(RasterError::Content {
                         part: index,
                         reason: format!(
                             "shaped text wraps to {} lines but its part is one line",
-                            measured.lines.len()
+                            wrapped.lines.len()
                         ),
                     });
                 }
-                if measured.width > width {
+                let measured =
+                    self.painter
+                        .measure_shaped_text_at(text, style, profile, placement.size);
+                if measured.width > u32::from(width) {
                     return Err(RasterError::Content {
                         part: index,
                         reason: format!(
@@ -217,22 +338,18 @@ impl Rasterizer<'_> {
                         ),
                     });
                 }
-                let shift = match style.align {
+                let indent = match style.align {
                     TextAlign::Left => 0,
-                    TextAlign::Center => u32::from(width - measured.width) / 2,
-                    TextAlign::Right => u32::from(width - measured.width),
+                    TextAlign::Center => (u32::from(width) - measured.width) / 2,
+                    TextAlign::Right => u32::from(width) - measured.width,
                 };
-                let baseline = self.painter.shaped_baseline(style, profile, height);
-                let ink = self
-                    .painter
-                    .shaped_ink(&text, style, profile)
-                    .map_err(render)?;
+                let baseline = placement.baseline.saturating_add(band_shift);
                 if let Some(overflow) = ink_overflow(
-                    ink,
+                    placement.ink,
                     baseline,
                     height,
-                    shift,
-                    u32::from(measured.width),
+                    indent,
+                    measured.width,
                     width,
                     style.underline && !style.invert,
                 ) {
@@ -260,7 +377,7 @@ impl Rasterizer<'_> {
                     });
                 }
                 let at = Point {
-                    x: i32::from(x) + i32::try_from(shift).unwrap_or(i32::MAX),
+                    x: i32::from(x) + i32::try_from(indent).unwrap_or(i32::MAX),
                     y: i32::from(y),
                 };
                 let clip = Rect {
@@ -273,8 +390,16 @@ impl Rasterizer<'_> {
                     clip: Some(clip),
                     line_height: Some(height),
                 };
-                self.painter
-                    .draw_shaped_text(bitmap, &text, style, profile, at, options);
+                self.painter.draw_shaped_text_at_baseline(
+                    bitmap,
+                    text,
+                    style,
+                    profile,
+                    at,
+                    options,
+                    baseline,
+                    placement.size,
+                );
             }
             _ => {
                 return Err(RasterError::Render(String::from(
@@ -286,30 +411,51 @@ impl Rasterizer<'_> {
     }
 }
 
-/// Replaces a character the painter lacks with spaces when it is whitespace.
-///
-/// A missing whitespace keeps the cells it occupied, so blank cells stand in
-/// for it: a two-cell space such as U+3000 becomes two U+0020 characters. A
-/// missing non-whitespace character stays in the text, and the caller reports
-/// it.
-fn substitute_missing_spaces<'t>(text: &'t str, missing: &[char]) -> Cow<'t, str> {
-    let substitutes = |character: char| character.is_whitespace() && missing.contains(&character);
-    if !text.chars().any(substitutes) {
-        return Cow::Borrowed(text);
-    }
-    let mut substituted = String::with_capacity(text.len());
-    for character in text.chars() {
-        if substitutes(character) {
-            let mut buffer = [0; 4];
-            let cells = display_width(character.encode_utf8(&mut buffer)).max(1);
-            for _ in 0..cells {
-                substituted.push(' ');
-            }
-        } else {
-            substituted.push(character);
+/// The pixel size and ink of one shaped text part.
+struct ShapedPlacement<'a> {
+    /// The text the ink and draw measure.
+    text: Cow<'a, str>,
+    /// The text style.
+    style: TextStyle,
+    /// The height of the part box in dots.
+    height: u16,
+    /// The cell baseline inside the box, before the band shift.
+    baseline: u16,
+    /// The legacy pixel size, the smallest size this selection uses.
+    floor: f32,
+    /// The chosen pixel size.
+    size: f32,
+    /// The ink at the chosen size.
+    ink: ShapedInk,
+    /// Whether the text has a glyph no loaded face covers.
+    missing: bool,
+}
+
+/// The dots a band moves down so shaped ink fits above the cell baseline.
+fn band_shift(placements: &[Option<ShapedPlacement<'_>>]) -> u16 {
+    let mut shift = 0u32;
+    for placement in placements.iter().flatten() {
+        if placement.missing {
+            continue;
         }
+        let rise = u32::from(placement.ink.above).saturating_sub(u32::from(placement.baseline));
+        shift = shift.max(rise);
     }
-    Cow::Owned(substituted)
+    u16::try_from(shift).unwrap_or(u16::MAX)
+}
+
+/// Whether the ink fits the part box on the shifted baseline.
+fn shaped_fits(ink: ShapedInk, baseline: u16, height: u16, underline: bool) -> bool {
+    if baseline > height {
+        return false;
+    }
+    let below = height - baseline;
+    let needed = if underline {
+        ink.below.max(3)
+    } else {
+        ink.below
+    };
+    ink.above <= baseline && needed <= below
 }
 
 /// A point from band coordinates.
@@ -317,6 +463,19 @@ fn point(x: u16, y: u16) -> Point {
     Point {
         x: i32::from(x),
         y: i32::from(y),
+    }
+}
+
+/// The band shift that keeps a part inside the band, or zero.
+///
+/// A part whose shifted bottom passes the band height keeps its own origin, so
+/// shifting it never clips it silently.
+fn fitted_shift(band_height: u16, y: u16, height: u16, shift: u16) -> u16 {
+    let bottom = u32::from(y) + u32::from(shift) + u32::from(height);
+    if bottom <= u32::from(band_height) {
+        shift
+    } else {
+        0
     }
 }
 
@@ -418,8 +577,9 @@ fn render(error: Error) -> RasterError {
 
 #[cfg(test)]
 mod tests {
-    use super::{Overflow, ShapedInk, content, ink_overflow, render, substitute_missing_spaces};
+    use super::{Overflow, ShapedInk, content, ink_overflow, render};
     use crate::Error;
+    use crate::Painter;
     use slipkit_core::raster::RasterError;
 
     #[test]
@@ -546,13 +706,13 @@ mod tests {
     #[test]
     fn a_missing_space_takes_one_cell_per_display_column() {
         assert_eq!(
-            substitute_missing_spaces("A\u{3000}B", &['\u{3000}']),
+            Painter::substitute_missing_spaces("A\u{3000}B", &['\u{3000}']),
             "A  B"
         );
         assert_eq!(
-            substitute_missing_spaces("A\u{1680}B", &['\u{1680}']),
+            Painter::substitute_missing_spaces("A\u{1680}B", &['\u{1680}']),
             "A B"
         );
-        assert_eq!(substitute_missing_spaces("AB", &[]), "AB");
+        assert_eq!(Painter::substitute_missing_spaces("AB", &[]), "AB");
     }
 }

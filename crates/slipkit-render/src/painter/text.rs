@@ -1,5 +1,7 @@
 //! Cell-grid text drawing.
 
+use std::borrow::Cow;
+
 use cosmic_text::SwashContent;
 use slipkit_core::Profile;
 use slipkit_core::layout::{
@@ -63,9 +65,20 @@ impl Painter {
     /// Shapes a whole string and computes its unclipped size.
     fn shaped_layout(&self, text: &str, style: &TextStyle, profile: &Profile) -> ShapedLayout {
         let cell = profile.cell(style.font);
+        self.shaped_layout_at(text, style, profile, self.cell_px(cell))
+    }
+
+    /// Shapes a whole string at `px` and computes its unclipped size.
+    fn shaped_layout_at(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        px: f32,
+    ) -> ShapedLayout {
+        let cell = profile.cell(style.font);
         let scale_x = u32::from(style.size[0].clamp(1, 8));
         let scale_y = u32::from(style.size[1].clamp(1, 8));
-        let px = self.cell_px(cell);
         let lines = {
             let mut state = self.state.borrow_mut();
             let primary = state.primary.clone();
@@ -136,6 +149,24 @@ impl Painter {
         profile: &Profile,
         at: Point,
     ) -> Size {
+        let px = self.cell_px_for_line(text, style, profile);
+        self.draw_cell_text_at_px(target, text, style, profile, at, px)
+    }
+
+    /// Draws one line of cell text at a chosen pixel size.
+    ///
+    /// [`Painter::draw_cell_text`] picks the size. This entry lets a caller
+    /// pass a size it measured itself. The cell baseline and the cell grid
+    /// still come from the cell, so the line aligns with other cell text.
+    pub(crate) fn draw_cell_text_at_px(
+        &self,
+        target: &mut Bitmap,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        at: Point,
+        px: f32,
+    ) -> Size {
         let layout = CellLayout::new(text, style, profile);
         if layout.total == 0 || layout.cell_width == 0 || layout.cell_height == 0 {
             return layout.size;
@@ -147,8 +178,7 @@ impl Painter {
             y1: dot(i64::from(at.y) + i64::from(layout.size.height)),
         }
         .intersection(Bounds::of_bitmap(target));
-        let px = self.cell_px(layout.cell);
-        let baseline = i64::from(self.style_baseline(style, profile));
+        let baseline = i64::from(self.style_baseline_at(style, profile, px));
         let cell_y = i64::from(at.y);
         let baseline_y = dot(cell_y + baseline);
 
@@ -203,14 +233,143 @@ impl Painter {
         layout.size
     }
 
+    /// The largest pixel size at which no glyph of the line clips its cell.
+    ///
+    /// The search starts at [`Painter::cell_px`] and steps down to the
+    /// [`Painter::legacy_px`] size. A line whose glyphs still clip at the
+    /// legacy size returns it, because no smaller size avoids the clipping.
+    pub(crate) fn cell_px_for_line(&self, text: &str, style: &TextStyle, profile: &Profile) -> f32 {
+        let cell = profile.cell(style.font);
+        let top = self.cell_px(cell);
+        let floor = self.legacy_px(cell).min(top);
+        let mut px = top;
+        while px > floor {
+            if self.cell_line_fits(text, style, profile, px) {
+                return px;
+            }
+            px -= 1.0;
+        }
+        floor
+    }
+
+    /// Whether every printed dot of the line stays inside its cluster's cell.
+    fn cell_line_fits(&self, text: &str, style: &TextStyle, profile: &Profile, px: f32) -> bool {
+        let mut fits = true;
+        self.for_each_cell_dot(text, style, profile, px, |x, y, left, width, height| {
+            let inside = x >= left && x < left + width && y >= 0 && y < height;
+            fits &= inside;
+            inside
+        });
+        fits
+    }
+
+    /// Visits every dot a cell line prints at `px`.
+    ///
+    /// The position is relative to the line origin. The cell left edge, cell
+    /// width and line height are the box of the cluster that prints the dot,
+    /// so a caller can judge the dot against its own cell. The visit stops as
+    /// soon as it returns `false`.
+    fn for_each_cell_dot(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        px: f32,
+        mut visit: impl FnMut(i64, i64, i64, i64, i64) -> bool,
+    ) {
+        let layout = CellLayout::new(text, style, profile);
+        if layout.total == 0 || layout.cell_width == 0 || layout.cell_height == 0 {
+            return;
+        }
+        let weight = requested_weight(style.bold);
+        let mut clusters = Vec::new();
+        for (start, cluster) in text.grapheme_indices(true) {
+            let Some(first) = cluster.chars().next() else {
+                continue;
+            };
+            let prefix = u32::try_from(display_width(&text[..start])).unwrap_or(u32::MAX);
+            let next =
+                u32::try_from(display_width(&text[..start + cluster.len()])).unwrap_or(u32::MAX);
+            let cols = next.saturating_sub(prefix);
+            if cols == 0 || first.is_control() || first.is_whitespace() {
+                continue;
+            }
+            if let Some(shape) = self.shape_cluster(cluster, px, layout.cell.height, weight) {
+                clusters.push((prefix, cols, shape));
+            }
+        }
+        let baseline = i64::from(self.style_baseline_at(style, profile, px));
+        let scale_x = i64::from(layout.scale_x);
+        let scale_y = i64::from(layout.scale_y);
+        let line_height = i64::from(layout.cell_height);
+        let mut state = self.state.borrow_mut();
+        let state = &mut *state;
+        for (prefix, cols, shape) in clusters {
+            let box_width = i64::from(cols) * i64::from(layout.cell_width);
+            let cell_x = i64::from(prefix) * i64::from(layout.cell_width);
+            let shaped_width = (shape.advance * layout.scale_x as f32).round() as i64;
+            let offset = (box_width - shaped_width) / 2;
+            for glyph in &shape.glyphs {
+                let cache_key = glyph.cache_key;
+                let strike = style.bold
+                    && !face_reaches_weight(
+                        state.fonts.db(),
+                        &mut state.wght_axes,
+                        cache_key.font_id,
+                        cache_key.font_weight,
+                    );
+                let Some(image) = state.cache.get_image(&mut state.fonts, cache_key) else {
+                    continue;
+                };
+                let (step, alpha_offset) = match image.content {
+                    SwashContent::Mask => (1, 0),
+                    SwashContent::Color | SwashContent::SubpixelMask => (4, 3),
+                };
+                let mask_width = image.placement.width as usize;
+                for row in 0..image.placement.height {
+                    for column in 0..image.placement.width {
+                        let pixel = row as usize * mask_width + column as usize;
+                        let Some(&alpha) = image.data.get(pixel * step + alpha_offset) else {
+                            continue;
+                        };
+                        if alpha < INK_ALPHA {
+                            continue;
+                        }
+                        let x0 = cell_x
+                            + offset
+                            + (i64::from(glyph.x)
+                                + i64::from(image.placement.left)
+                                + i64::from(column))
+                                * scale_x;
+                        let y0 = baseline - i64::from(image.placement.top) * scale_y
+                            + (i64::from(glyph.y) + i64::from(row)) * scale_y;
+                        for oy in 0..scale_y {
+                            for ox in 0..scale_x {
+                                let x = x0 + ox;
+                                let y = y0 + oy;
+                                if !visit(x, y, cell_x, box_width, line_height)
+                                    || (strike && !visit(x + 1, y, cell_x, box_width, line_height))
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Draws shaped text into a bitmap.
     ///
     /// The whole string is shaped at once, so joining, reordering, marks and
     /// fallback work across cluster boundaries. Glyphs keep their shaped
-    /// advances instead of the cell grid. Each line starts one line box below
-    /// the previous one; the box is the cell height times the vertical
-    /// magnification unless [`TextOptions::line_height`] sets it. Bold,
-    /// underline, invert and magnification follow the cell-grid rules.
+    /// advances instead of the cell grid. The first line starts on the cell
+    /// baseline from [`Painter::shaped_baseline`], so shaped and cell text line
+    /// up. Each further line starts one line box lower; the box is the cell
+    /// height times the vertical magnification unless
+    /// [`TextOptions::line_height`] sets it. Bold, underline, invert and
+    /// magnification follow the cell-grid rules.
     ///
     /// When [`TextOptions::clip`] is set, every dot and fill is also clipped to
     /// that rectangle. The returned size is the unclipped extent of the text.
@@ -245,14 +404,42 @@ impl Painter {
         at: Point,
         options: TextOptions,
     ) -> Size {
-        let layout = self.shaped_layout(text, style, profile);
+        let box_height = shaped_box_height(style, profile, options);
+        let baseline = self.shaped_baseline(style, profile, box_height);
         let cell = profile.cell(style.font);
+        self.draw_shaped_text_at_baseline(
+            target,
+            text,
+            style,
+            profile,
+            at,
+            options,
+            baseline,
+            self.cell_px(cell),
+        )
+    }
+
+    /// Draws shaped text with its first baseline `baseline` dots below `at`.
+    ///
+    /// A caller that shares a band with cell text passes the cell baseline plus
+    /// the band shift here. Each further line starts one line box lower on its
+    /// own baseline. Everything else follows [`Painter::draw_shaped_text`].
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_shaped_text_at_baseline(
+        &self,
+        target: &mut Bitmap,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        at: Point,
+        options: TextOptions,
+        baseline: u16,
+        px: f32,
+    ) -> Size {
+        let layout = self.shaped_layout_at(text, style, profile, px);
         let scale_y = style.size[1].clamp(1, 8);
-        let box_height = options.line_height.unwrap_or_else(|| {
-            u16::try_from(u32::from(cell.height).saturating_mul(u32::from(scale_y)))
-                .unwrap_or(u16::MAX)
-        });
-        let primary = i64::from(self.shaped_baseline(style, profile, box_height));
+        let box_height = shaped_box_height(style, profile, options);
+        let primary = i64::from(baseline);
         let box_height = i64::from(box_height);
         let mut bounds = Bounds::of_bitmap(target);
         if let Some(clip) = options.clip {
@@ -316,6 +503,22 @@ impl Painter {
         self.shaped_layout(text, style, profile).size
     }
 
+    /// Measures shaped text at `px` without drawing it.
+    ///
+    /// The width is the widest shaped line times the horizontal magnification,
+    /// rounded up to whole dots. The height is the line count times the cell
+    /// height and the vertical magnification. The rasterizer uses this size
+    /// when a shaped part draws below the cell pixel size.
+    pub(crate) fn measure_shaped_text_at(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        px: f32,
+    ) -> Size {
+        self.shaped_layout_at(text, style, profile, px).size
+    }
+
     /// Measures one line of cell-grid text without drawing it.
     ///
     /// The width is the whole-string display width times the cell width and
@@ -331,7 +534,17 @@ impl Painter {
     /// runs of different sizes can align on one baseline.
     pub(crate) fn style_baseline(&self, style: &TextStyle, profile: &Profile) -> i32 {
         let cell = profile.cell(style.font);
-        let baseline = self.primary_baseline(self.cell_px(cell), cell.height);
+        self.style_baseline_at(style, profile, self.cell_px(cell))
+    }
+
+    /// The baseline of `style` in dots at a chosen pixel size.
+    ///
+    /// A cell line that draws below the cell pixel size uses the baseline its
+    /// smaller glyphs rasterize on, so the line keeps the geometry it had at
+    /// that size.
+    fn style_baseline_at(&self, style: &TextStyle, profile: &Profile, px: f32) -> i32 {
+        let cell = profile.cell(style.font);
+        let baseline = self.primary_baseline(px, cell.height);
         baseline.saturating_mul(i32::from(style.size[1].clamp(1, 8)))
     }
 
@@ -367,6 +580,33 @@ impl Painter {
             }
         }
         missing
+    }
+
+    /// Replaces a character the painter lacks with spaces when it is whitespace.
+    ///
+    /// A missing whitespace keeps the cells it occupied, so blank cells stand
+    /// in for it: a two-cell space such as U+3000 becomes two U+0020
+    /// characters. A missing non-whitespace character stays in the text, and
+    /// the caller reports it.
+    pub(crate) fn substitute_missing_spaces<'t>(text: &'t str, missing: &[char]) -> Cow<'t, str> {
+        let substitutes =
+            |character: char| character.is_whitespace() && missing.contains(&character);
+        if !text.chars().any(substitutes) {
+            return Cow::Borrowed(text);
+        }
+        let mut substituted = String::with_capacity(text.len());
+        for character in text.chars() {
+            if substitutes(character) {
+                let mut buffer = [0; 4];
+                let cells = display_width(character.encode_utf8(&mut buffer)).max(1);
+                for _ in 0..cells {
+                    substituted.push(' ');
+                }
+            } else {
+                substituted.push(character);
+            }
+        }
+        Cow::Owned(substituted)
     }
 }
 
@@ -468,8 +708,11 @@ impl TextMeasure for Painter {
     /// stride and stores the stride in
     /// [`slipkit_core::layout::PlacedLeaf::line_box`]. A caller that draws the
     /// leaf passes that box here, so the draw and the ink check share one
-    /// height. [`Painter::measure_shaped_text`] reports the cell-height size of
-    /// a default draw instead.
+    /// height. [`Painter::shaped_baseline`] keeps the baseline on the cell, so
+    /// a taller box changes only the line spacing. A band moves down when
+    /// shaped ink needs room above that baseline.
+    /// [`Painter::measure_shaped_text`] reports the cell-height size of a
+    /// default draw instead.
     fn measure_shaped(
         &self,
         text: &str,
@@ -505,23 +748,19 @@ impl TextMeasure for Painter {
 }
 
 impl Painter {
-    /// Returns the baseline offset in dots that a shaped draw uses inside a
-    /// line box of `line_height`.
+    /// Returns the cell baseline of shaped text in dots from the top of its
+    /// line box.
     ///
-    /// The baseline comes from the primary face measured in the box, so a
-    /// taller box moves it down and keeps room above and below the glyphs. The
-    /// vertical magnification scales both the box and the baseline. Layout
-    /// stores the line stride in [`slipkit_core::layout::PlacedLeaf::line_box`].
-    /// A caller that draws the leaf passes that box here, so the draw and the
-    /// ink check share one height.
+    /// It is the primary face's baseline inside the profile cell, times the
+    /// vertical magnification, so cell text in the same band draws on the same
+    /// row. `line_height` caps the result, so a box shorter than the baseline
+    /// keeps it inside the box. A taller box does not move the baseline.
+    /// [`crate::Rasterizer`] shifts a band when shaped ink needs room above the
+    /// baseline.
     pub fn shaped_baseline(&self, style: &TextStyle, profile: &Profile, line_height: u16) -> u16 {
-        let cell = profile.cell(style.font);
-        let scale_y = u32::from(style.size[1].clamp(1, 8));
-        let unscaled = (u32::from(line_height) / scale_y).max(1);
-        let unscaled = u16::try_from(unscaled).unwrap_or(u16::MAX);
-        let baseline = self.primary_baseline(self.cell_px(cell), unscaled);
-        let scaled = i64::from(baseline.max(0)) * i64::from(scale_y);
-        scaled.clamp(0, i64::from(line_height)) as u16
+        let baseline = self.style_baseline(style, profile);
+        let baseline = u16::try_from(baseline.max(0)).unwrap_or(u16::MAX);
+        baseline.min(line_height)
     }
 
     /// Measures the greatest ink around the line origin, in dots.
@@ -550,6 +789,21 @@ impl Painter {
     ) -> Result<ShapedInk, Error> {
         let cell = profile.cell(style.font);
         let px = self.cell_px(cell);
+        self.shaped_ink_at(text, style, profile, px)
+    }
+
+    /// Measures the greatest ink around the line origin at `px`, in dots.
+    ///
+    /// This is [`Painter::shaped_ink`] for a shaped part that draws below the
+    /// cell pixel size.
+    pub(crate) fn shaped_ink_at(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        px: f32,
+    ) -> Result<ShapedInk, Error> {
+        let cell = profile.cell(style.font);
         let scale_x = u32::from(style.size[0].clamp(1, 8));
         let scale_y = u32::from(style.size[1].clamp(1, 8));
         let mut above = 0u32;
@@ -671,6 +925,34 @@ fn paragraphs(text: &str) -> Vec<String> {
     text.split('\n').map(String::from).collect()
 }
 
+/// The line box of a shaped draw in dots.
+///
+/// [`TextOptions::line_height`] sets it when present. Otherwise it is the cell
+/// height times the vertical magnification.
+fn shaped_box_height(style: &TextStyle, profile: &Profile, options: TextOptions) -> u16 {
+    options.line_height.unwrap_or_else(|| {
+        let cell = profile.cell(style.font);
+        let scale_y = style.size[1].clamp(1, 8);
+        u16::try_from(u32::from(cell.height).saturating_mul(u32::from(scale_y))).unwrap_or(u16::MAX)
+    })
+}
+
+/// The text a shaped ink measure or draw works from.
+///
+/// The rasterizer calls this helper in its ink pre-pass and again in its draw,
+/// so both measure the same string. A whitespace glyph no loaded face covers
+/// becomes blank cells through [`Painter::substitute_missing_spaces`]; any
+/// other missing glyph stays in the text for the draw pass to report.
+pub(crate) fn normalized_text<'a>(
+    painter: &Painter,
+    text: &'a str,
+    style: &TextStyle,
+    profile: &Profile,
+) -> Cow<'a, str> {
+    let missing = painter.missing_glyphs(text, style, profile);
+    Painter::substitute_missing_spaces(text, &missing)
+}
+
 #[cfg(test)]
 mod tests {
     use super::glyph_is_blank;
@@ -682,5 +964,249 @@ mod tests {
         assert!(glyph_is_blank("a b", 1, 2));
         assert!(glyph_is_blank("a\tb", 1, 2));
         assert!(glyph_is_blank("abc", 3, 3));
+    }
+}
+
+#[cfg(all(test, feature = "bundled-font"))]
+mod clip_tests {
+    use cosmic_text::skrifa::{FontRef, MetadataProvider};
+    use slipkit_core::layout::TextStyle;
+    use slipkit_core::model::Font;
+    use slipkit_core::profile::by_id;
+
+    use super::Painter;
+
+    /// The bundled regular face, whose character map defines the coverage.
+    const MEDIUM: &[u8] = include_bytes!("../../fonts/IBMPlexMono-Medium.ttf");
+
+    /// Every printable character the bundled face covers.
+    ///
+    /// Controls and whitespace draw no glyph, so they cannot clip.
+    fn coverage() -> Vec<char> {
+        let font = FontRef::new(MEDIUM).expect("the bundled face parses");
+        font.charmap()
+            .mappings()
+            .filter_map(|(code, _)| char::from_u32(code))
+            .filter(|character| !character.is_control() && !character.is_whitespace())
+            .collect()
+    }
+
+    /// The dots of `text` that print outside their cluster's cell at `px`.
+    fn outside(
+        painter: &Painter,
+        text: &str,
+        style: &TextStyle,
+        profile: &slipkit_core::Profile,
+        px: f32,
+    ) -> Vec<(i64, i64)> {
+        let mut dots = Vec::new();
+        painter.for_each_cell_dot(text, style, profile, px, |x, y, left, width, height| {
+            if x < left || x >= left + width || y < 0 || y >= height {
+                dots.push((x, y));
+            }
+            true
+        });
+        dots
+    }
+
+    /// Whether a character is a framing glyph, which reaches the cell edge.
+    fn is_framing(character: char) -> bool {
+        ('\u{2500}'..='\u{259f}').contains(&character)
+    }
+
+    /// One face and the clipping that remains at its per-line chosen size.
+    struct Face {
+        profile: &'static str,
+        font: Font,
+        bold: bool,
+        total: usize,
+        glyphs: &'static [(char, usize)],
+    }
+
+    const FONT_A_REGULAR: &[(char, usize)] = &[
+        ('ƒ', 2),
+        ('Ǖ', 5),
+        ('Ǘ', 3),
+        ('Ǚ', 7),
+        ('Ǜ', 3),
+        ('Ǻ', 3),
+        ('Ấ', 2),
+        ('Ầ', 3),
+        ('Ẩ', 4),
+        ('Ẫ', 2),
+        ('Ắ', 3),
+        ('Ằ', 3),
+        ('Ẳ', 3),
+        ('Ẵ', 11),
+        ('Ế', 2),
+        ('Ề', 3),
+        ('Ể', 4),
+        ('Ễ', 3),
+        ('Ố', 2),
+        ('Ồ', 3),
+        ('Ổ', 4),
+        ('Ỗ', 2),
+    ];
+    const FONT_A_BOLD: &[(char, usize)] = &[
+        ('Å', 3),
+        ('ĥ', 1),
+        ('Ů', 3),
+        ('ƒ', 2),
+        ('Ǖ', 5),
+        ('Ǘ', 4),
+        ('Ǚ', 13),
+        ('Ǜ', 4),
+        ('Ǻ', 5),
+        ('Ấ', 3),
+        ('Ầ', 4),
+        ('Ẩ', 8),
+        ('Ẫ', 9),
+        ('Ắ', 4),
+        ('Ằ', 5),
+        ('Ẳ', 8),
+        ('Ẵ', 12),
+        ('Ế', 3),
+        ('Ề', 4),
+        ('Ể', 8),
+        ('Ễ', 10),
+        ('Ố', 3),
+        ('Ồ', 4),
+        ('Ổ', 8),
+        ('Ỗ', 9),
+    ];
+    const FONT_B_17_REGULAR: &[(char, usize)] = &[
+        ('Ǚ', 2),
+        ('Ǻ', 2),
+        ('Ẫ', 2),
+        ('Ẳ', 2),
+        ('Ẵ', 2),
+        ('Ễ', 2),
+        ('Ỗ', 2),
+    ];
+    const FONT_B_17_BOLD: &[(char, usize)] = &[
+        ('Ǚ', 4),
+        ('Ǻ', 2),
+        ('Ẩ', 3),
+        ('Ẫ', 2),
+        ('Ắ', 1),
+        ('Ẳ', 3),
+        ('Ẵ', 2),
+        ('Ế', 1),
+        ('Ể', 3),
+        ('Ễ', 2),
+        ('Ổ', 3),
+        ('Ỗ', 2),
+    ];
+    const FONT_B_24_REGULAR: &[(char, usize)] = &[('ƒ', 1)];
+    const FONT_B_24_BOLD: &[(char, usize)] = &[('ƒ', 1), ('Ẵ', 7)];
+
+    /// The clipping that remains after the per-line size choice.
+    ///
+    /// The coverage is the bundled regular face's printable character map:
+    /// 926 characters whose whitespace and controls are left out. Framing
+    /// glyphs (box drawing and block elements, U+2500..=U+259F) are left out
+    /// of the count because they reach the cell edge by design.
+    ///
+    /// The bundled bold face and the packaged Medium face are heavier than the
+    /// weight-400 face the first pixel-size change measured, so the remaining
+    /// dots here are not comparable one for one with the counts taken before
+    /// the bundled faces changed. They are the limit of the sizes that floor
+    /// at the height-factor size.
+    #[test]
+    fn the_bundled_coverage_keeps_its_remaining_clipping() {
+        let painter = Painter::new().unwrap();
+        let coverage = coverage();
+        assert_eq!(
+            coverage.len(),
+            926,
+            "the bundled face covers 926 characters"
+        );
+        let faces = [
+            Face {
+                profile: "TM-T88V",
+                font: Font::A,
+                bold: false,
+                total: 77,
+                glyphs: FONT_A_REGULAR,
+            },
+            Face {
+                profile: "TM-T88V",
+                font: Font::A,
+                bold: true,
+                total: 142,
+                glyphs: FONT_A_BOLD,
+            },
+            Face {
+                profile: "TM-T88V",
+                font: Font::B,
+                bold: false,
+                total: 14,
+                glyphs: FONT_B_17_REGULAR,
+            },
+            Face {
+                profile: "TM-T88V",
+                font: Font::B,
+                bold: true,
+                total: 28,
+                glyphs: FONT_B_17_BOLD,
+            },
+            Face {
+                profile: "TSP100IV",
+                font: Font::B,
+                bold: false,
+                total: 1,
+                glyphs: FONT_B_24_REGULAR,
+            },
+            Face {
+                profile: "TSP100IV",
+                font: Font::B,
+                bold: true,
+                total: 8,
+                glyphs: FONT_B_24_BOLD,
+            },
+        ];
+        for face in faces {
+            let profile = by_id(face.profile).unwrap();
+            let style = TextStyle {
+                font: face.font,
+                bold: face.bold,
+                ..TextStyle::default()
+            };
+            let cell = profile.cell(face.font);
+            let top = painter.cell_px(cell);
+            let floor = painter.legacy_px(cell).min(top);
+            let mut glyphs = Vec::new();
+            let mut total = 0;
+            for &character in &coverage {
+                let text = character.to_string();
+                let px = painter.cell_px_for_line(&text, &style, &profile);
+                assert!(
+                    (floor..=top).contains(&px),
+                    "{character:?} chose {px}, outside {floor}..={top}"
+                );
+                if px < top {
+                    assert!(
+                        !outside(&painter, &text, &style, &profile, px + 1.0).is_empty(),
+                        "{character:?} chose {px} but {} does not clip",
+                        px + 1.0
+                    );
+                }
+                let dots = outside(&painter, &text, &style, &profile, px);
+                if !is_framing(character) && !dots.is_empty() {
+                    glyphs.push((character, dots.len()));
+                    total += dots.len();
+                }
+            }
+            assert_eq!(
+                total, face.total,
+                "{} {:?} bold {}: remaining dots",
+                face.profile, face.font, face.bold
+            );
+            assert_eq!(
+                glyphs, face.glyphs,
+                "{} {:?} bold {}: remaining glyphs and counts",
+                face.profile, face.font, face.bold
+            );
+        }
     }
 }

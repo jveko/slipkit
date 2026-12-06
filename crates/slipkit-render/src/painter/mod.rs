@@ -23,6 +23,7 @@ use crate::geometry::Rect;
 pub use codes::BarcodeSpec;
 pub(crate) use codes::{barcode_matrix, qr_matrix};
 use fonts::{FaceRef, bundled_db, face_attrs, fonts_from, select_primary};
+pub(crate) use text::normalized_text;
 
 /// The shaping and glyph caches of a [`Painter`].
 struct State {
@@ -277,7 +278,18 @@ impl Painter {
     }
 
     /// The pixel size that fits a cell.
-    fn cell_px(&self, cell: Cell) -> f32 {
+    ///
+    /// The largest size whose regular ink fits the cell height. The clean-size
+    /// search arrives in the pixel-size change; the height factor holds here.
+    pub(crate) fn cell_px(&self, cell: Cell) -> f32 {
+        self.legacy_px(cell)
+    }
+
+    /// The pixel size the height factor gives a cell.
+    ///
+    /// It is `floor(cell width / advance ratio)` or three quarters of the cell
+    /// height, whichever is smaller, and never below 6 dots.
+    pub(crate) fn legacy_px(&self, cell: Cell) -> f32 {
         let ratio = self.state.borrow().advance_ratio;
         let by_width = f32::from(cell.width) / ratio;
         let by_height = f32::from(cell.height) * 0.75;
@@ -565,7 +577,27 @@ mod bundled_face_tests {
 
     use cosmic_text::fontdb::{Family, Query, Source, Stretch, Style, Weight};
 
+    use slipkit_core::profile::Cell;
+
+    use super::Painter;
     use super::fonts::bundled_db_with;
+
+    #[test]
+    fn legacy_px_pins_the_height_factor_sizes() {
+        let painter = Painter::new().unwrap();
+        let pins = [
+            (12, 24, 18.0),
+            (9, 17, 12.0),
+            (9, 24, 14.0),
+            (16, 16, 12.0),
+            (19, 19, 14.0),
+            (5, 8, 6.0),
+        ];
+        for (width, height, expected) in pins {
+            let cell = Cell { width, height };
+            assert_eq!(painter.legacy_px(cell), expected, "{cell:?}");
+        }
+    }
 
     #[test]
     fn a_plex_regular_system_face_does_not_shadow_medium() {
