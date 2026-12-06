@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use slipkit_core::Error;
 use slipkit_core::model::Font;
 use slipkit_core::profile::Cell;
-use slipkit_core::profile::{self, Capabilities, Protocol};
+use slipkit_core::profile::{self, Capabilities, CodePageSlot, MediaKind, Protocol};
 
 #[test]
 fn bundled_profiles_load_with_unique_ids() {
@@ -197,5 +197,138 @@ fn every_builtin_dpi_fits_motion_units() {
     for profile in profile::builtin().unwrap() {
         let dpi = profile.dpi();
         assert!((1..=255).contains(&dpi), "{} has dpi {dpi}", profile.id);
+    }
+}
+
+#[test]
+fn star_profiles_are_starprnt() {
+    for (id, width, width_mm, a, b, cut_full, cut_partial, drawer, max, qr_version) in [
+        ("TSP100IV", 576, 72.0, 48, 64, false, true, true, 6, 40),
+        ("mC-Print3", 576, 72.0, 48, 64, false, true, true, 6, 40),
+        ("mPOP", 384, 48.0, 32, 42, true, true, true, 6, 40),
+        ("SM-L200", 384, 48.0, 32, 42, false, false, false, 3, 9),
+        ("SM-L300", 576, 72.0, 48, 64, false, false, false, 6, 40),
+    ] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(profile.protocol, Protocol::StarPrnt, "{id}");
+        assert_eq!(profile.media.kind, MediaKind::Roll, "{id}");
+        assert_eq!(profile.media.dpi, Some(203), "{id}");
+        assert_eq!(profile.media.width_dots, Some(width), "{id}");
+        assert_eq!(profile.media.width_mm, Some(width_mm), "{id}");
+        assert_eq!(profile.columns(0), Some(a), "{id}");
+        assert_eq!(profile.columns(1), Some(b), "{id}");
+        assert_eq!(
+            profile.cell(Font::A),
+            Cell {
+                width: 12,
+                height: 24
+            },
+            "{id}"
+        );
+        assert_eq!(
+            profile.cell(Font::B),
+            Cell {
+                width: 9,
+                height: 24
+            },
+            "{id}"
+        );
+        assert_eq!(profile.line_advance(Font::A, 1), 32, "{id}");
+        assert_eq!(profile.line_advance(Font::A, 2), 48, "{id}");
+        let expected = Capabilities {
+            barcode_b: true,
+            bit_image_raster: true,
+            qr: true,
+            cut_full,
+            cut_partial,
+            pulse_standard: drawer,
+            max_magnification: max,
+            max_qr_version: qr_version,
+            ..Capabilities::default()
+        };
+        assert_eq!(profile.caps, expected, "{id}");
+
+        let expected_pages = [
+            (0, "Normal"),
+            (1, "CP437"),
+            (5, "CP852"),
+            (6, "CP860"),
+            (7, "CP861"),
+            (8, "CP863"),
+            (9, "CP865"),
+            (10, "CP866"),
+            (11, "CP855"),
+            (12, "CP857"),
+            (13, "CP862"),
+            (14, "CP864"),
+            (15, "CP737"),
+            (17, "CP869"),
+            (32, "CP1252"),
+            (33, "CP1250"),
+            (34, "CP1251"),
+        ];
+        let expected_pages: Vec<CodePageSlot> = expected_pages
+            .into_iter()
+            .map(|(slot, name)| CodePageSlot {
+                slot,
+                name: name.into(),
+            })
+            .collect();
+        assert_eq!(profile.code_pages, expected_pages, "{id}");
+    }
+}
+
+#[test]
+fn star_profile_notes_record_the_assumptions() {
+    for (id, width) in [
+        (
+            "TSP100IV",
+            "Assumes the default 72 mm / 576-dot print width (80 mm paper).",
+        ),
+        (
+            "mC-Print3",
+            "Assumes the default 72 mm / 576-dot print width (80 mm paper).",
+        ),
+        (
+            "mPOP",
+            "Assumes the factory 48 mm / 384-dot print region (58 mm paper, MSW4 = 0).",
+        ),
+        (
+            "SM-L200",
+            "Assumes the fixed 48 mm / 384-dot print width (58 mm paper).",
+        ),
+        (
+            "SM-L300",
+            "Assumes the 72 mm / 576-dot print width (80 mm paper).",
+        ),
+    ] {
+        let profile = profile::by_id(id).unwrap();
+        assert!(
+            profile
+                .notes
+                .contains("Assumes the single-byte (SBCS) memory-switch setting."),
+            "{id}"
+        );
+        assert!(profile.notes.contains(width), "{id}");
+    }
+}
+
+#[test]
+fn star_profile_source_lists_the_documents() {
+    let json = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/data/profiles/star.json"
+    ))
+    .unwrap();
+    for url in [
+        "StarPRNT_cm_en.pdf",
+        "starprnt_cm_en.pdf",
+        "tsp100iv_spc_en.pdf",
+        "mc-print3-2_spc_en.pdf",
+        "mpop_spc_en.pdf",
+        "sm-l200_hm_en.pdf",
+        "sm-l300_hm_en.pdf",
+    ] {
+        assert!(json.contains(url), "source lacks {url}");
     }
 }

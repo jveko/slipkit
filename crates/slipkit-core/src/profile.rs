@@ -326,13 +326,14 @@ struct ProfileSet {
 }
 
 #[cfg(feature = "builtin-profiles")]
-const BUILTIN_SETS: [&str; 2] = [
+const BUILTIN_SETS: [&str; 3] = [
     include_str!("../data/profiles/generic.json"),
     include_str!("../data/profiles/escpos.json"),
+    include_str!("../data/profiles/star.json"),
 ];
 
-/// All bundled profiles: slipkit's generic profiles followed by the
-/// escpos-printer-db models.
+/// All bundled profiles: slipkit's generic profiles, the escpos-printer-db
+/// models and the StarPRNT models.
 ///
 /// Parses the embedded data on every call; keep the result if you need it
 /// repeatedly.
