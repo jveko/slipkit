@@ -111,6 +111,9 @@ impl Bounds {
     }
 }
 
+/// The smallest alpha value that the draw prints as ink.
+const INK_ALPHA: u8 = 128;
+
 /// How one glyph mask is scaled and inked.
 struct GlyphPen {
     /// Left edge of the cluster box in target dots.
@@ -328,7 +331,7 @@ impl Painter {
                     let Some(&alpha) = image.data.get(pixel * step + alpha_offset) else {
                         continue;
                     };
-                    if alpha < 128 {
+                    if alpha < INK_ALPHA {
                         continue;
                     }
                     let dx = i64::from(pen.x)

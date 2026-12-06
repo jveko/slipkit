@@ -7,7 +7,9 @@ use slipkit_core::profile::Cell;
 use slipkit_core::protocol::Bitmap;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{Bounds, GlyphPen, Painter, ShapedLine, dot, fill_box, shape_buffer, shape_lines};
+use super::{
+    Bounds, GlyphPen, INK_ALPHA, Painter, ShapedLine, dot, fill_box, shape_buffer, shape_lines,
+};
 use crate::Error;
 use crate::geometry::{Point, ShapedInk, Size, TextOptions};
 
@@ -496,13 +498,13 @@ impl Painter {
     /// draw plots, so text whose ink fits its box draws without clipping. Only
     /// images with nonzero width and height count, and a blank glyph
     /// contributes nothing. The horizontal extents come from the mask columns
-    /// the draw plots, that is only pixels whose alpha is at least 128, so
-    /// anti-aliasing that never prints does not count as ink. A glyph with no
-    /// plotted pixel contributes no horizontal extents. A non-blank glyph with
-    /// no image is an error, because its ink would go unmeasured. The vertical
-    /// magnification scales the vertical extents and the horizontal
-    /// magnification scales the horizontal ones. Inverted text fills its box,
-    /// so its horizontal extents are zero.
+    /// the draw plots, that is only pixels whose alpha reaches the ink
+    /// threshold, so anti-aliasing that never prints does not count as ink. A
+    /// glyph with no plotted pixel contributes no horizontal extents. A
+    /// non-blank glyph with no image is an error, because its ink would go
+    /// unmeasured. The vertical magnification scales the vertical extents and
+    /// the horizontal magnification scales the horizontal ones. Inverted text
+    /// fills its box, so its horizontal extents are zero.
     ///
     /// # Errors
     ///
@@ -571,7 +573,7 @@ impl Painter {
                                 else {
                                     continue;
                                 };
-                                if alpha < 128 {
+                                if alpha < INK_ALPHA {
                                     continue;
                                 }
                                 first = Some(first.map_or(column, |value| value.min(column)));
