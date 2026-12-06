@@ -22,6 +22,19 @@ fn ink(bitmap: &Bitmap) -> usize {
         .count()
 }
 
+fn cjk_data() -> Vec<u8> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/mplus1code-cjk-subset.otf"
+    ))
+    .expect("the CJK fixture exists")
+}
+
+/// A painter with the checked-in CJK subset as a Han and kana fallback.
+fn cjk() -> Painter {
+    Painter::with_font_data(cjk_data()).unwrap()
+}
+
 #[test]
 fn cell_text_draws_three_cells() {
     let profile = profile();
@@ -197,8 +210,19 @@ fn shaped_text_shares_the_cell_baseline() {
 #[test]
 fn shaped_text_keeps_the_primary_baseline_with_fallback() {
     let profile = profile();
-    let painter = Painter::with_system_fonts().unwrap();
     let style = style([1, 1]);
+    assert_eq!(
+        Painter::new()
+            .unwrap()
+            .missing_glyphs("漢", &style, &profile),
+        vec!['漢'],
+        "the bundled face must lack the fallback glyph"
+    );
+    let painter = cjk();
+    assert!(
+        painter.missing_glyphs("漢", &style, &profile).is_empty(),
+        "the CJK subset must resolve the fallback glyph"
+    );
     let a_width = painter.measure_shaped_text("A", &style, &profile).width;
     let rows_in = |bitmap: &Bitmap, width: u32| {
         (0..bitmap.height())
@@ -488,16 +512,24 @@ fn fill_rect_clips() {
 }
 
 #[test]
-fn system_fonts_draw_a_missing_symbol() {
+fn fallback_face_draws_a_glyph_the_primary_lacks() {
     let profile = profile();
-    let painter = Painter::with_system_fonts().unwrap();
     let style = style([1, 1]);
-    if !painter.missing_glyphs("☃", &style, &profile).is_empty() {
-        return;
-    }
+    assert_eq!(
+        Painter::new()
+            .unwrap()
+            .missing_glyphs("漢", &style, &profile),
+        vec!['漢'],
+        "the bundled face must lack 漢"
+    );
+    let painter = cjk();
+    assert!(
+        painter.missing_glyphs("漢", &style, &profile).is_empty(),
+        "the CJK subset must resolve 漢"
+    );
     let mut bitmap = Bitmap::new(24, 24).unwrap();
-    painter.draw_cell_text(&mut bitmap, "☃", &style, &profile, Point { x: 0, y: 0 });
-    assert!(ink(&bitmap) > 0, "a resolved snowman drew no ink");
+    painter.draw_cell_text(&mut bitmap, "漢", &style, &profile, Point { x: 0, y: 0 });
+    assert!(ink(&bitmap) > 0, "a resolved fallback glyph drew no ink");
 }
 
 #[test]
