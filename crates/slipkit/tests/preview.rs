@@ -1,6 +1,10 @@
 //! Preview tests for the facade.
 
-#![cfg(all(feature = "preview", feature = "builtin-profiles"))]
+#![cfg(all(
+    feature = "preview",
+    feature = "builtin-profiles",
+    feature = "bundled-font"
+))]
 
 use slipkit::{Document, Error, RenderMode, encode, profile};
 
@@ -41,11 +45,22 @@ fn an_image_document_fails_like_encode() {
     let encode_error = encode(&document, &profile, RenderMode::Auto).unwrap_err();
     let preview_error = slipkit::preview(&document, &profile).unwrap_err();
     match (encode_error, preview_error) {
-        (Error::Unsupported(encode_message), Error::Unsupported(preview_message)) => {
-            assert_eq!(encode_message, preview_message);
+        (
+            Error::Invalid {
+                path: encode_path,
+                reason: encode_reason,
+            },
+            Error::Invalid {
+                path: preview_path,
+                reason: preview_reason,
+            },
+        ) => {
+            assert_eq!(encode_path, preview_path);
+            assert_eq!(encode_reason, preview_reason);
+            assert!(encode_path.ends_with(".data"));
         }
         (encode_error, preview_error) => {
-            panic!("expected Unsupported from both, got {encode_error:?} and {preview_error:?}");
+            panic!("expected Invalid from both, got {encode_error:?} and {preview_error:?}");
         }
     }
 }

@@ -8,14 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["builtin-profiles", "preview"]
+default = ["builtin-profiles", "preview", "bundled-font"]
 builtin-profiles = ["slipkit-core/builtin-profiles"]
 schema = ["slipkit-core/schema"]
-preview = ["dep:slipkit-render"]
+raster = ["dep:slipkit-render"]
+preview = ["raster"]
+bundled-font = ["raster", "slipkit-render/bundled-font"]
 
 [dependencies]
 slipkit-core = { workspace = true, features = ["std"] }
-slipkit-render = { workspace = true, optional = true }
+slipkit-render = { workspace = true, optional = true, default-features = false }
 
 [dev-dependencies]
 slipkit-core = { workspace = true, features = ["std", "builtin-profiles"] }

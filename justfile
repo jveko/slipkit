@@ -41,6 +41,7 @@ test:
     cargo test -p slipkit-core --no-default-features --locked
     cargo test -p slipkit-render --no-default-features --locked
     cargo test -p slipkit --no-default-features --locked
+    cargo test -p slipkit --no-default-features --features raster,builtin-profiles --locked
     cargo test --workspace --no-default-features --doc --locked
 
 # Prove slipkit-core builds without the standard library
@@ -53,7 +54,8 @@ doc:
 
 # Check every feature combination, warnings are errors
 features:
-    RUSTFLAGS="-D warnings" cargo hack check --feature-powerset --locked
+    RUSTFLAGS="-D warnings" cargo hack check --feature-powerset --all-targets --locked
+    cargo hack test -p slipkit --feature-powerset --locked
 
 # Regenerate bundled ESC/POS profiles from the pinned escpos-printer-db commit
 profiles *args:
