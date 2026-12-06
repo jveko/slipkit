@@ -69,7 +69,7 @@ fn node(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
                 path,
                 "data",
                 &format!(
-                    "is {} bytes; a QR code at ecc {ecc:?} holds at most {capacity}",
+                    "is {} bytes. A QR code with error correction level {ecc:?} holds at most {capacity} bytes",
                     qr.data.len()
                 ),
             )?;
@@ -269,7 +269,7 @@ fn code128(data: &str, path: &str) -> Result<(), Error> {
         path,
         "data",
         &format!(
-            "Code 128 payload is {length} bytes after escaping, at most {MAX_BARCODE_PAYLOAD} allowed"
+            "Code 128 payload is {length} bytes after escaping. The limit is {MAX_BARCODE_PAYLOAD} bytes"
         ),
     )
 }

@@ -162,6 +162,6 @@ fn code128_takes_printable_ascii_within_the_escaped_limit() {
     let too_long = format!("{}{{", "A".repeat(252));
     assert_eq!(
         reason(parse("code128", &too_long)),
-        "Code 128 payload is 256 bytes after escaping, at most 255 allowed"
+        "Code 128 payload is 256 bytes after escaping. The limit is 255 bytes"
     );
 }

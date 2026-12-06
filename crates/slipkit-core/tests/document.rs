@@ -20,6 +20,13 @@ fn invalid_path(result: Result<Document, Error>) -> String {
     }
 }
 
+fn invalid_reason(result: Result<Document, Error>) -> String {
+    match result {
+        Err(Error::Invalid { reason, .. }) => reason,
+        other => panic!("expected Error::Invalid, got {other:?}"),
+    }
+}
+
 #[test]
 fn fixture_round_trips_through_json() {
     let document = parse(RECEIPT).expect("fixture parses");
@@ -149,6 +156,10 @@ fn qr_data_must_fit_the_largest_symbol_at_its_ecc() {
         "default ecc m holds 2331 bytes"
     );
     assert_eq!(invalid_path(parse(&qr(2332, ""))), "root.children[0].data");
+    assert_eq!(
+        invalid_reason(parse(&qr(2332, ""))),
+        "is 2332 bytes. A QR code with error correction level M holds at most 2331 bytes"
+    );
     assert!(parse(&qr(2953, r#", "ecc": "l""#)).is_ok());
     assert_eq!(
         invalid_path(parse(&qr(1274, r#", "ecc": "h""#))),
