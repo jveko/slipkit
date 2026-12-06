@@ -237,11 +237,12 @@ impl Painter {
     ///
     /// The cluster, baseline and weight caches are cleared so a cluster that
     /// used to fall back to `.notdef` can resolve against the new face. The
-    /// pixel-size and ink-height caches stay, because they read only the
-    /// primary face, which a fallback face cannot change. A face of the
-    /// bundled family in `data` joins the fallback set and can shadow the
-    /// bundled weights, so add a copy of the bundled family only when that is
-    /// wanted.
+    /// pixel-size and ink-height caches stay: they measure the primary
+    /// family at a fixed weight, which a face of another family cannot
+    /// change. A face of the bundled family in `data` joins the fallback set
+    /// and can win that weight query, shadowing the bundled weights and the
+    /// sizes these caches hold, so add a copy of the bundled family only
+    /// when that is wanted.
     ///
     /// # Errors
     ///
