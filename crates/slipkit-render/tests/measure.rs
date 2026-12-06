@@ -220,7 +220,8 @@ fn ink_and_baseline_stay_inside_the_stride_box() {
     let painter = naskh();
     let t88 = profile();
     let t20 = by_id("TM-T20III").unwrap();
-    for (profile, stride) in [(&t20, 34u16), (&t88, 30)] {
+    let tsp = by_id("TSP100IV").unwrap();
+    for (profile, stride) in [(&t20, 34u16), (&t88, 30), (&tsp, 32)] {
         for font in [Font::A, Font::B] {
             let style = style(font);
             let baseline = painter.shaped_baseline(&style, profile, stride);
@@ -240,6 +241,13 @@ fn ink_and_baseline_stay_inside_the_stride_box() {
                 );
             }
         }
+    }
+    for (font, baseline) in [(Font::A, 23), (Font::B, 21)] {
+        assert_eq!(
+            painter.shaped_baseline(&style(font), &tsp, 32),
+            baseline,
+            "TSP100IV font {font:?} baseline"
+        );
     }
 }
 

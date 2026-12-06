@@ -5,12 +5,37 @@ mod common;
 
 use rxing::BarcodeFormat;
 use slipkit_core::profile::{Profile, by_id};
+use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos::decode;
-use slipkit_core::{Document, RenderMode, encode};
-use slipkit_render::render_png;
+use slipkit_core::{Document, RenderMode, encode, to_ops_with};
+use slipkit_render::{Painter, Rasterizer, render_png};
 
 fn profile() -> Profile {
     by_id("TM-T88V").unwrap()
+}
+
+/// Lowers a document for a Star profile with the render rasterizer, then
+/// renders the assembled operations to a page PNG.
+///
+/// The fallback bands print as raster chunks of at most 48 rows, so the page
+/// joins them back into one symbol. The Star profile renders directly because
+/// the preview facade asks for an ESC/POS profile.
+fn star_page(profile: &Profile, json: &str) -> Vec<u8> {
+    let document = Document::from_json(json).expect("test document is valid");
+    let painter = Painter::new().expect("the bundled font loads");
+    let ops = to_ops_with(
+        &document,
+        profile,
+        RenderMode::Auto,
+        &Rasterizer::new(&painter),
+    )
+    .expect("the fallback draws");
+    assert!(
+        !ops.iter()
+            .any(|op| matches!(op, Op::Qr { .. } | Op::Barcode { .. })),
+        "the code must fall back to raster, not print natively"
+    );
+    render_png(&ops, profile).expect("the page renders")
 }
 
 /// Encodes a document, decodes it back to operations, renders the preview PNG
@@ -56,5 +81,42 @@ fn barcodes_in_the_preview_scan_back() {
             ]}}}}"#
         );
         assert_eq!(scan(&json, format), data, "{kind} {data}");
+    }
+}
+
+#[test]
+fn star_auto_fallback_codes_scan_back() {
+    let barcode = String::from("ABC-123");
+    let qr = String::from("https://example.com/r/123");
+    let long = "A".repeat(300);
+    // One code per page: the raster fallback splits a band into 48-row
+    // chunks, and the page joins them back into one symbol.
+    let cases = [
+        (
+            "TSP100IV",
+            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC-123","hri":"above","style":{"align_self":"center"}}}"#.to_string(),
+            BarcodeFormat::CODE_128,
+            barcode,
+        ),
+        (
+            "TSP100IV",
+            r#"{"schema":1,"root":{"type":"qr","data":"https://example.com/r/123","module":9,"style":{"align_self":"center"}}}"#.to_string(),
+            BarcodeFormat::QR_CODE,
+            qr,
+        ),
+        (
+            "SM-L200",
+            format!(r#"{{"schema":1,"root":{{"type":"qr","data":"{long}","ecc":"l","module":5}}}}"#),
+            BarcodeFormat::QR_CODE,
+            long,
+        ),
+    ];
+    for (id, json, format, payload) in cases {
+        let png = star_page(&by_id(id).unwrap(), &json);
+        assert_eq!(
+            common::scan_png(&png, &[format]).unwrap(),
+            payload,
+            "{id} fallback"
+        );
     }
 }
