@@ -244,33 +244,26 @@ pub fn ops_summary(ops: &[Op]) -> String {
         .join("\n")
 }
 
-/// A hex dump with every raster payload replaced by one summary line.
+/// Formats a hex dump with every raster payload replaced by one summary line.
 ///
 /// The first line holds the SHA-256 of the whole stream. The dump is 16 bytes
 /// per line, lowercase and space separated. Each raster payload is found in
-/// order by its GS v 0 header and becomes
+/// order as `header(raster)` followed by its packed rows, and becomes
 /// `<raster WxH, N bytes, sha256: short>`.
 ///
 /// # Panics
 ///
 /// Panics when a raster payload is not in the stream.
-pub fn elided_hexdump(bytes: &[u8], rasters: &[&Bitmap]) -> String {
+pub fn elided_hexdump_with_header(
+    bytes: &[u8],
+    rasters: &[&Bitmap],
+    header: impl Fn(&Bitmap) -> Vec<u8>,
+) -> String {
     let mut ranges = Vec::with_capacity(rasters.len());
     let mut search_from = 0;
     for (index, raster) in rasters.iter().enumerate() {
         let payload = raster.data();
-        let [width_low, width_high] = (raster.width() / 8).to_le_bytes();
-        let [height_low, height_high] = raster.height().to_le_bytes();
-        let header = [
-            0x1d,
-            0x76,
-            0x30,
-            0x00,
-            width_low,
-            width_high,
-            height_low,
-            height_high,
-        ];
+        let header = header(raster);
         let found = bytes[search_from..]
             .windows(header.len() + payload.len())
             .position(|window| window.starts_with(&header) && window[header.len()..] == *payload);
@@ -330,6 +323,31 @@ pub fn elided_hexdump(bytes: &[u8], rasters: &[&Bitmap]) -> String {
         let _ = writeln!(out, "{line}");
     }
     out
+}
+
+/// Formats a hex dump of an ESC/POS stream with every raster payload replaced
+/// by one summary line.
+///
+/// This is [`elided_hexdump_with_header`] with the `GS v 0` raster header.
+///
+/// # Panics
+///
+/// Panics when a raster payload is not in the stream.
+pub fn elided_hexdump(bytes: &[u8], rasters: &[&Bitmap]) -> String {
+    elided_hexdump_with_header(bytes, rasters, |raster| {
+        let [width_low, width_high] = (raster.width() / 8).to_le_bytes();
+        let [height_low, height_high] = raster.height().to_le_bytes();
+        vec![
+            0x1d,
+            0x76,
+            0x30,
+            0x00,
+            width_low,
+            width_high,
+            height_low,
+            height_high,
+        ]
+    })
 }
 
 #[cfg(test)]

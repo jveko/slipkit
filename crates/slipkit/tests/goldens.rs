@@ -12,9 +12,13 @@
 
 mod common;
 
-use common::{crop_rows, elided_hexdump, fallback_painter, ops_summary, rasters};
+use common::{
+    crop_rows, elided_hexdump, elided_hexdump_with_header, fallback_painter, ops_summary, rasters,
+};
 use slipkit::{Document, Painter, Profile, RenderMode, encode_with, profile};
-use slipkit_core::protocol::escpos;
+use slipkit_core::protocol::{Bitmap, escpos};
+use slipkit_core::to_ops_with;
+use slipkit_render::Rasterizer;
 
 /// A 100x50 PNG.
 const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
@@ -128,5 +132,120 @@ fn auto_goldens_are_taken_per_brand() {
     insta::assert_snapshot!(
         "auto_tm_tsp600_bytes",
         elided_hexdump(&tsp_bytes, &rasters(&tsp_ops))
+    );
+}
+
+fn tsp100iv() -> Profile {
+    profile::by_id("TSP100IV").unwrap()
+}
+
+fn sm_l200() -> Profile {
+    profile::by_id("SM-L200").unwrap()
+}
+
+/// A column with a centered title, a divider, a euro price, a space-between
+/// row, an image, a QR code, a barcode, two feeds and a partial cut.
+fn star_fixture() -> String {
+    format!(
+        r#"{{"schema":1,"root":{{"type":"column","style":{{"gap":8}},"children":[
+            {{"type":"text","content":"KOPI SENJA","style":{{"size":[2,2],"bold":true,"align":"center"}}}},
+            {{"type":"divider","char":"="}},
+            {{"type":"text","content":"Total: € 5.000"}},
+            {{"type":"row","style":{{"justify":"space-between"}},"children":[
+                {{"type":"text","content":"Latte x2","style":{{"width":"70%"}}}},
+                {{"type":"text","content":"56.000","style":{{"width":"12ch","align":"right"}}}}
+            ]}},
+            {{"type":"image","data":"{LOGO}"}},
+            {{"type":"qr","data":"hi"}},
+            {{"type":"barcode","kind":"code128","data":"ABC"}},
+            {{"type":"feed","lines":2}},
+            {{"type":"cut","mode":"partial"}}
+        ]}}}}"#
+    )
+}
+
+/// A size 4 line and a 300-byte QR code at ECC L, module 5 (version 11,
+/// 305 dots), both beyond SM-L200 native commands.
+fn sm_l200_fallback_fixture() -> String {
+    let payload = "x".repeat(300);
+    format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+            {{"type":"text","content":"BIG","style":{{"size":[4,4]}}}},
+            {{"type":"qr","data":"{payload}","module":5,"ecc":"l"}}
+        ]}}}}"#
+    )
+}
+
+/// The StarPRNT `ESC GS S 1` raster header before the packed rows.
+fn star_header(bitmap: &Bitmap) -> Vec<u8> {
+    let [width_low, width_high] = (bitmap.width() / 8).to_le_bytes();
+    let [height_low, height_high] = bitmap.height().to_le_bytes();
+    vec![
+        0x1B,
+        0x1D,
+        0x53,
+        0x01,
+        width_low,
+        width_high,
+        height_low,
+        height_high,
+        0x00,
+    ]
+}
+
+#[test]
+fn star_auto_goldens() {
+    let painter = fallback_painter();
+    let document = document(&star_fixture());
+    let tsp = tsp100iv();
+    let ops = to_ops_with(
+        &document,
+        &tsp,
+        RenderMode::Auto,
+        &Rasterizer::new(&painter),
+    )
+    .unwrap();
+    let bytes = encode_with(&document, &tsp, RenderMode::Auto, &painter).unwrap();
+
+    insta::assert_snapshot!("star_auto_tsp100iv_ops", ops_summary(&ops));
+    insta::assert_snapshot!(
+        "star_auto_tsp100iv_bytes",
+        elided_hexdump_with_header(&bytes, &rasters(&ops), star_header)
+    );
+}
+
+#[test]
+fn star_raster_golden() {
+    let painter = fallback_painter();
+    let document = document(&star_fixture());
+    let tsp = tsp100iv();
+    let ops = to_ops_with(
+        &document,
+        &tsp,
+        RenderMode::Raster,
+        &Rasterizer::new(&painter),
+    )
+    .unwrap();
+    let bytes = encode_with(&document, &tsp, RenderMode::Raster, &painter).unwrap();
+
+    insta::assert_snapshot!("star_raster_tsp100iv_ops", ops_summary(&ops));
+    insta::assert_snapshot!(
+        "star_raster_tsp100iv_bytes",
+        elided_hexdump_with_header(&bytes, &rasters(&ops), star_header)
+    );
+}
+
+#[test]
+fn star_sm_l200_fallback_golden() {
+    let painter = fallback_painter();
+    let document = document(&sm_l200_fallback_fixture());
+    let sm = sm_l200();
+    let ops = to_ops_with(&document, &sm, RenderMode::Auto, &Rasterizer::new(&painter)).unwrap();
+    let bytes = encode_with(&document, &sm, RenderMode::Auto, &painter).unwrap();
+
+    insta::assert_snapshot!("star_sm_l200_fallback_ops", ops_summary(&ops));
+    insta::assert_snapshot!(
+        "star_sm_l200_fallback_bytes",
+        elided_hexdump_with_header(&bytes, &rasters(&ops), star_header)
     );
 }
