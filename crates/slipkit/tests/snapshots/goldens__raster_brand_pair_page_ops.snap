@@ -1,0 +1,10 @@
+---
+source: crates/slipkit/tests/goldens.rs
+expression: ops_summary(&ops)
+---
+Init
+KanjiMode(false)
+InternationalCharacterSet(0)
+MotionUnits { horizontal: 203, vertical: 203 }
+Raster { width: 272, height: 34, sha256: "5b1f2267bb8f2117" }
+FeedDots(34)

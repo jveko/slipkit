@@ -1,0 +1,29 @@
+---
+source: crates/slipkit/tests/goldens.rs
+expression: ops_summary(&ops)
+---
+Init
+KanjiMode(false)
+InternationalCharacterSet(0)
+MotionUnits { horizontal: 203, vertical: 203 }
+Raster { width: 408, height: 48, sha256: "82f38ab0b2ac9dde" }
+FeedDots(8)
+Raster { width: 576, height: 24, sha256: "1340ccbbb618db2c" }
+FeedDots(18)
+Raster { width: 576, height: 24, sha256: "350f48bc5dc8cb2c" }
+FeedDots(18)
+Raster { width: 104, height: 48, sha256: "aad0e42ee76b291d" }
+Raster { width: 104, height: 2, sha256: "659d36ca563ba462" }
+FeedDots(8)
+Raster { width: 112, height: 24, sha256: "c98fbeb483e75c78" }
+FeedDots(18)
+Raster { width: 128, height: 48, sha256: "36800c005716377f" }
+Raster { width: 128, height: 48, sha256: "71eaee7658fb3420" }
+Raster { width: 128, height: 30, sha256: "16a887819b4b3a11" }
+FeedDots(8)
+Raster { width: 208, height: 48, sha256: "d02b37a9c5752fe9" }
+Raster { width: 208, height: 48, sha256: "7ee55504fea46b43" }
+Raster { width: 208, height: 8, sha256: "36c7c16da2017b59" }
+FeedLines(2)
+FeedLines(3)
+Cut(Partial)

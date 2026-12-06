@@ -62,15 +62,22 @@ fn encode_with_draws_the_band_the_native_path_cannot_print() {
     );
     let bytes = encode_with(&document, &profile, RenderMode::Auto, &painter).unwrap();
     let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
+    let rasters = ops.iter().filter(|op| matches!(op, Op::Raster(_))).count();
+    assert_eq!(rasters, 1, "only the CJK band prints as a raster image");
     assert!(
-        ops.iter()
-            .any(|op| matches!(op, Op::Text(text) if text == "Hello")),
-        "the Latin band keeps native text"
+        !ops.iter()
+            .any(|op| matches!(op, Op::Text(text) if text.contains('漢'))),
+        "the CJK band never prints as native text"
     );
-    assert!(
-        ops.iter().any(|op| matches!(op, Op::Raster(_))),
-        "the CJK band prints as a raster image"
-    );
+    let hello = ops
+        .iter()
+        .position(|op| matches!(op, Op::Text(text) if text == "Hello"))
+        .expect("the Latin band keeps native text");
+    let raster = ops
+        .iter()
+        .position(|op| matches!(op, Op::Raster(_)))
+        .expect("the CJK band prints as a raster image");
+    assert!(hello < raster, "the raster band comes after the text band");
 }
 
 #[test]
@@ -103,6 +110,24 @@ fn preview_with_returns_a_png_of_the_paper() {
     let page = image::load_from_memory(&png).unwrap();
     assert_eq!(page.width(), 512);
     assert!(page.height() > 0);
+}
+
+#[test]
+fn preview_with_matches_the_render_of_its_auto_output() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let painter = cjk_painter();
+    let document = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"Hello"},
+            {"type":"text","content":"漢字"}
+        ]}}"#,
+    );
+    let bytes = encode_with(&document, &profile, RenderMode::Auto, &painter).unwrap();
+    let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
+    let expected = slipkit_render::render_png_with(&painter, &ops, &profile).unwrap();
+    let png = preview_with(&document, &profile, &painter).unwrap();
+    assert_eq!(&png[..4], b"\x89PNG");
+    assert_eq!(png, expected, "the preview draws the auto output");
 }
 
 #[test]

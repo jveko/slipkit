@@ -1,0 +1,40 @@
+---
+source: crates/slipkit/tests/goldens.rs
+expression: ops_summary(&tsp_ops)
+---
+Init
+KanjiMode(false)
+InternationalCharacterSet(0)
+MotionUnits { horizontal: 203, vertical: 203 }
+CodePage(0)
+LineSpacing(48)
+Size { width: 1, height: 2 }
+Text("           ")
+Size { width: 2, height: 2 }
+Bold(true)
+Text("KOPI SENJA")
+LineFeed
+FeedDots(8)
+LineSpacing(34)
+Size { width: 1, height: 1 }
+Bold(false)
+Text("==========================================")
+LineFeed
+FeedDots(8)
+Text("Latte x2                            56.000")
+LineFeed
+FeedDots(8)
+Raster { width: 104, height: 48, sha256: "aad0e42ee76b291d" }
+Raster { width: 104, height: 2, sha256: "659d36ca563ba462" }
+FeedDots(8)
+CodePage(0)
+Text("Thank you")
+LineFeed
+FeedDots(8)
+Qr { data: "hi", module: 6, ecc: M }
+FeedDots(8)
+Barcode { kind: Code128, data: "ABC", height: 80, hri: Below }
+LineSpacingDefault
+FeedLines(2)
+FeedLines(3)
+Cut(Partial)
