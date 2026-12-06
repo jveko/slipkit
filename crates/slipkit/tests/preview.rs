@@ -80,3 +80,30 @@ fn a_page_too_tall_is_a_render_error() {
         other => panic!("expected Error::Render, got {other:?}"),
     }
 }
+
+#[test]
+fn star_preview_needs_an_escpos_profile() {
+    let profile = profile::by_id("TSP100IV").unwrap();
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
+    let expected = "preview needs an ESC/POS profile";
+    match slipkit::preview(&document, &profile) {
+        Err(Error::Unsupported(message)) => assert_eq!(message, expected),
+        other => panic!("expected Unsupported from preview, got {other:?}"),
+    }
+    let painter = slipkit::Painter::new().expect("the bundled font loads");
+    match slipkit::preview_with(&document, &profile, &painter) {
+        Err(Error::Unsupported(message)) => assert_eq!(message, expected),
+        other => panic!("expected Unsupported from preview_with, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_star_document_error_comes_before_the_preview_guard() {
+    let profile = profile::by_id("TSP100IV").unwrap();
+    let painter = slipkit::Painter::new().expect("the bundled font loads");
+    let document = document(r#"{"schema":1,"root":{"type":"image","data":"AAAA","width":8}}"#);
+    match slipkit::preview_with(&document, &profile, &painter) {
+        Err(Error::Invalid { path, .. }) => assert!(path.ends_with(".data")),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}

@@ -251,7 +251,8 @@ pub fn encode_with(
 ///
 /// # Errors
 ///
-/// Returns the errors of [`encode`] when the document cannot be printed, and
+/// Returns the errors of [`encode`] when the document cannot be printed,
+/// [`Error::Unsupported`] when the preview needs an ESC/POS profile, and
 /// [`Error::Render`] when the operations cannot be drawn, for example because
 /// the page is too tall for a bitmap.
 ///
@@ -287,8 +288,10 @@ pub fn preview(document: &Document, profile: &Profile) -> Result<Vec<u8>, Error>
 /// # Errors
 ///
 /// Returns the errors of [`encode_with`] when the document cannot be printed,
-/// and [`Error::Render`] when the operations cannot be drawn, for example
-/// because the page is too tall for a bitmap.
+/// [`Error::Unsupported`] when the profile protocol is not supported, because
+/// the preview needs an ESC/POS profile, and [`Error::Render`] when the
+/// operations cannot be drawn, for example because the page is too tall for a
+/// bitmap.
 ///
 /// # Examples
 ///
