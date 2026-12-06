@@ -2,14 +2,78 @@
 
 One API for receipt printers: any brand, any language.
 
-slipkit is a Rust core that turns a receipt document into printer bytes for ESC/POS (Epson and compatible clones) and Star (StarPRNT, Star Line) printers, renders an exact preview without hardware, and is exposed to other languages through thin bindings.
+slipkit is a Rust library that turns a receipt document into the bytes a receipt printer understands.
+You describe the receipt once, pick a printer profile, and slipkit decides how each part prints on
+that printer. It supports ESC/POS printers (Epson and compatible models) and Star printers that use
+StarPRNT. It can also draw a PNG preview of an ESC/POS receipt, so you can check the result without
+a printer.
 
-- **Flexbox for paper** — lay out receipts with rows, columns and flex rules instead of counting characters
-- **Test without hardware** — `slipkit emu` is a virtual printer on port 9100 that renders what it receives
-- **Any brand** — printer profiles decide what prints natively and what falls back to raster, so output is consistent
+## Features
 
-Status: early development. See [ROADMAP.md](ROADMAP.md) for where the project is heading.
+- **Layout instead of character counting.** A receipt is a tree of rows and columns with gaps,
+  padding, alignment and flex grow and shrink rules. Text wraps inside its box.
+- **Building blocks for receipts.** Text, dividers, spacers, images, QR codes, barcodes (EAN-13,
+  EAN-8, UPC-A, Code 39, ITF and Code 128), paper feeds, cuts and cash drawer pulses.
+- **Any language.** Text is sent in a code page the printer has. A code page is the table that maps
+  bytes to characters on the printer. Text that no code page covers, or that needs shaping such as
+  Thai or Arabic, is drawn as an image instead.
+- **Raster fallback.** Each horizontal strip of the receipt first tries the printer's own commands.
+  When the printer cannot reproduce it exactly, slipkit draws that strip and prints it as an image.
+  A raster mode draws the whole receipt, so printers with the same paper width and dpi print it the
+  same way whatever their brand.
+- **Printer profiles.** A profile describes the paper width, dpi, fonts, code pages and native
+  features of one model. Built-in profiles cover 50 ESC/POS models, 5 Star models (TSP100IV,
+  mC-Print3, mPOP, SM-L200 and SM-L300) and two generic profiles, `generic-58mm` and
+  `generic-80mm`.
+- **Preview.** `preview` renders the bytes for an ESC/POS profile back into a PNG image.
+- **Small core.** `slipkit-core` builds without the standard library, so it can run on embedded
+  targets.
+
+## Example
+
+```rust
+fn main() -> Result<(), slipkit::Error> {
+    let document = slipkit::Document::from_json(r#"{
+        "schema": 1,
+        "root": { "type": "column", "children": [
+            { "type": "text", "content": "Hello", "style": { "bold": true } },
+            { "type": "divider" },
+            { "type": "qr", "data": "https://example.com" },
+            { "type": "cut" }
+        ]}
+    }"#)?;
+
+    let profile = slipkit::profile::by_id("TM-T88V")?;
+    let bytes = slipkit::encode(&document, &profile, slipkit::RenderMode::Auto)?;
+    let png = slipkit::preview(&document, &profile)?;
+    std::fs::write("receipt.bin", bytes).expect("write bytes");
+    std::fs::write("receipt.png", png).expect("write preview");
+    Ok(())
+}
+```
+
+Send `bytes` to the printer over any connection you already have, such as TCP port 9100. Use
+`encode_with` and `preview_with` to supply your own fonts for drawn text.
+
+## Crates
+
+| Crate | Purpose |
+|---|---|
+| `slipkit` | The main entry point: encoding, raster fallback and preview |
+| `slipkit-core` | Document model, layout, profiles and the ESC/POS and StarPRNT encoders. Works without the standard library |
+| `slipkit-render` | Draws text, images and codes for the raster fallback and the preview |
+
+Cargo features of `slipkit`, enabled by default: `builtin-profiles`, `preview` and `bundled-font`.
+`raster` enables the fallback drawing, and `schema` exposes the JSON schema for documents.
+
+## Status
+
+Early development. The crates are not on crates.io. Planned next: decoding and preview for Star
+printers, a TCP transport, a command-line tool with a virtual printer, and Flutter bindings. See
+[ROADMAP.md](ROADMAP.md) for the longer direction.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Bundled printer profile data comes from escpos-printer-db under CC-BY-4.0; see [NOTICE](NOTICE).
+MIT. See [LICENSE](LICENSE). The ESC/POS printer profiles are derived from escpos-printer-db under
+CC-BY-4.0, and the bundled font is IBM Plex Mono under the SIL Open Font License. See
+[NOTICE](NOTICE) for every third-party source.
