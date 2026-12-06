@@ -140,9 +140,9 @@ pub enum Op {
     Drawer {
         /// Connector pin: 2 or 5.
         pin: u8,
-        /// Pulse on-time in milliseconds (even, up to 510).
+        /// Pulse on-time in milliseconds.
         on_ms: u16,
-        /// Pulse off-time in milliseconds (even, up to 510).
+        /// Pulse off-time in milliseconds.
         off_ms: u16,
     },
     /// Bytes a decoder did not understand, kept verbatim.

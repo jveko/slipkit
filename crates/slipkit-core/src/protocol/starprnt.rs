@@ -9,21 +9,20 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::Op;
 use super::escpos::align_byte;
+use super::{Bitmap, Op};
 use crate::Error;
 use crate::codepage;
-use crate::model::Font;
+use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri};
 use crate::profile::Profile;
+use crate::qr;
 
 const ESC: u8 = 0x1B;
 const GS: u8 = 0x1D;
 const RS: u8 = 0x1E;
 /// Cash drawer pulse for device 1.
-#[allow(dead_code)]
 const BEL: u8 = 0x07;
 /// Cash drawer pulse for device 2.
-#[allow(dead_code)]
 const SUB: u8 = 0x1A;
 const LF: u8 = 0x0A;
 
@@ -35,10 +34,14 @@ const LF: u8 = 0x0A;
 /// # Errors
 ///
 /// Returns [`Error::Unsupported`] when the profile resolution is not 203 dpi,
-/// when a character size or a line spacing does not fit its command, when text
-/// cannot be printed in the selected code page (the table that maps bytes to
-/// characters on the printer), or when an operation needs a capability the
-/// profile does not report.
+/// when a character size, line spacing, QR module or version, QR payload,
+/// barcode height, drawer pin or drawer pulse does not fit its command, when
+/// barcode data is not ASCII, contains `RS` or a control character, or has an
+/// odd ITF digit count, when a barcode asks for text above the bars, when a
+/// raster image has no row width or no rows, when text cannot be printed in
+/// the selected code page (the table that maps bytes to characters on the
+/// printer), or when an operation needs a capability the profile does not
+/// report.
 pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
     let dpi = profile.dpi();
     if dpi != 203 {
@@ -69,7 +72,7 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
             Op::Underline(on) => out.extend([ESC, b'-', u8::from(*on)]),
             Op::Invert(on) => out.extend([ESC, if *on { b'4' } else { b'5' }]),
             Op::Size { width, height } => {
-                let limit = profile.max_magnification().min(6);
+                let limit = profile.max_magnification();
                 if !(1..=limit).contains(width) || !(1..=limit).contains(height) {
                     return Err(unsupported(format!("character size {width}×{height}")));
                 }
@@ -124,13 +127,41 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                     push_vertical(&mut out, motion_dots(*units, vertical, dpi));
                 }
             }
-            Op::Raster(_) => return Err(unsupported(format!("raster images on {}", profile.id))),
-            Op::Qr { .. } => return Err(unsupported(format!("native QR codes on {}", profile.id))),
-            Op::Barcode { .. } => {
-                return Err(unsupported(format!("native barcodes on {}", profile.id)));
+            Op::Raster(bitmap) => raster(&mut out, bitmap, profile)?,
+            Op::Qr { data, module, ecc } => qr_code(&mut out, data, *module, *ecc, profile)?,
+            Op::Barcode {
+                kind,
+                data,
+                height,
+                hri,
+            } => barcode(&mut out, *kind, data, *height, *hri, profile)?,
+            Op::Cut(mode) => {
+                let supported = match mode {
+                    CutMode::Full => profile.caps.cut_full,
+                    CutMode::Partial => profile.caps.cut_partial,
+                };
+                if !supported {
+                    return Err(unsupported(format!("{mode:?} cut on {}", profile.id)));
+                }
+                out.extend([ESC, b'd', u8::from(*mode == CutMode::Partial)]);
             }
-            Op::Cut(mode) => return Err(unsupported(format!("{mode:?} cut on {}", profile.id))),
-            Op::Drawer { .. } => return Err(unsupported(format!("cash drawer on {}", profile.id))),
+            Op::Drawer { pin, on_ms, off_ms } => {
+                if !profile.caps.pulse_standard {
+                    return Err(unsupported(format!("cash drawer on {}", profile.id)));
+                }
+                let device = match pin {
+                    2 => BEL,
+                    5 => SUB,
+                    _ => return Err(unsupported(format!("drawer pin {pin}"))),
+                };
+                out.extend([
+                    ESC,
+                    BEL,
+                    pulse_units(*on_ms)?,
+                    pulse_units(*off_ms)?,
+                    device,
+                ]);
+            }
             Op::Unknown(bytes) => out.extend(bytes),
         }
     }
@@ -161,6 +192,166 @@ fn push_vertical(out: &mut Vec<u8>, dots: u32) {
     }
 }
 
+/// Writes `ESC GS S` and the packed bitmap rows.
+///
+/// The row byte count is 1 to 128 and the row count is 1 to 65535. Lowering
+/// splits a band into images of at most 48 rows (see [`crate::raster`]), so the
+/// SM-L series limit of 3200 rows is unreachable from a lowered document.
+fn raster(out: &mut Vec<u8>, bitmap: &Bitmap, profile: &Profile) -> Result<(), Error> {
+    if !profile.caps.bit_image_raster {
+        return Err(unsupported(format!("raster images on {}", profile.id)));
+    }
+    let width_bytes = bitmap.width() / 8;
+    if width_bytes == 0 || width_bytes > 128 {
+        return Err(unsupported(format!(
+            "raster width of {width_bytes} bytes (1 to 128)"
+        )));
+    }
+    if bitmap.height() == 0 {
+        return Err(unsupported(String::from("raster height 0")));
+    }
+    let [width_low, width_high] = width_bytes.to_le_bytes();
+    let [height_low, height_high] = bitmap.height().to_le_bytes();
+    out.extend([
+        ESC,
+        GS,
+        b'S',
+        1,
+        width_low,
+        width_high,
+        height_low,
+        height_high,
+        0,
+    ]);
+    out.extend(bitmap.data());
+    Ok(())
+}
+
+/// Writes the `ESC GS y` QR commands for a byte-mode symbol.
+fn qr_code(
+    out: &mut Vec<u8>,
+    data: &str,
+    module: u8,
+    ecc: Ecc,
+    profile: &Profile,
+) -> Result<(), Error> {
+    if !profile.caps.qr {
+        return Err(unsupported(format!("native QR codes on {}", profile.id)));
+    }
+    if !(1..=8).contains(&module) {
+        return Err(unsupported(format!("QR module size {module}")));
+    }
+    let payload = data.as_bytes();
+    let length = payload.len();
+    if length == 0 {
+        return Err(unsupported(String::from("QR payload is empty")));
+    }
+    if length > usize::from(qr::max_payload_bytes(ecc)) {
+        return Err(unsupported(format!("QR payload of {length} bytes")));
+    }
+    let version = qr::version(ecc, length);
+    if version > profile.max_qr_version() {
+        return Err(unsupported(format!(
+            "QR symbol version {version} on {}",
+            profile.id
+        )));
+    }
+    let [stored_low, stored_high] = (length as u16).to_le_bytes();
+
+    out.extend([ESC, GS, b'y', b'S', b'0', 2]);
+    out.extend([ESC, GS, b'y', b'S', b'1', ecc_byte(ecc)]);
+    out.extend([ESC, GS, b'y', b'S', b'2', module]);
+    out.extend([ESC, GS, b'y', b'D', b'2', 1, 3, stored_low, stored_high]);
+    out.extend(payload);
+    out.extend([ESC, GS, b'y', b'P']);
+    Ok(())
+}
+
+/// `ESC GS y S 1` error correction levels: L, M, Q and H.
+fn ecc_byte(ecc: Ecc) -> u8 {
+    match ecc {
+        Ecc::L => 0,
+        Ecc::M => 1,
+        Ecc::Q => 2,
+        Ecc::H => 3,
+    }
+}
+
+/// Writes `ESC b` and the barcode data.
+fn barcode(
+    out: &mut Vec<u8>,
+    kind: BarcodeKind,
+    data: &str,
+    height: u8,
+    hri: Hri,
+    profile: &Profile,
+) -> Result<(), Error> {
+    if !profile.caps.barcode_b {
+        return Err(unsupported(format!("native barcodes on {}", profile.id)));
+    }
+    if height == 0 {
+        return Err(unsupported(String::from("barcode height 0")));
+    }
+    if !profile.supports_hri(hri) {
+        return Err(unsupported(String::from("barcode text above the bars")));
+    }
+    if !data.is_ascii() {
+        return Err(unsupported(format!("non-ASCII barcode data {data:?}")));
+    }
+    if data.as_bytes().contains(&RS) {
+        return Err(unsupported(String::from("barcode data contains RS")));
+    }
+    if kind == BarcodeKind::Code128 && data.bytes().any(|byte| byte < 0x20 || byte == 0x7F) {
+        return Err(unsupported(String::from(
+            "barcode data contains a control character",
+        )));
+    }
+    if kind == BarcodeKind::Itf && !data.len().is_multiple_of(2) {
+        return Err(unsupported(format!(
+            "ITF needs an even number of digits, got {}",
+            data.len()
+        )));
+    }
+    let (code, module) = match kind {
+        BarcodeKind::Upca => (1, 2),
+        BarcodeKind::Ean13 => (3, 2),
+        BarcodeKind::Ean8 => (2, 2),
+        BarcodeKind::Code39 => (4, 2),
+        BarcodeKind::Itf => (5, 8),
+        BarcodeKind::Code128 => (6, 2),
+    };
+    let hri_code = if hri == Hri::None { 1 } else { 2 };
+
+    out.extend([ESC, b'b', code, hri_code, module, height]);
+    // Width counts symbol characters, not wire bytes, so `%` counts once even
+    // though it goes on the wire as `%0`. The 255-byte budget is the ESC/POS
+    // limit. Star has no byte limit, but documents keep the same budget so
+    // they stay portable.
+    if kind == BarcodeKind::Code128 {
+        out.extend(*b"%7");
+        for byte in data.bytes() {
+            out.push(byte);
+            if byte == b'%' {
+                out.push(b'0');
+            }
+        }
+    } else {
+        out.extend(data.bytes());
+    }
+    out.push(RS);
+    Ok(())
+}
+
+/// `ESC BEL` pulse timing is in 10 ms units, 1 to 127.
+fn pulse_units(ms: u16) -> Result<u8, Error> {
+    if !(10..=1270).contains(&ms) || !ms.is_multiple_of(10) {
+        return Err(unsupported(format!(
+            "drawer pulse of {ms} ms (must be a multiple of 10, from 10 to 1270)"
+        )));
+    }
+    Ok((ms / 10) as u8)
+}
+
 fn unsupported(what: String) -> Error {
     Error::Unsupported(what)
 }
@@ -169,11 +360,13 @@ fn unsupported(what: String) -> Error {
 mod tests {
     use super::encode;
     use crate::Error;
-    use crate::model::{Font, TextAlign};
+    use crate::layout::barcode_width;
+    use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
     use crate::profile::{
         Capabilities, CodePageSlot, Media, MediaKind, PrinterFont, Profile, Protocol,
     };
-    use crate::protocol::Op;
+    use crate::protocol::{Bitmap, Op};
+    use alloc::format;
     use alloc::string::String;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -233,6 +426,26 @@ mod tests {
 
     fn bytes(ops: &[Op]) -> Vec<u8> {
         encode(ops, &star_profile()).unwrap()
+    }
+
+    fn star_barcode(kind: BarcodeKind, data: &str, height: u8, hri: Hri) -> Vec<u8> {
+        bytes(&[Op::Barcode {
+            kind,
+            data: String::from(data),
+            height,
+            hri,
+        }])
+    }
+
+    fn reason(ops: &[Op]) -> String {
+        reason_on(ops, &star_profile())
+    }
+
+    fn reason_on(ops: &[Op], profile: &Profile) -> String {
+        match encode(ops, profile) {
+            Err(Error::Unsupported(reason)) => reason,
+            other => panic!("expected an unsupported error, got {other:?}"),
+        }
     }
 
     #[test]
@@ -386,5 +599,422 @@ mod tests {
             }
             other => panic!("expected an unsupported error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn raster_pin() {
+        let bitmap = Bitmap::from_data(16, 1, vec![0xFF, 0x01]).unwrap();
+        assert_eq!(
+            bytes(&[Op::Raster(bitmap)]),
+            [
+                0x1B, 0x1D, 0x53, 0x01, 0x02, 0x00, 0x01, 0x00, 0x00, 0xFF, 0x01,
+            ]
+        );
+    }
+
+    #[test]
+    fn raster_limits_are_errors() {
+        let zero_row = Bitmap::from_data(0, 1, Vec::new()).unwrap();
+        assert_eq!(
+            reason(&[Op::Raster(zero_row)]),
+            "raster width of 0 bytes (1 to 128)"
+        );
+        let wide_row = Bitmap::from_data(1032, 1, vec![0; 129]).unwrap();
+        assert_eq!(
+            reason(&[Op::Raster(wide_row)]),
+            "raster width of 129 bytes (1 to 128)"
+        );
+        let zero_rows = Bitmap::from_data(16, 0, Vec::new()).unwrap();
+        assert_eq!(reason(&[Op::Raster(zero_rows)]), "raster height 0");
+    }
+
+    #[test]
+    fn qr_pin() {
+        assert_eq!(
+            bytes(&[Op::Qr {
+                data: String::from("AB"),
+                module: 6,
+                ecc: Ecc::M,
+            }]),
+            [
+                0x1B, 0x1D, 0x79, 0x53, 0x30, 0x02, 0x1B, 0x1D, 0x79, 0x53, 0x31, 0x01, 0x1B, 0x1D,
+                0x79, 0x53, 0x32, 0x06, 0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x02, 0x00, 0x41,
+                0x42, 0x1B, 0x1D, 0x79, 0x50,
+            ]
+        );
+    }
+
+    #[test]
+    fn qr_ecc_bytes_pin_every_level() {
+        for (ecc, byte) in [(Ecc::L, 0), (Ecc::M, 1), (Ecc::Q, 2), (Ecc::H, 3)] {
+            let encoded = bytes(&[Op::Qr {
+                data: String::from("AB"),
+                module: 6,
+                ecc,
+            }]);
+            assert_eq!(encoded[11], byte, "{ecc:?}");
+        }
+    }
+
+    #[test]
+    fn qr_limits_are_errors() {
+        assert_eq!(
+            reason(&[Op::Qr {
+                data: String::from("AB"),
+                module: 0,
+                ecc: Ecc::M,
+            }]),
+            "QR module size 0"
+        );
+        assert_eq!(
+            reason(&[Op::Qr {
+                data: String::from("AB"),
+                module: 9,
+                ecc: Ecc::M,
+            }]),
+            "QR module size 9"
+        );
+        let mut profile = star_profile();
+        profile.caps.max_qr_version = 9;
+        assert_eq!(
+            reason_on(
+                &[Op::Qr {
+                    data: "A".repeat(240),
+                    module: 6,
+                    ecc: Ecc::L,
+                }],
+                &profile
+            ),
+            "QR symbol version 10 on star-test"
+        );
+        assert_eq!(
+            reason(&[Op::Qr {
+                data: String::new(),
+                module: 6,
+                ecc: Ecc::L,
+            }]),
+            "QR payload is empty"
+        );
+        assert!(
+            encode(
+                &[Op::Qr {
+                    data: "A".repeat(2953),
+                    module: 6,
+                    ecc: Ecc::L,
+                }],
+                &star_profile()
+            )
+            .is_ok(),
+            "2953 bytes is exactly the ECC L capacity"
+        );
+        assert_eq!(
+            reason(&[Op::Qr {
+                data: "A".repeat(2954),
+                module: 6,
+                ecc: Ecc::L,
+            }]),
+            "QR payload of 2954 bytes"
+        );
+    }
+
+    #[test]
+    fn code_128_pin() {
+        assert_eq!(
+            star_barcode(BarcodeKind::Code128, "A%1", 80, Hri::Below),
+            [
+                0x1B, 0x62, 0x06, 0x02, 0x02, 0x50, 0x25, 0x37, 0x41, 0x25, 0x30, 0x31, 0x1E,
+            ]
+        );
+    }
+
+    #[test]
+    fn barcode_symbology_codes() {
+        assert_eq!(
+            star_barcode(BarcodeKind::Upca, "03600029145", 80, Hri::None),
+            [
+                0x1B, 0x62, 0x01, 0x01, 0x02, 0x50, 0x30, 0x33, 0x36, 0x30, 0x30, 0x30, 0x32, 0x39,
+                0x31, 0x34, 0x35, 0x1E,
+            ]
+        );
+        assert_eq!(
+            star_barcode(BarcodeKind::Ean8, "9638507", 80, Hri::Below),
+            [
+                0x1B, 0x62, 0x02, 0x02, 0x02, 0x50, 0x39, 0x36, 0x33, 0x38, 0x35, 0x30, 0x37, 0x1E,
+            ]
+        );
+        assert_eq!(
+            star_barcode(BarcodeKind::Ean13, "590123412345", 80, Hri::Below),
+            [
+                0x1B, 0x62, 0x03, 0x02, 0x02, 0x50, 0x35, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x31,
+                0x32, 0x33, 0x34, 0x35, 0x1E,
+            ]
+        );
+        assert_eq!(
+            star_barcode(BarcodeKind::Code39, "ABC", 80, Hri::Below),
+            [0x1B, 0x62, 0x04, 0x02, 0x02, 0x50, 0x41, 0x42, 0x43, 0x1E,]
+        );
+        assert_eq!(
+            star_barcode(BarcodeKind::Itf, "1234", 80, Hri::Below),
+            [
+                0x1B, 0x62, 0x05, 0x02, 0x08, 0x50, 0x31, 0x32, 0x33, 0x34, 0x1E,
+            ]
+        );
+    }
+
+    #[test]
+    fn itf_width_matches_the_star_mode() {
+        for digits in [2usize, 4, 10] {
+            let data = "1".repeat(digits);
+            let pairs = u16::try_from(digits / 2).unwrap();
+            let width = (6 * 3 + 4 * 9) * pairs + 6 * 3 + 9;
+            assert_eq!(width, barcode_width(BarcodeKind::Itf, &data));
+        }
+    }
+
+    #[test]
+    fn barcode_limits_are_errors() {
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: String::from("590123412345"),
+                height: 0,
+                hri: Hri::Below,
+            }]),
+            "barcode height 0"
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: String::from("590123412345"),
+                height: 80,
+                hri: Hri::Above,
+            }]),
+            "barcode text above the bars"
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: String::from("590123412345"),
+                height: 80,
+                hri: Hri::Both,
+            }]),
+            "barcode text above the bars"
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: String::from("59012341234é"),
+                height: 80,
+                hri: Hri::Below,
+            }]),
+            "non-ASCII barcode data \"59012341234é\""
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Ean13,
+                data: String::from("59012341234\u{1E}"),
+                height: 80,
+                hri: Hri::Below,
+            }]),
+            "barcode data contains RS"
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Code128,
+                data: String::from("A\n"),
+                height: 80,
+                hri: Hri::Below,
+            }]),
+            "barcode data contains a control character"
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Code128,
+                data: String::from("A\u{7f}"),
+                height: 80,
+                hri: Hri::Below,
+            }]),
+            "barcode data contains a control character"
+        );
+        assert_eq!(
+            reason(&[Op::Barcode {
+                kind: BarcodeKind::Itf,
+                data: String::from("123"),
+                height: 80,
+                hri: Hri::Below,
+            }]),
+            "ITF needs an even number of digits, got 3"
+        );
+    }
+
+    #[test]
+    fn cut_pins() {
+        assert_eq!(bytes(&[Op::Cut(CutMode::Full)]), [0x1B, 0x64, 0x00]);
+        assert_eq!(bytes(&[Op::Cut(CutMode::Partial)]), [0x1B, 0x64, 0x01]);
+    }
+
+    #[test]
+    fn drawer_pins() {
+        assert_eq!(
+            bytes(&[Op::Drawer {
+                pin: 2,
+                on_ms: 100,
+                off_ms: 500,
+            }]),
+            [0x1B, 0x07, 0x0A, 0x32, 0x07]
+        );
+        assert_eq!(
+            bytes(&[Op::Drawer {
+                pin: 5,
+                on_ms: 100,
+                off_ms: 500,
+            }]),
+            [0x1B, 0x07, 0x0A, 0x32, 0x1A]
+        );
+    }
+
+    #[test]
+    fn drawer_limits_are_errors() {
+        assert_eq!(
+            reason(&[Op::Drawer {
+                pin: 3,
+                on_ms: 100,
+                off_ms: 500,
+            }]),
+            "drawer pin 3"
+        );
+        for (on_ms, off_ms, ms) in [(0, 500, 0), (105, 500, 105), (100, 1280, 1280)] {
+            assert_eq!(
+                reason(&[Op::Drawer {
+                    pin: 2,
+                    on_ms,
+                    off_ms
+                }]),
+                format!("drawer pulse of {ms} ms (must be a multiple of 10, from 10 to 1270)")
+            );
+        }
+    }
+
+    #[test]
+    fn missing_capabilities_are_errors() {
+        let mut profile = star_profile();
+        profile.caps.qr = false;
+        assert_eq!(
+            reason_on(
+                &[Op::Qr {
+                    data: String::from("AB"),
+                    module: 6,
+                    ecc: Ecc::M,
+                }],
+                &profile
+            ),
+            "native QR codes on star-test"
+        );
+
+        let mut profile = star_profile();
+        profile.caps.barcode_b = false;
+        assert_eq!(
+            reason_on(
+                &[Op::Barcode {
+                    kind: BarcodeKind::Ean13,
+                    data: String::from("590123412345"),
+                    height: 80,
+                    hri: Hri::Below,
+                }],
+                &profile
+            ),
+            "native barcodes on star-test"
+        );
+
+        let mut profile = star_profile();
+        profile.caps.bit_image_raster = false;
+        let bitmap = Bitmap::from_data(16, 1, vec![0xFF, 0x01]).unwrap();
+        assert_eq!(
+            reason_on(&[Op::Raster(bitmap)], &profile),
+            "raster images on star-test"
+        );
+
+        let mut profile = star_profile();
+        profile.caps.cut_full = false;
+        assert_eq!(
+            reason_on(&[Op::Cut(CutMode::Full)], &profile),
+            "Full cut on star-test"
+        );
+
+        let mut profile = star_profile();
+        profile.caps.cut_partial = false;
+        assert_eq!(
+            reason_on(&[Op::Cut(CutMode::Partial)], &profile),
+            "Partial cut on star-test"
+        );
+
+        let mut profile = star_profile();
+        profile.caps.pulse_standard = false;
+        assert_eq!(
+            reason_on(
+                &[Op::Drawer {
+                    pin: 2,
+                    on_ms: 100,
+                    off_ms: 500,
+                }],
+                &profile
+            ),
+            "cash drawer on star-test"
+        );
+    }
+
+    #[test]
+    fn size_limits_are_errors() {
+        assert_eq!(
+            reason(&[Op::Size {
+                width: 0,
+                height: 1
+            }]),
+            "character size 0×1"
+        );
+        assert_eq!(
+            reason(&[Op::Size {
+                width: 7,
+                height: 1
+            }]),
+            "character size 7×1"
+        );
+        let mut profile = star_profile();
+        profile.caps.max_magnification = 3;
+        assert_eq!(
+            reason_on(
+                &[Op::Size {
+                    width: 4,
+                    height: 1
+                }],
+                &profile
+            ),
+            "character size 4×1"
+        );
+
+        // StarPRNT rejects more than 6x even when the profile allows 8.
+        let mut profile = star_profile();
+        profile.caps.max_magnification = 8;
+        assert_eq!(
+            reason_on(
+                &[Op::Size {
+                    width: 7,
+                    height: 1
+                }],
+                &profile
+            ),
+            "character size 7×1"
+        );
+        assert_eq!(
+            encode(
+                &[Op::Size {
+                    width: 6,
+                    height: 1
+                }],
+                &profile
+            )
+            .unwrap(),
+            [0x1B, 0x69, 0x00, 0x05]
+        );
     }
 }
