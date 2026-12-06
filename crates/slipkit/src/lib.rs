@@ -124,10 +124,15 @@ fn with_default_painter<T>(f: impl FnOnce(&Painter) -> T) -> Result<T, String> {
 ///   box, or an image or symbol the painter rejects;
 /// - [`Error::Render`] when it cannot draw at all, for example because the
 ///   page is too tall or wide to draw or the bundled font cannot be loaded;
-/// - [`Error::Unsupported`] when a band must be drawn and the profile has no
-///   raster graphics, the profile protocol is not supported, the printer dpi
-///   does not fit the motion-unit command, a text line is wider than the grid,
-///   or a code box is narrower than its symbol.
+/// - [`Error::Unsupported`] when the profile has no raster graphics and a band
+///   must be drawn, the printer dpi does not fit the motion-unit command, a
+///   text line is wider than the grid, or a code box is narrower than its
+///   symbol;
+/// - [`Error::Unsupported`] when an operation needs a capability the profile
+///   does not report, a value does not fit its command, the text has no
+///   mapping in the profile's code page (the table that maps bytes to
+///   characters on the printer), or a StarPRNT profile does not use 203 dpi,
+///   reported as `StarPRNT needs 203 dpi, got {dpi}`.
 ///
 /// # Examples
 ///
@@ -176,10 +181,15 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 ///   box, or an image or symbol the painter rejects;
 /// - [`Error::Render`] when it cannot draw at all, for example because the
 ///   page is too tall or wide to draw;
-/// - [`Error::Unsupported`] when a band must be drawn and the profile has no
-///   raster graphics, the profile protocol is not supported, the printer dpi
-///   does not fit the motion-unit command, a text line is wider than the grid,
-///   or a code box is narrower than its symbol.
+/// - [`Error::Unsupported`] when the profile has no raster graphics and a band
+///   must be drawn, the printer dpi does not fit the motion-unit command, a
+///   text line is wider than the grid, or a code box is narrower than its
+///   symbol;
+/// - [`Error::Unsupported`] when an operation needs a capability the profile
+///   does not report, a value does not fit its command, the text has no
+///   mapping in the profile's code page (the table that maps bytes to
+///   characters on the printer), or a StarPRNT profile does not use 203 dpi,
+///   reported as `StarPRNT needs 203 dpi, got {dpi}`.
 ///
 /// # Examples
 ///
@@ -306,6 +316,11 @@ pub fn preview_with(
     painter: &Painter,
 ) -> Result<Vec<u8>, Error> {
     let bytes = encode_with(document, profile, RenderMode::Auto, painter)?;
+    if profile.protocol != slipkit_core::profile::Protocol::EscPos {
+        return Err(Error::Unsupported(String::from(
+            "preview needs an ESC/POS profile",
+        )));
+    }
     let ops = slipkit_core::protocol::escpos::decode(&bytes, profile);
     slipkit_render::render_png_with(painter, &ops, profile)
         .map_err(|error| Error::Render(error.to_string()))

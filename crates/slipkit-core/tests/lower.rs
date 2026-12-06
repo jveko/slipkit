@@ -826,17 +826,6 @@ fn zero_profile_limits_use_the_defaults() {
 }
 
 #[test]
-fn a_star_document_is_not_encoded() {
-    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
-    match encode(&document, &star_profile(), RenderMode::Auto) {
-        Err(Error::Unsupported(message)) => {
-            assert_eq!(message, "StarPRNT encoding is not available");
-        }
-        other => panic!("expected an unsupported error, got {other:?}"),
-    }
-}
-
-#[test]
 fn star_magnification_is_capped_at_six() {
     for limit in [0, 8] {
         let mut profile = star_profile();

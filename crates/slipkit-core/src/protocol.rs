@@ -21,18 +21,19 @@ use crate::profile::{Profile, Protocol};
 
 /// Encodes operations as printer bytes for `profile`.
 ///
-/// Selects the encoder for the profile's protocol.
+/// Selects the encoder for the profile's protocol. [`escpos`] and [`starprnt`]
+/// describe their own command coverage.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Unsupported`] when the profile uses StarPRNT, which has no
-/// encoder.
+/// Returns the errors of the selected encoder. Both encoders return
+/// [`Error::Unsupported`] when an operation needs a capability the profile does
+/// not report or a value does not fit its command. The StarPRNT encoder also
+/// needs a 203 dpi profile.
 pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
     match profile.protocol {
         Protocol::EscPos => escpos::encode(ops, profile),
-        Protocol::StarPrnt => Err(Error::Unsupported(String::from(
-            "StarPRNT encoding is not available",
-        ))),
+        Protocol::StarPrnt => starprnt::encode(ops, profile),
     }
 }
 

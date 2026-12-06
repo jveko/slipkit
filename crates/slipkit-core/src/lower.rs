@@ -499,8 +499,13 @@ fn lower(
 ///
 /// # Errors
 ///
-/// Returns the same errors as [`to_ops`], plus [`Error::Unsupported`] when the
-/// profile uses StarPRNT, which has no encoder.
+/// Returns the same errors as [`to_ops`], plus the encoder errors of
+/// [`crate::protocol::encode`]. Both encoders return [`Error::Unsupported`]
+/// when an operation needs a capability the profile does not report or a value
+/// does not fit its command. The StarPRNT encoder also needs a 203 dpi profile
+/// and reports `StarPRNT needs 203 dpi, got {dpi}` for any other resolution
+/// from 1 to 255, because above 255 the motion-unit command fails first. A
+/// profile that omits a resolution counts as 203 dpi.
 ///
 /// # Examples
 ///
