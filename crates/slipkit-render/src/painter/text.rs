@@ -235,21 +235,25 @@ impl Painter {
 
     /// The largest pixel size at which no glyph of the line clips its cell.
     ///
-    /// The search starts at [`Painter::cell_px`] and steps down to the
-    /// [`Painter::legacy_px`] size. A line whose glyphs still clip at the
-    /// legacy size returns it, because no smaller size avoids the clipping.
+    /// The search starts at [`Painter::cell_px`] and steps down one dot at a
+    /// time. It has no height-factor floor: the line keeps stepping until
+    /// every glyph is clean. The 926-character sweep in the tests measures the
+    /// lowest chosen size of each face, 15 for Font A regular, 13 for Font A
+    /// bold, 9 for Font B on 9x17 and 12 for Font B on 9x24, so a covered
+    /// glyph always stops at or above its face's bound.
     pub(crate) fn cell_px_for_line(&self, text: &str, style: &TextStyle, profile: &Profile) -> f32 {
         let cell = profile.cell(style.font);
         let top = self.cell_px(cell);
-        let floor = self.legacy_px(cell).min(top);
         let mut px = top;
-        while px > floor {
+        loop {
             if self.cell_line_fits(text, style, profile, px) {
+                return px;
+            }
+            if px <= 6.0 {
                 return px;
             }
             px -= 1.0;
         }
-        floor
     }
 
     /// Whether every printed dot of the line stays inside its cluster's cell.
@@ -758,7 +762,23 @@ impl Painter {
     /// [`crate::Rasterizer`] shifts a band when shaped ink needs room above the
     /// baseline.
     pub fn shaped_baseline(&self, style: &TextStyle, profile: &Profile, line_height: u16) -> u16 {
-        let baseline = self.style_baseline(style, profile);
+        let cell = profile.cell(style.font);
+        self.shaped_baseline_at(self.cell_px(cell), style, profile, line_height)
+    }
+
+    /// Returns the baseline of shaped text at a chosen pixel size.
+    ///
+    /// A shaped part that steps down to a smaller size rasterizes on that
+    /// size's baseline, so the fit check and the draw use the same rows. The
+    /// `line_height` cap is unchanged.
+    pub(crate) fn shaped_baseline_at(
+        &self,
+        px: f32,
+        style: &TextStyle,
+        profile: &Profile,
+        line_height: u16,
+    ) -> u16 {
+        let baseline = self.style_baseline_at(style, profile, px);
         let baseline = u16::try_from(baseline.max(0)).unwrap_or(u16::MAX);
         baseline.min(line_height)
     }
@@ -973,8 +993,10 @@ mod clip_tests {
     use slipkit_core::layout::TextStyle;
     use slipkit_core::model::Font;
     use slipkit_core::profile::by_id;
+    use slipkit_core::protocol::Bitmap;
 
     use super::Painter;
+    use crate::Point;
 
     /// The bundled regular face, whose character map defines the coverage.
     const MEDIUM: &[u8] = include_bytes!("../../fonts/IBMPlexMono-Medium.ttf");
@@ -1014,106 +1036,101 @@ mod clip_tests {
         ('\u{2500}'..='\u{259f}').contains(&character)
     }
 
-    /// One face and the clipping that remains at its per-line chosen size.
+    /// One face, its clipping at the cell size, and its lowest chosen size.
     struct Face {
         profile: &'static str,
         font: Font,
         bold: bool,
-        total: usize,
-        glyphs: &'static [(char, usize)],
+        /// Printed dots outside a cell over the whole coverage at the cell size.
+        cell_dots: usize,
+        /// Glyphs with at least one dot outside a cell at the cell size.
+        cell_glyphs: usize,
+        /// The lowest size any covered glyph chooses for this face.
+        lowest: f32,
     }
 
-    const FONT_A_REGULAR: &[(char, usize)] = &[
-        ('ƒ', 2),
-        ('Ǖ', 5),
-        ('Ǘ', 3),
-        ('Ǚ', 7),
-        ('Ǜ', 3),
-        ('Ǻ', 3),
-        ('Ấ', 2),
-        ('Ầ', 3),
-        ('Ẩ', 4),
-        ('Ẫ', 2),
-        ('Ắ', 3),
-        ('Ằ', 3),
-        ('Ẳ', 3),
-        ('Ẵ', 11),
-        ('Ế', 2),
-        ('Ề', 3),
-        ('Ể', 4),
-        ('Ễ', 3),
-        ('Ố', 2),
-        ('Ồ', 3),
-        ('Ổ', 4),
-        ('Ỗ', 2),
-    ];
-    const FONT_A_BOLD: &[(char, usize)] = &[
-        ('Å', 3),
-        ('ĥ', 1),
-        ('Ů', 3),
-        ('ƒ', 2),
-        ('Ǖ', 5),
-        ('Ǘ', 4),
-        ('Ǚ', 13),
-        ('Ǜ', 4),
-        ('Ǻ', 5),
-        ('Ấ', 3),
-        ('Ầ', 4),
-        ('Ẩ', 8),
-        ('Ẫ', 9),
-        ('Ắ', 4),
-        ('Ằ', 5),
-        ('Ẳ', 8),
-        ('Ẵ', 12),
-        ('Ế', 3),
-        ('Ề', 4),
-        ('Ể', 8),
-        ('Ễ', 10),
-        ('Ố', 3),
-        ('Ồ', 4),
-        ('Ổ', 8),
-        ('Ỗ', 9),
-    ];
-    const FONT_B_17_REGULAR: &[(char, usize)] = &[
-        ('Ǚ', 2),
-        ('Ǻ', 2),
-        ('Ẫ', 2),
-        ('Ẳ', 2),
-        ('Ẵ', 2),
-        ('Ễ', 2),
-        ('Ỗ', 2),
-    ];
-    const FONT_B_17_BOLD: &[(char, usize)] = &[
-        ('Ǚ', 4),
-        ('Ǻ', 2),
-        ('Ẩ', 3),
-        ('Ẫ', 2),
-        ('Ắ', 1),
-        ('Ẳ', 3),
-        ('Ẵ', 2),
-        ('Ế', 1),
-        ('Ể', 3),
-        ('Ễ', 2),
-        ('Ổ', 3),
-        ('Ỗ', 2),
-    ];
-    const FONT_B_24_REGULAR: &[(char, usize)] = &[('ƒ', 1)];
-    const FONT_B_24_BOLD: &[(char, usize)] = &[('ƒ', 1), ('Ẵ', 7)];
+    #[test]
+    fn a_shrunk_cell_line_draws_the_dots_it_measured() {
+        let painter = Painter::new().unwrap();
+        let profile = by_id("TM-T88V").unwrap();
+        let style = TextStyle::default();
+        let cell = profile.cell(Font::A);
+        let text = "Ẵ".to_string();
+        let px = painter.cell_px_for_line(&text, &style, &profile);
+        assert_eq!(px, 17.0, "the tall mark steps below the word size");
+        let width = cell.width;
+        let height = cell.height;
+        let mut bitmap = Bitmap::new(width.next_multiple_of(8), height).unwrap();
+        painter.draw_cell_text(&mut bitmap, &text, &style, &profile, Point { x: 0, y: 0 });
+        let mut drawn = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                if bitmap.get(x, y) {
+                    drawn.push((i64::from(x), i64::from(y)));
+                }
+            }
+        }
+        let mut measured = Vec::new();
+        painter.for_each_cell_dot(
+            &text,
+            &style,
+            &profile,
+            px,
+            |x, y, left, box_width, line| {
+                if x >= left && x < left + box_width && y >= 0 && y < line {
+                    measured.push((x, y));
+                }
+                true
+            },
+        );
+        assert_eq!(
+            drawn, measured,
+            "the draw plots the dots the size choice measured"
+        );
+    }
 
-    /// The clipping that remains after the per-line size choice.
+    #[test]
+    fn a_bold_strike_counts_as_ink_when_its_face_lacks_the_weight() {
+        let mut db = cosmic_text::fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../testdata/IBMPlexMono-Regular.ttf").to_vec());
+        let painter = Painter::from_db(db).unwrap();
+        let profile = by_id("TM-T88V").unwrap();
+        let regular = TextStyle {
+            font: Font::A,
+            ..TextStyle::default()
+        };
+        let bold = TextStyle {
+            bold: true,
+            ..regular
+        };
+        let widest = |style: &TextStyle| {
+            let mut right = i64::MIN;
+            painter.for_each_cell_dot("H", style, &profile, 18.0, |x, _, _, _, _| {
+                right = right.max(x);
+                true
+            });
+            right
+        };
+        assert_eq!(
+            widest(&bold),
+            widest(&regular) + 1,
+            "a single-face painter strikes bold and the strike is ink"
+        );
+    }
+
+    /// The clipping at the cell size and the lowest chosen size.
     ///
     /// The coverage is the bundled regular face's printable character map:
     /// 926 characters whose whitespace and controls are left out. Framing
     /// glyphs (box drawing and block elements, U+2500..=U+259F) are left out
-    /// of the count because they reach the cell edge by design.
+    /// of the counts because they reach the cell edge by design.
     ///
-    /// The bundled bold face and the packaged Medium face are heavier than the
-    /// weight-400 face the first pixel-size change measured, so the remaining
-    /// dots here are not comparable one for one with the counts taken before
-    /// the bundled faces changed. They are the limit of the sizes that floor
-    /// at the height-factor size.
+    /// Cell lines have no height-factor floor. A line steps down until every
+    /// glyph is clean; the lowest chosen size of each face is the proof that
+    /// the search terminates with no clipping, and the counts at the cell size
+    /// record the clipping the larger size causes.
     #[test]
-    fn the_bundled_coverage_keeps_its_remaining_clipping() {
+    fn the_bundled_coverage_clips_at_the_cell_size_and_is_clean_below_it() {
         let painter = Painter::new().unwrap();
         let coverage = coverage();
         assert_eq!(
@@ -1126,43 +1143,49 @@ mod clip_tests {
                 profile: "TM-T88V",
                 font: Font::A,
                 bold: false,
-                total: 77,
-                glyphs: FONT_A_REGULAR,
+                cell_dots: 171,
+                cell_glyphs: 37,
+                lowest: 15.0,
             },
             Face {
                 profile: "TM-T88V",
                 font: Font::A,
                 bold: true,
-                total: 142,
-                glyphs: FONT_A_BOLD,
+                cell_dots: 206,
+                cell_glyphs: 40,
+                lowest: 13.0,
             },
             Face {
                 profile: "TM-T88V",
                 font: Font::B,
                 bold: false,
-                total: 14,
-                glyphs: FONT_B_17_REGULAR,
+                cell_dots: 14,
+                cell_glyphs: 7,
+                lowest: 9.0,
             },
             Face {
                 profile: "TM-T88V",
                 font: Font::B,
                 bold: true,
-                total: 28,
-                glyphs: FONT_B_17_BOLD,
+                cell_dots: 28,
+                cell_glyphs: 12,
+                lowest: 9.0,
             },
             Face {
                 profile: "TSP100IV",
                 font: Font::B,
                 bold: false,
-                total: 1,
-                glyphs: FONT_B_24_REGULAR,
+                cell_dots: 1,
+                cell_glyphs: 1,
+                lowest: 12.0,
             },
             Face {
                 profile: "TSP100IV",
                 font: Font::B,
                 bold: true,
-                total: 8,
-                glyphs: FONT_B_24_BOLD,
+                cell_dots: 8,
+                cell_glyphs: 2,
+                lowest: 12.0,
             },
         ];
         for face in faces {
@@ -1172,39 +1195,67 @@ mod clip_tests {
                 bold: face.bold,
                 ..TextStyle::default()
             };
-            let cell = profile.cell(face.font);
-            let top = painter.cell_px(cell);
-            let floor = painter.legacy_px(cell).min(top);
-            let mut glyphs = Vec::new();
-            let mut total = 0;
+            let top = painter.cell_px(profile.cell(face.font));
+            assert!(
+                face.lowest < top,
+                "{} {:?} bold {}: the lowest chosen size is below the cell size",
+                face.profile,
+                face.font,
+                face.bold
+            );
+
+            let mut cell_dots = 0;
+            let mut cell_glyphs = 0;
             for &character in &coverage {
                 let text = character.to_string();
-                let px = painter.cell_px_for_line(&text, &style, &profile);
-                assert!(
-                    (floor..=top).contains(&px),
-                    "{character:?} chose {px}, outside {floor}..={top}"
-                );
-                if px < top {
-                    assert!(
-                        !outside(&painter, &text, &style, &profile, px + 1.0).is_empty(),
-                        "{character:?} chose {px} but {} does not clip",
-                        px + 1.0
-                    );
-                }
-                let dots = outside(&painter, &text, &style, &profile, px);
+                let dots = outside(&painter, &text, &style, &profile, top);
                 if !is_framing(character) && !dots.is_empty() {
-                    glyphs.push((character, dots.len()));
-                    total += dots.len();
+                    cell_dots += dots.len();
+                    cell_glyphs += 1;
                 }
             }
             assert_eq!(
-                total, face.total,
-                "{} {:?} bold {}: remaining dots",
-                face.profile, face.font, face.bold
+                (cell_dots, cell_glyphs),
+                (face.cell_dots, face.cell_glyphs),
+                "{} {:?} bold {}: clipping at the cell size",
+                face.profile,
+                face.font,
+                face.bold
             );
+
+            let mut chosen_lowest = top;
+            for &character in &coverage {
+                let text = character.to_string();
+                assert!(
+                    painter.cell_line_fits(&text, &style, &profile, face.lowest),
+                    "{character:?} clips at {} for {} {:?} bold {}",
+                    face.lowest,
+                    face.profile,
+                    face.font,
+                    face.bold
+                );
+                let chosen = painter.cell_px_for_line(&text, &style, &profile);
+                chosen_lowest = chosen_lowest.min(chosen);
+                assert!(
+                    (face.lowest..=top).contains(&chosen),
+                    "{character:?} chose {chosen}, outside {}..={top}",
+                    face.lowest
+                );
+                assert!(
+                    outside(&painter, &text, &style, &profile, chosen).is_empty(),
+                    "{character:?} still clips at its chosen size {chosen}"
+                );
+                if chosen < top {
+                    assert!(
+                        !outside(&painter, &text, &style, &profile, chosen + 1.0).is_empty(),
+                        "{character:?} chose {chosen} but {} does not clip",
+                        chosen + 1.0
+                    );
+                }
+            }
             assert_eq!(
-                glyphs, face.glyphs,
-                "{} {:?} bold {}: remaining glyphs and counts",
+                chosen_lowest, face.lowest,
+                "{} {:?} bold {}: the lowest chosen size",
                 face.profile, face.font, face.bold
             );
         }

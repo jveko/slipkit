@@ -667,19 +667,15 @@ fn a_right_aligned_line_reports_the_dots_past_its_edge() {
 fn an_underline_without_room_is_a_content_error() {
     let painter = naskh();
     let profile = profile();
-    // The alef and its fatha fit a box two dots below the cell baseline, but
-    // the underline row, two dots below that baseline, falls past the box.
+    // Even at the height-factor size the baseline leaves two rows, one short
+    // of the three an underline needs.
     let text = "اَ";
     let style = TextStyle {
         underline: true,
         ..style()
     };
-    let ink = painter.shaped_ink(text, &style, &profile).unwrap();
     let width = measure(&painter, text, &style).width;
     let height = 21;
-    let baseline = painter.shaped_baseline(&style, &profile, height);
-    assert_eq!(baseline, 19, "the shaped baseline is the cell baseline");
-    assert_eq!(baseline + 2, height, "the underline row is the box edge");
     let parts = [shaped_part(text, style, 0, 0, width, height)];
     let band = BandImage::new(bytes(width), height, &parts);
     let error = Rasterizer::new(&painter).draw(&profile, &band).unwrap_err();
@@ -688,12 +684,8 @@ fn an_underline_without_room_is_a_content_error() {
             assert_eq!(part, 0);
             assert_eq!(
                 reason,
-                format!(
-                    "shaped text line '{text}' needs {} dots below the baseline \
-                     but its box has {}",
-                    ink.below.max(3),
-                    height - baseline
-                )
+                "shaped text line 'اَ' needs 3 dots below the baseline \
+                 but its box has 2"
             );
         }
         other => panic!("expected a content error, got {other:?}"),
@@ -713,7 +705,7 @@ fn the_clip_keeps_a_neighbour_part_ink() {
         ..style()
     };
     let advance = measure(&painter, text, &shaped_style).width;
-    let height = 21;
+    let height = 22;
     assert_eq!(
         painter.shaped_baseline(&shaped_style, &profile, height) + 2,
         height,
@@ -768,6 +760,8 @@ struct Recording<'a> {
     inner: Rasterizer<'a>,
     height: Cell<Option<u16>>,
     shaped_height: Cell<Option<u16>>,
+    shaped_rect: Cell<Option<(u16, u16)>>,
+    shaped_top: Cell<Option<u16>>,
 }
 
 impl<'a> Recording<'a> {
@@ -776,6 +770,8 @@ impl<'a> Recording<'a> {
             inner: Rasterizer::new(painter),
             height: Cell::new(None),
             shaped_height: Cell::new(None),
+            shaped_rect: Cell::new(None),
+            shaped_top: Cell::new(None),
         }
     }
 }
@@ -799,13 +795,22 @@ impl Rasterize for Recording<'_> {
             if let BandPart::Text {
                 mode: TextMode::Shaped,
                 height,
+                x,
+                width,
                 ..
             } = part
             {
                 self.shaped_height.set(Some(*height));
+                self.shaped_rect.set(Some((*x, *width)));
             }
         }
-        self.inner.draw(profile, band)
+        let bitmap = self.inner.draw(profile, band)?;
+        if let Some((x, width)) = self.shaped_rect.get() {
+            let top =
+                (0..bitmap.height()).find(|&y| (x..x + width).any(|column| bitmap.get(column, y)));
+            self.shaped_top.set(top);
+        }
+        Ok(bitmap)
     }
 }
 
@@ -841,10 +846,121 @@ fn a_thai_row_with_a_cell_sibling_prints_at_the_band_height_lowering_gives() {
         Some(stride),
         "the shaped part's box is the line box lowering gives it"
     );
+    assert_eq!(
+        recording.shaped_top.get(),
+        Some(1),
+        "the tall shaped ink moves down into the top rows of the line box"
+    );
     assert!(
         ops.iter().any(|op| matches!(op, Op::Raster(_))),
         "the row prints as a raster image"
     );
+}
+
+#[test]
+fn valid_thai_and_arabic_documents_keep_printing() {
+    let mut thai = Painter::new().unwrap();
+    thai.add_font_data(thai_data()).unwrap();
+    let arabic = naskh();
+    let text = |content: &str, style: slipkit_core::model::Style| {
+        Node::Text(Text {
+            content: content.into(),
+            style,
+        })
+    };
+    let row = |name: &str, name_style: slipkit_core::model::Style| {
+        Node::Row(Container {
+            style: Default::default(),
+            children: vec![
+                text(name, name_style),
+                text(
+                    "120.00",
+                    slipkit_core::model::Style {
+                        align: Some(TextAlign::Right),
+                        width: Some(Length::Chars(10)),
+                        ..Default::default()
+                    },
+                ),
+            ],
+        })
+    };
+    let bold = || slipkit_core::model::Style {
+        bold: Some(true),
+        ..Default::default()
+    };
+    let font_b = || slipkit_core::model::Style {
+        font: Some(Font::B),
+        ..Default::default()
+    };
+    let documents = [
+        ("thai", Document::new(text(THAI, Default::default())), &thai),
+        ("thai-bold", Document::new(text(THAI, bold())), &thai),
+        ("thai-font-b", Document::new(text(THAI, font_b())), &thai),
+        (
+            "thai-below",
+            Document::new(text("ฎุ ฏุ ปุ่ กุ้ น้ำ", Default::default())),
+            &thai,
+        ),
+        (
+            "thai-price",
+            Document::new(row(THAI, Default::default())),
+            &thai,
+        ),
+        (
+            "arabic",
+            Document::new(text("مرحبا", Default::default())),
+            &arabic,
+        ),
+        (
+            "arabic-below",
+            Document::new(text("فِي", Default::default())),
+            &arabic,
+        ),
+        (
+            "basmala-bold",
+            Document::new(text("بِسْمِ اللَّهِ", bold())),
+            &arabic,
+        ),
+        (
+            "arabic-font-b",
+            Document::new(text("مرحبا", font_b())),
+            &arabic,
+        ),
+        (
+            "arabic-price",
+            Document::new(row("مرحبا", Default::default())),
+            &arabic,
+        ),
+    ];
+    let ids = [
+        "TM-T88V",
+        "TM-T20III",
+        "generic-58mm",
+        "generic-80mm",
+        "TSP100IV",
+        "TSP600",
+        "TM-P80",
+        "SM-L200",
+    ];
+    let strides: std::collections::BTreeSet<u16> = ids
+        .iter()
+        .map(|id| by_id(id).unwrap().line_advance(Font::A, 1))
+        .collect();
+    assert_eq!(
+        strides,
+        [30u16, 32, 34].into_iter().collect(),
+        "the sweep covers line heights 30, 32 and 34"
+    );
+    for id in ids {
+        let profile = by_id(id).unwrap();
+        for (name, document, painter) in &documents {
+            for mode in [RenderMode::Raster, RenderMode::Auto] {
+                to_ops_with(document, &profile, mode, &Rasterizer::new(painter)).unwrap_or_else(
+                    |error| panic!("{name} on {id} in {mode:?} must print: {error}"),
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -923,7 +1039,7 @@ fn a_mixed_size_band_does_not_clip() {
     let tall_ink = painter.shaped_ink(tall, &style, &profile).unwrap();
     let baseline = painter.shaped_baseline(&style, &profile, 30);
     let shift = tall_ink.above - baseline;
-    assert_eq!(shift, 3, "the hand-built part raises the band three dots");
+    assert_eq!(shift, 4, "the hand-built part raises the band four dots");
     let cell_style = TextStyle {
         size: [1, 2],
         ..style
@@ -983,6 +1099,34 @@ fn a_bold_basmala_on_tm_t88v_keeps_printing() {
         &Rasterizer::new(&painter),
     )
     .expect("the bold basmala prints on the TM-T88V");
+}
+
+#[test]
+fn a_rising_line_and_a_deep_line_settle_their_own_shifts() {
+    let painter = naskh();
+    let profile = profile();
+    let document = Document::new(Node::Text(Text {
+        content: "A\u{30A}\u{301}\nفي".into(),
+        style: Default::default(),
+    }));
+    for mode in [RenderMode::Raster, RenderMode::Auto] {
+        to_ops_with(&document, &profile, mode, &Rasterizer::new(&painter))
+            .unwrap_or_else(|error| panic!("the two-row document must print in {mode:?}: {error}"));
+    }
+}
+
+#[test]
+fn a_multi_line_arabic_document_prints() {
+    let painter = naskh();
+    let profile = profile();
+    let document = Document::new(Node::Text(Text {
+        content: "مرحبا\nبِسْمِ\nفي".into(),
+        style: Default::default(),
+    }));
+    for mode in [RenderMode::Raster, RenderMode::Auto] {
+        to_ops_with(&document, &profile, mode, &Rasterizer::new(&painter))
+            .unwrap_or_else(|error| panic!("the Arabic document must print in {mode:?}: {error}"));
+    }
 }
 
 #[test]

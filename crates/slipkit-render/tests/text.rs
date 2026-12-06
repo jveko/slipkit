@@ -4,6 +4,7 @@
 mod common;
 
 use slipkit_core::layout::{TextStyle, display_width};
+use slipkit_core::model::Font;
 use slipkit_core::profile::by_id;
 use slipkit_core::protocol::Bitmap;
 use slipkit_render::{Error, Painter, Point, Rect, Size, TextOptions, fill_rect};
@@ -339,8 +340,8 @@ fn bold_and_regular_masks_differ() {
     };
     let mut plain = Bitmap::new(24, 24).unwrap();
     let mut heavy = Bitmap::new(24, 24).unwrap();
-    painter.draw_cell_text(&mut plain, "H", &normal, &profile, Point { x: 0, y: 0 });
-    painter.draw_cell_text(&mut heavy, "H", &bold, &profile, Point { x: 0, y: 0 });
+    painter.draw_cell_text(&mut plain, "8", &normal, &profile, Point { x: 0, y: 0 });
+    painter.draw_cell_text(&mut heavy, "8", &bold, &profile, Point { x: 0, y: 0 });
     assert!(ink(&heavy) > ink(&plain), "the bold face inks more");
     assert_ne!(
         heavy,
@@ -668,4 +669,235 @@ fn add_font_data_clears_the_caches() {
 fn painter_is_send() {
     fn assert_send<T: Send>() {}
     assert_send::<Painter>();
+}
+
+/// The printable Latin-1 characters the bundled faces print.
+fn latin_1() -> Vec<char> {
+    (0x20u32..=0x7e)
+        .chain(0xa0..=0xff)
+        .filter_map(char::from_u32)
+        .collect()
+}
+
+/// The bitmap whose middle is one cell box, padded by this many dots.
+const CELL_MARGIN: u16 = 16;
+
+/// The dots `text` prints outside its cell box, relative to the box origin.
+///
+/// The draw starts on the cell baseline in a bitmap padded on every side, so a
+/// dot outside the box is printed rather than clipped by the bitmap.
+fn outside_dots(
+    painter: &Painter,
+    text: &str,
+    style: &TextStyle,
+    profile: &slipkit_core::Profile,
+) -> Vec<(i64, i64)> {
+    let cell = profile.cell(style.font);
+    let padded = cell.width.saturating_add(CELL_MARGIN * 2);
+    let mut bitmap = Bitmap::new(
+        padded.next_multiple_of(8),
+        cell.height.saturating_add(CELL_MARGIN * 2),
+    )
+    .unwrap();
+    let at = Point {
+        x: i32::from(CELL_MARGIN),
+        y: i32::from(CELL_MARGIN),
+    };
+    painter.draw_shaped_text(
+        &mut bitmap,
+        text,
+        style,
+        profile,
+        at,
+        TextOptions::default(),
+    );
+    let left = i64::from(at.x);
+    let top = i64::from(at.y);
+    let right = left + i64::from(cell.width);
+    let bottom = top + i64::from(cell.height);
+    (0..bitmap.height())
+        .flat_map(|y| (0..bitmap.width()).map(move |x| (i64::from(x), i64::from(y))))
+        .filter(|&(x, y)| {
+            bitmap.get(x as u16, y as u16) && (x < left || x >= right || y < top || y >= bottom)
+        })
+        .map(|(x, y)| (x - left, y - top))
+        .collect()
+}
+
+/// The eight-bit style of one face, regular or bold.
+fn face_style(font: Font, bold: bool) -> TextStyle {
+    TextStyle {
+        font,
+        bold,
+        ..TextStyle::default()
+    }
+}
+
+/// A bitmap that holds `text` on the cell grid, padded to whole bytes.
+fn cell_bitmap(
+    painter: &Painter,
+    text: &str,
+    style: &TextStyle,
+    profile: &slipkit_core::Profile,
+) -> Bitmap {
+    let size = painter.measure_cell_text(text, style, profile);
+    let width = u16::try_from(size.width).unwrap();
+    Bitmap::new(
+        width.next_multiple_of(8),
+        u16::try_from(size.height).unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn letters_stay_apart_at_each_face() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    for (font, bold, name) in [
+        (Font::A, false, "letters_font_a_regular"),
+        (Font::A, true, "letters_font_a_bold"),
+        (Font::B, false, "letters_font_b_regular"),
+        (Font::B, true, "letters_font_b_bold"),
+    ] {
+        let style = face_style(font, bold);
+        let mut bitmap = cell_bitmap(&painter, "mmmm MMMM wwww 8888", &style, &profile);
+        painter.draw_cell_text(
+            &mut bitmap,
+            "mmmm MMMM wwww 8888",
+            &style,
+            &profile,
+            Point { x: 0, y: 0 },
+        );
+        insta::assert_snapshot!(name, art(&bitmap));
+    }
+}
+
+#[test]
+fn bold_magnification_keeps_its_shape() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    for (scale, name) in [
+        (1u8, "bold_magnification_1x"),
+        (2u8, "bold_magnification_2x"),
+        (3u8, "bold_magnification_3x"),
+    ] {
+        let style = TextStyle {
+            bold: true,
+            ..style([scale, scale])
+        };
+        let mut bitmap = cell_bitmap(&painter, "Bold", &style, &profile);
+        painter.draw_cell_text(&mut bitmap, "Bold", &style, &profile, Point { x: 0, y: 0 });
+        insta::assert_snapshot!(name, art(&bitmap));
+    }
+}
+
+#[test]
+fn font_b_t_6_8_9() {
+    let profile = profile();
+    let painter = Painter::new().unwrap();
+    let style = face_style(Font::B, false);
+    let mut bitmap = cell_bitmap(&painter, "t 6 8 9", &style, &profile);
+    painter.draw_cell_text(
+        &mut bitmap,
+        "t 6 8 9",
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+    );
+    insta::assert_snapshot!("font_b_t_6_8_9", art(&bitmap));
+}
+
+#[test]
+fn latin_1_ink_stays_inside_the_cell_except_the_measured_bold_rows() {
+    let painter = Painter::new().unwrap();
+    let t88 = profile();
+    let tsp = by_id("TSP100IV").unwrap();
+    let coverage = latin_1();
+
+    for (profile, font, bold) in [
+        (&t88, Font::A, false),
+        (&t88, Font::B, false),
+        (&t88, Font::B, true),
+        (&tsp, Font::B, false),
+        (&tsp, Font::B, true),
+    ] {
+        let style = face_style(font, bold);
+        let cell = profile.cell(font);
+        for &character in &coverage {
+            let text = character.to_string();
+            let outside = outside_dots(&painter, &text, &style, profile);
+            assert!(
+                outside
+                    .iter()
+                    .all(|&(x, _)| x >= 0 && x < i64::from(cell.width)),
+                "{character:?} font {font:?} bold {bold} prints sideways outside its cell: {outside:?}"
+            );
+            assert!(
+                outside.is_empty(),
+                "{character:?} font {font:?} bold {bold} prints outside its cell: {outside:?}"
+            );
+        }
+    }
+
+    let bold = face_style(Font::A, true);
+    let cell = t88.cell(Font::A);
+    for &character in &coverage {
+        let text = character.to_string();
+        let outside = outside_dots(&painter, &text, &bold, &t88);
+        let expected_row = match character {
+            'Å' => Some(-1),
+            '¡' => Some(i64::from(cell.height)),
+            _ => None,
+        };
+        match expected_row {
+            Some(row) => {
+                assert_eq!(outside.len(), 4, "{character:?} in the bold {cell:?}");
+                assert!(
+                    outside.iter().all(|&(_, y)| y == row),
+                    "{character:?} prints outside the row {row}: {outside:?}"
+                );
+            }
+            None => assert!(
+                outside.is_empty(),
+                "{character:?} in the bold {cell:?} prints outside it: {outside:?}"
+            ),
+        }
+        assert!(
+            outside
+                .iter()
+                .all(|&(x, _)| (0..i64::from(cell.width)).contains(&x)),
+            "{character:?} prints sideways outside its cell: {outside:?}"
+        );
+    }
+}
+
+#[test]
+fn regular_text_never_clips_at_any_profile_cell_height() {
+    let painter = Painter::new().unwrap();
+    let mut profile = profile();
+    let coverage = latin_1();
+    let style = face_style(Font::A, false);
+    for height in 8..=64 {
+        for width in [7u16, 9, 12, 40] {
+            profile.fonts = vec![slipkit_core::profile::PrinterFont {
+                index: 0,
+                name: String::from("Font A"),
+                columns: 80,
+                cell_width: Some(width),
+                cell_height: Some(height),
+            }];
+            let cell = profile.cell(Font::A);
+            for &character in &coverage {
+                let text = character.to_string();
+                let outside = outside_dots(&painter, &text, &style, &profile);
+                assert!(
+                    outside
+                        .iter()
+                        .all(|&(x, y)| (0..i64::from(cell.width)).contains(&x)
+                            && (0..i64::from(cell.height)).contains(&y)),
+                    "{character:?} in a {cell:?} cell prints outside it: {outside:?}"
+                );
+            }
+        }
+    }
 }

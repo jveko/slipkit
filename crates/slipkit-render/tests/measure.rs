@@ -51,7 +51,7 @@ fn shaped_text_wraps_at_spaces_and_reserves_the_line_box() {
 
     let wrapped = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(60));
     assert_eq!(wrapped.lines, ["مرحبا", "بالعالم"]);
-    assert_eq!(wrapped.width, 39);
+    assert_eq!(wrapped.width, 43);
     assert_eq!(wrapped.line_height, 26);
     for line in &wrapped.lines {
         let width = painter
@@ -63,16 +63,16 @@ fn shaped_text_wraps_at_spaces_and_reserves_the_line_box() {
         );
     }
 
-    let joined = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(87));
+    let joined = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(96));
     assert_eq!(joined.lines, [ARABIC]);
-    assert_eq!(joined.width, 87);
+    assert_eq!(joined.width, 96);
 
-    let split = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(86));
+    let split = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(95));
     assert_eq!(split.lines, ["مرحبا", "بالعالم"]);
 
     let narrow = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(30));
     assert_eq!(narrow.lines, ["مرحبا", "بالعالم"]);
-    assert_eq!(narrow.width, 39);
+    assert_eq!(narrow.width, 43);
 }
 
 #[test]
@@ -104,15 +104,15 @@ fn fits_return_the_expected_lines() {
 
     let min = painter.measure_shaped(ARABIC, &style, &profile, TextFit::MinContent);
     assert_eq!(min.lines, ["بالعالم"]);
-    assert_eq!(min.width, 39);
+    assert_eq!(min.width, 43);
 
     let max = painter.measure_shaped(ARABIC, &style, &profile, TextFit::MaxContent);
     assert_eq!(max.lines, [ARABIC]);
-    assert_eq!(max.width, 87);
+    assert_eq!(max.width, 96);
 
     let definite = painter.measure_shaped(ARABIC, &style, &profile, TextFit::Width(80));
     assert_eq!(definite.lines, ["مرحبا", "بالعالم"]);
-    assert_eq!(definite.width, 39);
+    assert_eq!(definite.width, 43);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn magnification_scales_the_width_and_the_box() {
         ..style(Font::A)
     };
     let measured = painter.measure_shaped(ARABIC, &big, &profile, TextFit::MaxContent);
-    assert_eq!(measured.width, 173);
+    assert_eq!(measured.width, 192);
     assert_eq!(measured.line_height, 52);
 
     let small = TextStyle {
@@ -210,7 +210,7 @@ fn shaped_baseline_is_the_cell_baseline() {
     let t88 = profile();
     let t20 = by_id("TM-T20III").unwrap();
 
-    assert_eq!(painter.shaped_baseline(&style(Font::A), &t88, 26), 19);
+    assert_eq!(painter.shaped_baseline(&style(Font::A), &t88, 26), 20);
     assert_eq!(painter.shaped_baseline(&style(Font::B), &t88, 18), 13);
     assert_eq!(
         painter.shaped_baseline(&style(Font::A), &t88, 10),
@@ -220,7 +220,7 @@ fn shaped_baseline_is_the_cell_baseline() {
 
     for font in [Font::A, Font::B] {
         let style = style(font);
-        let cell = if font == Font::A { 19 } else { 13 };
+        let cell = if font == Font::A { 20 } else { 13 };
         assert_eq!(
             painter.shaped_baseline(&style, &t20, 34),
             cell,
@@ -261,7 +261,7 @@ fn ink_and_baseline_stay_inside_the_stride_box() {
             }
         }
     }
-    for (font, baseline) in [(Font::A, 19), (Font::B, 17)] {
+    for (font, baseline) in [(Font::A, 20), (Font::B, 17)] {
         assert_eq!(
             painter.shaped_baseline(&style(font), &tsp, 32),
             baseline,
@@ -275,13 +275,13 @@ fn ink_pins_match_the_full_font() {
     let painter = naskh();
     let profile = profile();
     let pins = [
-        (Font::A, HARAKAT, 14, 4),
+        (Font::A, HARAKAT, 15, 5),
         (Font::B, HARAKAT, 10, 3),
-        (Font::A, IN_WORD, 12, 8),
+        (Font::A, IN_WORD, 14, 10),
         (Font::B, IN_WORD, 9, 6),
-        (Font::A, BASMALA, 17, 6),
+        (Font::A, BASMALA, 20, 8),
         (Font::B, BASMALA, 12, 5),
-        (Font::A, MOUNTAINS, 13, 6),
+        (Font::A, MOUNTAINS, 14, 7),
         (Font::B, MOUNTAINS, 9, 5),
     ];
     for (font, text, above, below) in pins {
@@ -376,24 +376,24 @@ fn ink_counts_above_and_below_the_baseline_separately() {
     assert_eq!(
         full,
         ShapedInk {
-            above: 13,
-            below: 6,
+            above: 14,
+            below: 7,
             ..ShapedInk::default()
         }
     );
     assert_eq!(
         word,
         ShapedInk {
-            above: 13,
-            below: 4,
+            above: 14,
+            below: 5,
             ..ShapedInk::default()
         }
     );
     assert_eq!(
         marks,
         ShapedInk {
-            above: 14,
-            below: 4,
+            above: 15,
+            below: 5,
             ..ShapedInk::default()
         }
     );
@@ -415,7 +415,7 @@ fn the_draw_uses_the_cell_baseline() {
     let tall = painter.shaped_baseline(&style, &profile, 26);
     let cell = painter.shaped_baseline(&style, &profile, 24);
     assert_eq!(tall, cell, "the line box does not move the shaped baseline");
-    assert_eq!(cell, 19, "the shaped baseline is the cell baseline");
+    assert_eq!(cell, 20, "the shaped baseline is the cell baseline");
 
     let mut cell_bitmap = Bitmap::new(200, 60).unwrap();
     painter.draw_shaped_text(

@@ -34,6 +34,13 @@ M PLUS 1 Code
   Used for: the CJK text test fixture in
   crates/slipkit-render/testdata/.
 
+Noto Sans Thai
+  https://github.com/google/fonts/tree/main/ofl/notosansthai
+  Copyright 2022 The Noto Project Authors
+  Licensed under the SIL Open Font License, Version 1.1
+  Used for: the Thai text test fixture in
+  crates/slipkit-render/testdata/.
+
 Unicode Character Database
   https://www.unicode.org/Public/18.0.0/ucd/Scripts.txt
   Copyright 2026 Unicode, Inc.

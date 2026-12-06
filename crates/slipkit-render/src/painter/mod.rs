@@ -34,6 +34,8 @@ struct State {
     clusters: HashMap<ClusterKey, ShapedCluster>,
     baselines: HashMap<(u32, u16), i32>,
     wght_axes: HashMap<fontdb::ID, Option<(f32, f32)>>,
+    cell_px: HashMap<(u16, u16), f32>,
+    ink_heights: HashMap<u32, u16>,
 }
 
 /// A cluster cache key.
@@ -116,6 +118,9 @@ impl Bounds {
 
 /// The smallest alpha value that the draw prints as ink.
 const INK_ALPHA: u8 = 128;
+
+/// The printable Latin-1 characters the bundled faces print.
+const LATIN_1: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u{a0}¡¢£¤¥¦§¨©ª«¬\u{ad}®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ";
 
 /// How one glyph mask is scaled and inked.
 struct GlyphPen {
@@ -273,27 +278,128 @@ impl Painter {
                 clusters: HashMap::new(),
                 baselines: HashMap::new(),
                 wght_axes: HashMap::new(),
+                cell_px: HashMap::new(),
+                ink_heights: HashMap::new(),
             }),
         })
     }
 
     /// The pixel size that fits a cell.
     ///
-    /// The largest size whose regular ink fits the cell height. The clean-size
-    /// search arrives in the pixel-size change; the height factor holds here.
+    /// The largest whole size from 6 dots to the width bound whose regular
+    /// Latin-1 ink fits the cell height. The width bound is
+    /// `floor(cell width / advance ratio)`, the widest integer size at which
+    /// the cell still holds one character advance. A cell too short for any
+    /// size uses 6 dots.
     pub(crate) fn cell_px(&self, cell: Cell) -> f32 {
-        self.legacy_px(cell)
+        let key = (cell.width, cell.height);
+        if let Some(px) = self.state.borrow().cell_px.get(&key) {
+            return *px;
+        }
+        let width_px = {
+            let state = self.state.borrow();
+            (f32::from(cell.width) / state.advance_ratio).floor() as u16
+        };
+        let px = clean_px(|px| self.regular_ink_height(px), width_px, cell.height);
+        self.state.borrow_mut().cell_px.insert(key, px);
+        px
     }
 
     /// The pixel size the height factor gives a cell.
     ///
     /// It is `floor(cell width / advance ratio)` or three quarters of the cell
-    /// height, whichever is smaller, and never below 6 dots.
-    pub(crate) fn legacy_px(&self, cell: Cell) -> f32 {
-        let ratio = self.state.borrow().advance_ratio;
-        let by_width = f32::from(cell.width) / ratio;
-        let by_height = f32::from(cell.height) * 0.75;
-        by_width.min(by_height).floor().max(6.0)
+    /// height, whichever is smaller, and never below 6 dots. Shaped parts stop
+    /// their size search here.
+    pub(crate) fn height_factor_px(&self, cell: Cell) -> f32 {
+        let width_px = {
+            let state = self.state.borrow();
+            (f32::from(cell.width) / state.advance_ratio).floor()
+        };
+        let height_px = (f32::from(cell.height) * 0.75).floor();
+        width_px.min(height_px).max(6.0)
+    }
+
+    /// The printed Latin-1 height of the primary face at `px`, in cell rows.
+    ///
+    /// The value is the smallest cell height whose cell baseline prints every
+    /// Latin-1 dot of the coverage inside the cell. It counts the rows from
+    /// the top of the ink to its bottom plus the rows the cell baseline pushes
+    /// the ink down by. The measurement runs the shaping, raster and baseline
+    /// paths, not the cell grid, so [`Painter::cell_px`] can ask for it without
+    /// recursing. It is cached per pixel size.
+    fn regular_ink_height(&self, px: f32) -> u16 {
+        let key = px.to_bits();
+        if let Some(height) = self.state.borrow().ink_heights.get(&key) {
+            return *height;
+        }
+        let span = {
+            let mut state = self.state.borrow_mut();
+            let primary = state.primary.clone();
+            let lines = shape_lines(
+                &mut state.fonts,
+                &primary,
+                LATIN_1,
+                px,
+                px,
+                requested_weight(false),
+            );
+            let state = &mut *state;
+            let mut top: Option<i64> = None;
+            let mut bottom: Option<i64> = None;
+            for glyph in lines.iter().flat_map(|line| &line.glyphs) {
+                let Some(image) = state.cache.get_image(&mut state.fonts, glyph.cache_key) else {
+                    continue;
+                };
+                let (step, alpha_offset) = match image.content {
+                    SwashContent::Mask => (1, 0),
+                    SwashContent::Color | SwashContent::SubpixelMask => (4, 3),
+                };
+                let mask_width = image.placement.width as usize;
+                let mut first: Option<u32> = None;
+                let mut last: Option<u32> = None;
+                for row in 0..image.placement.height {
+                    for column in 0..image.placement.width {
+                        let pixel = row as usize * mask_width + column as usize;
+                        let Some(&alpha) = image.data.get(pixel * step + alpha_offset) else {
+                            continue;
+                        };
+                        if alpha < INK_ALPHA {
+                            continue;
+                        }
+                        first = Some(first.map_or(row, |value| value.min(row)));
+                        last = Some(last.map_or(row, |value| value.max(row)));
+                    }
+                }
+                let (Some(first), Some(last)) = (first, last) else {
+                    continue;
+                };
+                let base = i64::from(glyph.y) - i64::from(image.placement.top);
+                let glyph_top = base + i64::from(first);
+                let glyph_bottom = base + i64::from(last);
+                top = Some(top.map_or(glyph_top, |value| value.min(glyph_top)));
+                bottom = Some(bottom.map_or(glyph_bottom, |value| value.max(glyph_bottom)));
+            }
+            top.zip(bottom)
+        };
+        let Some((top, bottom)) = span else {
+            return 0;
+        };
+        let raw = bottom - top + 1;
+        let limit = u16::try_from((px * 2.0 + 8.0).ceil() as i64).unwrap_or(u16::MAX);
+        let mut height = raw;
+        let ink = loop {
+            let cell = u16::try_from(height).unwrap_or(u16::MAX);
+            let baseline = i64::from(self.primary_baseline(px, cell));
+            if baseline + top >= 0 && baseline + bottom < i64::from(cell) {
+                break cell;
+            }
+            if cell >= limit {
+                break u16::try_from(raw).unwrap_or(u16::MAX);
+            }
+            height += 1;
+        };
+        self.state.borrow_mut().ink_heights.insert(key, ink);
+        ink
     }
 
     /// Shapes one grapheme cluster at `px` and `weight`, caching the result.
@@ -514,6 +620,22 @@ fn shape_buffer(
     buffer
 }
 
+/// The largest whole size whose measured ink height fits `height`.
+///
+/// The search steps down from `width_px`, the width bound, one pixel at a
+/// time and stops at the first size whose `ink_height` is at most `height`.
+/// It returns 6 when no larger size fits.
+fn clean_px(ink_height: impl Fn(f32) -> u16, width_px: u16, height: u16) -> f32 {
+    let mut px = f32::from(width_px);
+    while px > 6.0 {
+        if ink_height(px) <= height {
+            return px;
+        }
+        px -= 1.0;
+    }
+    6.0
+}
+
 /// The advance of "M" at 100 px over 100, with a sane fallback.
 fn advance_ratio(fonts: &mut FontSystem, primary: &FaceRef) -> f32 {
     let ratio = shape_text(fonts, primary, "M", 100.0, 100.0, requested_weight(false))
@@ -562,12 +684,22 @@ fn dot(value: i64) -> i32 {
 mod tests {
     use cosmic_text::fontdb::Weight;
 
-    use super::requested_weight;
+    use super::{clean_px, requested_weight};
 
     #[test]
     fn the_requested_weights_are_four_hundred_and_seven_hundred() {
         assert_eq!(requested_weight(false), Weight(400));
         assert_eq!(requested_weight(true), Weight(700));
+    }
+
+    #[test]
+    fn clean_px_takes_the_largest_size_that_fits() {
+        let ink_height = |px: f32| (px * 1.2).ceil() as u16;
+        assert_eq!(clean_px(ink_height, 30, 24), 20.0);
+        assert_eq!(clean_px(ink_height, 30, 17), 14.0);
+        assert_eq!(clean_px(ink_height, 30, 28), 23.0);
+        assert_eq!(clean_px(ink_height, 30, 8), 6.0);
+        assert_eq!(clean_px(ink_height, 30, 7), 6.0);
     }
 }
 
@@ -576,14 +708,13 @@ mod bundled_face_tests {
     use std::sync::Arc;
 
     use cosmic_text::fontdb::{Family, Query, Source, Stretch, Style, Weight};
-
     use slipkit_core::profile::Cell;
 
     use super::Painter;
     use super::fonts::bundled_db_with;
 
     #[test]
-    fn legacy_px_pins_the_height_factor_sizes() {
+    fn height_factor_px_pins_the_height_factor_sizes() {
         let painter = Painter::new().unwrap();
         let pins = [
             (12, 24, 18.0),
@@ -592,11 +723,74 @@ mod bundled_face_tests {
             (16, 16, 12.0),
             (19, 19, 14.0),
             (5, 8, 6.0),
+            (5, 5, 6.0),
+            (10, 100, 16.0),
+            (13, 100, 21.0),
         ];
         for (width, height, expected) in pins {
             let cell = Cell { width, height };
-            assert_eq!(painter.legacy_px(cell), expected, "{cell:?}");
+            assert_eq!(painter.height_factor_px(cell), expected, "{cell:?}");
         }
+    }
+
+    #[test]
+    fn cell_px_pins_the_bundled_sizes() {
+        let painter = Painter::new().unwrap();
+        let pins = [
+            (
+                Cell {
+                    width: 12,
+                    height: 24,
+                },
+                20.0,
+            ),
+            (
+                Cell {
+                    width: 9,
+                    height: 17,
+                },
+                12.0,
+            ),
+            (
+                Cell {
+                    width: 9,
+                    height: 24,
+                },
+                14.0,
+            ),
+            (
+                Cell {
+                    width: 16,
+                    height: 16,
+                },
+                11.0,
+            ),
+            (
+                Cell {
+                    width: 19,
+                    height: 19,
+                },
+                15.0,
+            ),
+            (
+                Cell {
+                    width: 13,
+                    height: 24,
+                },
+                20.0,
+            ),
+        ];
+        for (cell, expected) in pins {
+            assert_eq!(painter.cell_px(cell), expected, "{cell:?}");
+        }
+        assert!(
+            painter.regular_ink_height(20.0) <= 24,
+            "twenty pixels fit a twenty-four dot cell"
+        );
+        assert!(
+            painter.regular_ink_height(21.0) > 24,
+            "twenty-one pixels do not"
+        );
     }
 
     #[test]

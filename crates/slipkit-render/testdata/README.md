@@ -74,3 +74,17 @@ python3 -m fontTools.subset MPLUS1Code-Regular.otf \
 
 `SOURCE_DATE_EPOCH=0` fixes the `head.modified` field, so the subset command reproduces the
 sha256 above.
+
+## Thai text
+
+`noto-sans-thai.ttf` is a test fixture for Thai shaped text and for the sweep
+over Thai documents.
+
+- Source: Noto Sans Thai variable, axes `wdth` and `wght`, from google/fonts at
+  commit `64fcce14ed3e59cb68c3d225c016c738923ff0dc`
+  (`https://github.com/google/fonts/raw/64fcce14ed3e59cb68c3d225c016c738923ff0dc/ofl/notosansthai/NotoSansThai%5Bwdth,wght%5D.ttf`).
+- sha256: `5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8`.
+- Size: 218652 bytes. The tests set the regular weight, so the variable
+  instances they shape are deterministic.
+- License: SIL Open Font License 1.1, `OFL-NotoSansThai.txt` in this directory.
+  Copyright 2022 The Noto Project Authors.
