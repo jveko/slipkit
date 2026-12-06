@@ -18,7 +18,7 @@ use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode
 use slipkit_core::{Document, Error, Node, RenderMode, to_ops_with};
 
 /// A 100x50 PNG.
-const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAAoElEQVR42mNgYGJl5+LhFxIRl5SRU1RR09TWMzA2s7C2dXBy9fDy9Q8KDY+KiU9MSc/MySssLqusrmtobu3o7p0waer0WXPnL1qyfNWa9Ru3bNu5Z9/Bw8dOnD534fLVG7fuPnj09PmrN+8/ffn+889/hlFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtYQ0SwBTq7FkZq8o7wAAAABJRU5ErkJggg==";
+const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
 
 fn tm_t20iii() -> Profile {
     profile::by_id("TM-T20III").unwrap()

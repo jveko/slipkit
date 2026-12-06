@@ -117,7 +117,7 @@ mod tests {
     use proptest::prelude::Strategy;
     use proptest::proptest;
 
-    const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAAoElEQVR42mNgYGJl5+LhFxIRl5SRU1RR09TWMzA2s7C2dXBy9fDy9Q8KDY+KiU9MSc/MySssLqusrmtobu3o7p0waer0WXPnL1qyfNWa9Ru3bNu5Z9/Bw8dOnD534fLVG7fuPnj09PmrN+8/ffn+889/hlFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtWTUklFLRi0ZtYQ0SwBTq7FkZq8o7wAAAABJRU5ErkJggg==";
+    const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
 
     #[test]
     fn png_dimensions_come_from_the_ihdr() {
