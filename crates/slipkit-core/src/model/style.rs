@@ -138,6 +138,11 @@ pub enum Font {
 ///
 /// In JSON: a number of dots (`384`), a percentage of the parent (`"50%"`),
 /// or a number of characters in the current font (`"12ch"`).
+///
+/// Spellings are canonical. A percentage is a whole number from 0 to 100
+/// without a sign or leading zeros. A character count is a whole number that
+/// fits a `u16`, also without a sign or leading zeros. A dot count is a JSON
+/// integer from 0 to 65,535.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Length {
@@ -189,16 +194,30 @@ impl Visitor<'_> for LengthVisitor {
     fn visit_str<E: de::Error>(self, value: &str) -> Result<Length, E> {
         let invalid = || E::invalid_value(de::Unexpected::Str(value), &self);
         if let Some(number) = value.strip_suffix('%') {
-            match number.parse::<u8>() {
-                Ok(percent) if percent <= 100 => Ok(Length::Percent(percent)),
+            match parse_canonical_u16(number).and_then(|percent| u8::try_from(percent).ok()) {
+                Some(percent) if percent <= 100 => Ok(Length::Percent(percent)),
                 _ => Err(invalid()),
             }
         } else if let Some(number) = value.strip_suffix("ch") {
-            number.parse().map(Length::Chars).map_err(|_| invalid())
+            parse_canonical_u16(number)
+                .map(Length::Chars)
+                .ok_or_else(invalid)
         } else {
             Err(invalid())
         }
     }
+}
+
+/// Parses a canonical unsigned decimal: ASCII digits only, no leading zero
+/// unless the value is exactly `"0"`, and a value that fits a `u16`.
+fn parse_canonical_u16(number: &str) -> Option<u16> {
+    if number.is_empty()
+        || (number.len() > 1 && number.starts_with('0'))
+        || !number.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    number.parse().ok()
 }
 
 #[cfg(feature = "schema")]
@@ -212,8 +231,8 @@ impl schemars::JsonSchema for Length {
             "description": "A distance on paper: dots, a percentage of the parent, or characters of the current font.",
             "oneOf": [
                 { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Printer dots" },
-                { "type": "string", "pattern": "^(100|[1-9]?[0-9])%$", "description": "Percentage of the parent, e.g. \"50%\"" },
-                { "type": "string", "pattern": "^[0-9]+ch$", "description": "Character cells, e.g. \"12ch\"" }
+                { "type": "string", "pattern": "^(0|[1-9][0-9]?|100)%$", "description": "Percentage of the parent, e.g. \"50%\"" },
+                { "type": "string", "pattern": "^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])ch$", "description": "Character cells, e.g. \"12ch\"" }
             ]
         })
     }

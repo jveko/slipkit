@@ -108,9 +108,20 @@ fn unknown_fields_are_rejected() {
 fn length_accepts_dots_percent_and_chars() {
     let cases = [
         ("384", Length::Dots(384)),
+        (r#""0%""#, Length::Percent(0)),
+        (r#""9%""#, Length::Percent(9)),
         (r#""50%""#, Length::Percent(50)),
         (r#""100%""#, Length::Percent(100)),
+        (r#""0ch""#, Length::Chars(0)),
+        (r#""1ch""#, Length::Chars(1)),
         (r#""12ch""#, Length::Chars(12)),
+        (r#""9999ch""#, Length::Chars(9_999)),
+        (r#""50000ch""#, Length::Chars(50_000)),
+        (r#""60000ch""#, Length::Chars(60_000)),
+        (r#""64999ch""#, Length::Chars(64_999)),
+        (r#""65499ch""#, Length::Chars(65_499)),
+        (r#""65529ch""#, Length::Chars(65_529)),
+        (r#""65535ch""#, Length::Chars(65_535)),
     ];
     for (json, expected) in cases {
         let parsed: Length = serde_json::from_str(json).unwrap();
@@ -121,10 +132,65 @@ fn length_accepts_dots_percent_and_chars() {
 
 #[test]
 fn length_rejects_bad_values() {
-    for json in [r#""101%""#, "-1", "70000", r#""12px""#, r#""%""#, "1.5"] {
+    for json in [
+        r#""101%""#,
+        "-1",
+        "70000",
+        r#""12px""#,
+        r#""%""#,
+        "1.5",
+        r#""+50%""#,
+        r#""050%""#,
+        r#""0100%""#,
+        r#""00%""#,
+        r#""+12ch""#,
+        r#""012ch""#,
+        r#""00012ch""#,
+        r#""65536ch""#,
+        r#""70000ch""#,
+        r#""99999ch""#,
+        r#""50""#,
+        r#""ch""#,
+        r#""50 %""#,
+        r#""50%ch""#,
+        r#""12CH""#,
+        r#""""#,
+    ] {
         assert!(
             serde_json::from_str::<Length>(json).is_err(),
             "should reject: {json}"
+        );
+    }
+}
+
+#[test]
+fn length_round_trips_canonical_spellings() {
+    for case in [
+        "0%", "9%", "50%", "100%", "0ch", "1ch", "12ch", "9999ch", "50000ch", "60000ch", "64999ch",
+        "65499ch", "65529ch", "65535ch",
+    ] {
+        let value: Length = serde_json::from_value(serde_json::Value::String(case.into())).unwrap();
+        assert_eq!(
+            serde_json::to_value(value).unwrap(),
+            serde_json::Value::String(case.into())
+        );
+    }
+    for dots in [0u64, 384, 65_535] {
+        let value: Length = serde_json::from_value(dots.into()).unwrap();
+        assert_eq!(
+            serde_json::to_value(value).unwrap(),
+            serde_json::Value::from(dots)
+        );
+    }
+}
+
+#[test]
+fn length_rejects_integral_floats_the_schema_integer_branch_allows() {
+    for json in ["384.0", "1e2", "-0"] {
+        let value: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert!(
+            serde_json::from_value::<Length>(value.clone()).is_err(),
+            "should reject: {value}"
         );
     }
 }
