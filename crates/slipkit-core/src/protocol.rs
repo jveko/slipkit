@@ -1,14 +1,16 @@
 //! Protocol-neutral print operations and the printer command languages that
 //! serialize them.
 //!
-//! Each protocol module has an `encode` and a `decode` over the same command
-//! definitions. Decoding the encoded bytes gives the operations back, with
-//! adjacent text joined into one [`Op::Text`] and empty text dropped.
-//! [`Op::Unknown`] is the exception: its raw bytes may decode as known
-//! commands. Decoders rebuild operations from printer bytes, so a caller can
-//! inspect or preview the output.
+//! [`escpos`] has an encoder and a decoder over the same command definitions.
+//! [`starprnt`] has an encoder only. Encoding turns operations into printer
+//! bytes. Decoding the encoded bytes gives the operations back, with adjacent
+//! text joined into one [`Op::Text`] and empty text dropped. [`Op::Unknown`] is
+//! the exception: its raw bytes may decode as known commands. Decoders rebuild
+//! operations from printer bytes, so a caller can inspect or preview the
+//! output.
 
 pub mod escpos;
+pub mod starprnt;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -45,14 +47,16 @@ pub enum Op {
     Init,
     /// Selects or cancels multi-byte (Kanji) character mode.
     ///
-    /// `true` sends `FS &` and `false` sends `FS .`. Lowering sends `false`
-    /// after [`Op::Init`] so single-byte text is not read as half a double-byte
-    /// character. Printers without multi-byte support ignore the command.
+    /// `true` enables multi-byte mode and `false` cancels it. Lowering sends
+    /// `false` after [`Op::Init`] so single-byte text is not read as half a
+    /// double-byte character. Printers without multi-byte support ignore the
+    /// command.
     KanjiMode(bool),
     /// Selects an international character set for bytes 0x23 to 0x7E.
     ///
-    /// `n` is sent as `ESC R n`. Lowering sends `0` (USA) after [`Op::Init`] so
-    /// the profile's single-byte code pages map as their tables say.
+    /// The set replaces the national glyphs those bytes print. Lowering sends
+    /// `0` (USA) after [`Op::Init`] so the profile's single-byte code pages
+    /// map as their tables say.
     InternationalCharacterSet(u8),
     /// Sets the size of one motion unit.
     ///
@@ -73,7 +77,10 @@ pub enum Op {
     Underline(bool),
     /// Turns white-on-black on or off.
     Invert(bool),
-    /// Sets character magnification, each 1 to 8.
+    /// Sets character magnification.
+    ///
+    /// Values start at 1. A printer profile reports the largest magnification
+    /// its printer accepts.
     Size {
         /// Horizontal magnification.
         width: u8,
