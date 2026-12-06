@@ -1596,3 +1596,16 @@ fn a_column_of_2100_lines_places_every_line() {
     assert_eq!(*ys.last().unwrap(), 2099 * 34);
     assert_eq!(laid.height, 2100 * 34);
 }
+
+#[test]
+fn a_layout_below_the_exact_height_limit_keeps_the_value() {
+    let children = (0..256).map(|_| text("x")).collect();
+    let doc = Document::new(Node::Column(Container {
+        style: Style {
+            gap: Some(Length::Dots(65_535)),
+            ..Default::default()
+        },
+        children,
+    }));
+    assert_eq!(layout(&doc, &tm_t20iii()).height, 16_720_129);
+}

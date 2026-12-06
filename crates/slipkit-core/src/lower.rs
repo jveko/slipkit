@@ -190,8 +190,8 @@ struct Run {
 /// # Errors
 ///
 /// Returns [`Error::Invalid`] or [`Error::Schema`] when validation fails.
-/// Returns [`Error::Render`] when the document is taller than 16,777,216 dots,
-/// the limit the layout places exactly.
+/// Returns [`Error::Render`] when the document is taller than
+/// [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly.
 /// Returns [`Error::Unsupported`] when the mode is [`RenderMode::Raster`],
 /// when its dpi is outside 1 to 255, the range of [`Op::MotionUnits`], or
 /// when a band cannot be printed with the native commands. Examples are mixed
@@ -253,8 +253,8 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 /// Returns the validation errors of [`to_ops`], plus [`Error::Invalid`] with
 /// the node path and field when the rasterizer reports that a part cannot be
 /// drawn, and [`Error::Render`] when it cannot draw at all. A document taller
-/// than 16,777,216 dots, the limit the layout places exactly, is a render
-/// error. A band that needs raster output and a profile without raster
+/// than [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly, is
+/// a render error. A band that needs raster output and a profile without raster
 /// graphics also fail with [`Error::Unsupported`].
 ///
 /// # Examples
@@ -508,14 +508,14 @@ fn lower(
 /// # Errors
 ///
 /// Returns the same errors as [`to_ops`], plus the encoder errors of
-/// [`crate::protocol::encode`]. A document taller than 16,777,216 dots, the
-/// limit the layout places exactly, is a render error. Both encoders return
-/// [`Error::Unsupported`]
-/// when an operation needs a capability the profile does not report or a value
-/// does not fit its command. The StarPRNT encoder also needs a 203 dpi profile
-/// and reports `StarPRNT needs 203 dpi, got {dpi}` for any other resolution
-/// from 1 to 255, because above 255 the motion-unit command fails first. A
-/// profile that omits a resolution counts as 203 dpi.
+/// [`crate::protocol::encode`]. A document taller than
+/// [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly, is a
+/// render error. Both encoders return [`Error::Unsupported`] when an operation
+/// needs a capability the profile does not report or a value does not fit its
+/// command. The StarPRNT encoder also needs a 203 dpi profile and reports
+/// `StarPRNT needs 203 dpi, got {dpi}` for any other resolution from 1 to 255,
+/// because above 255 the motion-unit command fails first. A profile that omits
+/// a resolution counts as 203 dpi.
 ///
 /// # Examples
 ///
@@ -549,23 +549,16 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
     crate::protocol::encode(&ops, profile)
 }
 
-/// The largest content height the layout places exactly, in dots.
-///
-/// Taffy stores coordinates as `f32` and rounds to whole dots. Above this
-/// limit consecutive dots merge, so lowering rejects a taller layout instead of
-/// printing a wrong page.
-const MAX_DOTS: u32 = 1 << 24;
-
-/// Rejects a layout taller than [`MAX_DOTS`].
+/// Rejects a layout taller than [`MAX_DOTS`](layout::MAX_DOTS).
 ///
 /// `height` is the layout height and `bottoms` is each leaf's bottom edge. The
 /// comparison uses `u64`, so a saturated `u32` value cannot wrap.
 fn check_height(height: u32, bottoms: impl Iterator<Item = u64>) -> Result<(), Error> {
     let required = bottoms.fold(u64::from(height), u64::max);
-    if required > u64::from(MAX_DOTS) {
+    if required > u64::from(layout::MAX_DOTS) {
         return Err(Error::Render(format!(
             "the document is {required} dots tall, the limit is {} dots",
-            MAX_DOTS
+            layout::MAX_DOTS
         )));
     }
     Ok(())

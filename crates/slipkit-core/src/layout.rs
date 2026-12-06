@@ -49,6 +49,13 @@ use unicode_width::UnicodeWidthStr;
 use crate::Profile;
 use crate::model::{AlignItems, Document, Node};
 
+/// The largest content height the layout places exactly, in dots.
+///
+/// This is 16,777,216 dots (2^24), about 2.1 km of paper at 203 dpi. The
+/// layout arithmetic loses single-dot precision above it, so the print entry
+/// points reject a taller result instead of placing it wrongly.
+pub const MAX_DOTS: u32 = 1 << 24;
+
 /// Returns the number of character cells `text` occupies on the printer grid.
 ///
 /// A cell is one character slot of a font. CJK characters take two cells.
@@ -153,6 +160,10 @@ pub struct Layout<'a> {
     /// Native grid width in dots, the implicit root column.
     pub width: u16,
     /// Total content height in dots.
+    ///
+    /// Up to [`MAX_DOTS`] the height is exact. Above it the layout arithmetic
+    /// loses single-dot precision, so the value is approximate and the print
+    /// entry points reject the document.
     pub height: u32,
     /// Every leaf in document order (depth-first, parents before children).
     /// Control nodes are included with a zero-size box.
@@ -286,6 +297,11 @@ enum Entry<'a> {
 /// Coordinates are absolute printer dots. Text is wrapped at the final box
 /// width, and control nodes become zero-size leaves in document order.
 ///
+/// The layout is exact up to [`MAX_DOTS`] dots. A taller document is still
+/// laid out and returned with its computed height, which is no longer exact.
+/// The print entry points reject a document above the limit instead of
+/// printing it.
+///
 /// Text in a script that needs shaping is measured by display cells, like
 /// every other text. Use [`layout_with`] to measure it with shaped widths.
 ///
@@ -344,6 +360,11 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
 ///
 /// Text without shaped characters is measured by display cells and never
 /// reaches the measurer.
+///
+/// The layout is exact up to [`MAX_DOTS`] dots. A taller document is still
+/// laid out and returned with its computed height, which is no longer exact.
+/// The print entry points reject a document above the limit instead of
+/// printing it.
 ///
 /// # Examples
 ///
@@ -733,8 +754,18 @@ fn round_width(value: f32) -> u16 {
 ///
 /// The conversion stops at `u32::MAX` rather than at the exactness limit, so a
 /// height above that limit stays visible to the check in the lowering step.
+///
+/// The fraction is compared after truncation. Adding 0.5 first would round an
+/// odd integer near 2^24 up by one dot, inside the range that is meant to be
+/// exact.
 fn round_height(value: f32) -> u32 {
-    (value.max(0.0) + 0.5) as u32
+    let value = value.max(0.0);
+    let whole = value as u32;
+    if value - whole as f32 >= 0.5 {
+        whole.saturating_add(1)
+    } else {
+        whole
+    }
 }
 
 /// Clamps a signed absolute x to `0..=u16::MAX`.
@@ -762,5 +793,20 @@ mod tests {
     #[test]
     fn a_height_above_the_exact_limit_is_not_flattened() {
         assert_eq!(round_height(17_000_000.0), 17_000_000);
+    }
+
+    #[test]
+    fn a_height_in_the_exact_range_keeps_its_value() {
+        // Odd integers near 2^24 are still exact, so adding 0.5 first would
+        // round them up by one dot.
+        assert_eq!(round_height(8_388_609.0), 8_388_609);
+        assert_eq!(round_height(16_777_215.0), 16_777_215);
+    }
+
+    #[test]
+    fn a_partial_dot_height_rounds_to_the_nearest_dot() {
+        assert_eq!(round_height(30.5), 31);
+        assert_eq!(round_height(30.25), 30);
+        assert_eq!(round_height(1e30), u32::MAX);
     }
 }

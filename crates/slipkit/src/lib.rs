@@ -249,6 +249,10 @@ pub fn encode_with(
 /// The bundled font is used. Use [`preview_with`] to draw with a painter that
 /// has other fonts registered. Nothing is sent to a printer.
 ///
+/// A document from 65,536 up to
+/// [`MAX_DOTS`](slipkit_core::layout::MAX_DOTS) dots encodes correctly, but the
+/// preview fails because the page bitmap is at most 65,535 dots tall.
+///
 /// # Errors
 ///
 /// Returns the errors of [`encode`] when the document cannot be printed,
@@ -284,6 +288,10 @@ pub fn preview(document: &Document, profile: &Profile) -> Result<Vec<u8>, Error>
 /// fonts.
 ///
 /// Nothing is sent to a printer.
+///
+/// A document from 65,536 up to
+/// [`MAX_DOTS`](slipkit_core::layout::MAX_DOTS) dots encodes correctly, but the
+/// preview fails because the page bitmap is at most 65,535 dots tall.
 ///
 /// # Errors
 ///
