@@ -148,6 +148,43 @@ fn atkinson_gradient_snapshot() {
     insta::assert_snapshot!("atkinson_gradient", art(&bitmap));
 }
 
+/// Draws a uniform image of the given luma and returns the number of black
+/// dots.
+fn uniform_ink(value: u8, dither: Dither) -> usize {
+    let painter = painter();
+    let size = Size {
+        width: 2,
+        height: 2,
+    };
+    let gray = GrayImage::from_pixel(2, 2, Luma([value]));
+    let mut bitmap = Bitmap::new(8, 8).unwrap();
+    painter
+        .draw_image(
+            &mut bitmap,
+            &png_bytes(&gray),
+            size,
+            dither,
+            Point { x: 0, y: 0 },
+        )
+        .unwrap();
+    ink(&bitmap)
+}
+
+#[test]
+fn a_near_black_image_prints_solid() {
+    assert_eq!(uniform_ink(20, Dither::FloydSteinberg), 4);
+}
+
+#[test]
+fn a_near_white_image_prints_nothing() {
+    assert_eq!(uniform_ink(230, Dither::FloydSteinberg), 0);
+}
+
+#[test]
+fn a_mid_gray_crosses_the_threshold_after_levels() {
+    assert_eq!(uniform_ink(128, Dither::Threshold), 4);
+}
+
 #[test]
 fn transparency_composites_on_white() {
     let painter = painter();

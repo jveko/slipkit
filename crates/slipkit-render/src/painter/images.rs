@@ -24,12 +24,20 @@ const MAX_RESIZE_DOTS: u64 = 4_000_000;
 /// The luma cut-off of the threshold dither, from 0 to 255.
 const THRESHOLD: i32 = 128;
 
+/// The luma at and below which the levels clip prints black.
+const LOW: i32 = 40;
+
+/// The luma at and above which the levels clip prints white.
+const HIGH: i32 = 216;
+
 impl Painter {
     /// Draws a PNG or JPEG image, dithered to black and white.
     ///
     /// The image is resized to `size`. Transparent pixels print as white
-    /// paper. Dots outside `target` are clipped, so a negative `at` draws the
-    /// visible part. The returned size is the requested `size`.
+    /// paper. Luma at or below 40 prints black, luma at or above 216 prints
+    /// white, and the range between is stretched across the full scale before
+    /// dithering. Dots outside `target` are clipped, so a negative `at` draws
+    /// the visible part. The returned size is the requested `size`.
     ///
     /// # Errors
     ///
@@ -95,6 +103,7 @@ impl Painter {
         } else {
             image::imageops::resize(&gray, size.width, size.height, FilterType::Triangle)
         };
+        let gray = levels(&gray);
         let bounds = Bounds::of_bitmap(target);
         match dither {
             Dither::Threshold => threshold(target, bounds, at, &gray),
@@ -129,6 +138,19 @@ fn luma_on_white(image: DynamicImage) -> GrayImage {
         let alpha = u32::from(alpha);
         let mix = (u32::from(value) * alpha + 255 * (255 - alpha)) / 255;
         Luma([mix as u8])
+    })
+}
+
+/// Stretches luma so the dither works on the full contrast range.
+///
+/// Luma at or below `LOW` becomes 0, luma at or above `HIGH` becomes 255,
+/// and the range between maps linearly across the full 0 to 255 scale.
+fn levels(gray: &GrayImage) -> GrayImage {
+    let range = HIGH - LOW;
+    GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
+        let value = i32::from(gray.get_pixel(x, y).0[0]);
+        let mapped = ((value - LOW) * 255 / range).clamp(0, 255);
+        Luma([mapped as u8])
     })
 }
 
@@ -227,5 +249,25 @@ fn atkinson(target: &mut Bitmap, bounds: Bounds, at: Point, gray: &GrayImage) {
         std::mem::swap(&mut current, &mut next);
         std::mem::swap(&mut next, &mut after);
         after.fill(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use image::{GrayImage, Luma};
+
+    /// The luma the levels clip maps to the given dot value.
+    fn mapped(value: u8) -> u8 {
+        super::levels(&GrayImage::from_pixel(1, 1, Luma([value])))
+            .get_pixel(0, 0)
+            .0[0]
+    }
+
+    #[test]
+    fn the_levels_mapping_is_pinned() {
+        assert_eq!(mapped(40), 0);
+        assert_eq!(mapped(216), 255);
+        assert_eq!(mapped(128), 127);
+        assert_eq!(mapped(129), 128);
     }
 }
