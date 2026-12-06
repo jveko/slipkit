@@ -1635,3 +1635,37 @@ fn a_no_break_space_keeps_its_real_byte() {
         slipkit_core::protocol::encode(&words, &profile::by_id("TM-T88V").unwrap()).unwrap();
     assert!(bytes.contains(&0xFF), "CP437 holds U+00A0 at 0xFF");
 }
+
+#[test]
+fn right_aligned_price_rows_share_the_same_padding() {
+    let name = "N".repeat(38);
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+            {{"type":"row","children":[
+                {{"type":"text","content":"{name}","style":{{"flex_grow":1}}}},
+                {{"type":"text","content":"56.000","style":{{"width":"10ch","align":"right"}}}}
+            ]}},
+            {{"type":"row","style":{{"gap":4}},"children":[
+                {{"type":"text","content":"{name}","style":{{"flex_grow":1}}}},
+                {{"type":"text","content":"56.000","style":{{"width":"10ch","align":"right"}}}}
+            ]}}
+        ]}}}}"#
+    );
+    let profile = profile::by_id("TM-T20III").unwrap();
+    let ops = to_ops(&document(&json), &profile, RenderMode::Auto).unwrap();
+    let mut paddings = Vec::new();
+    for (index, op) in ops.iter().enumerate() {
+        if op == &Op::Text("56.000".into()) {
+            match &ops[index - 1] {
+                Op::Text(spaces) => paddings.push(spaces.clone()),
+                other => panic!("expected padding before the price, got {other:?}"),
+            }
+        }
+    }
+    assert_eq!(paddings.len(), 2, "one price per row");
+    assert!(
+        paddings.iter().all(|run| run.chars().all(|c| c == ' ')),
+        "the padding holds only spaces: {paddings:?}"
+    );
+    assert_eq!(paddings[0], paddings[1], "one row pads the price less");
+}

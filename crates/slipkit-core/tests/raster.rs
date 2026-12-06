@@ -1931,3 +1931,159 @@ fn a_tall_image_is_a_render_error() {
         other => panic!("expected Render, got {other:?}"),
     }
 }
+
+/// A row with a grown item name and a right-aligned ten-cell price.
+fn price_row(name: &str, gap: bool) -> String {
+    let style = if gap { r#","style":{"gap":4}"# } else { "" };
+    format!(
+        r#"{{"type":"row"{style},"children":[
+            {{"type":"text","content":"{name}","style":{{"flex_grow":1}}}},
+            {{"type":"text","content":"56.000","style":{{"width":"10ch","align":"right"}}}}
+        ]}}"#
+    )
+}
+
+#[test]
+fn the_price_column_keeps_one_right_edge() {
+    // A 38-cell name fills the row beside the ten-cell price. The four-dot
+    // gap shrinks the price box to 116 dots and its floored cell count to
+    // nine, so a placement from the left edge lands one cell short.
+    let name = "N".repeat(38);
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[{},{}]}}}}"#,
+        price_row(&name, false),
+        price_row(&name, true)
+    );
+    let profile = tm_t20iii();
+    let stub = Stub::new();
+    let document = document(&json);
+    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+
+    let cell_width = u32::from(profile.cell(Font::A).width);
+    let grid_cells = u32::from(profile.media.width_dots.unwrap()) / cell_width;
+    let mut endings = Vec::new();
+    for band in stub.bands() {
+        for part in band.parts {
+            if let Part::Text { text, x, width, .. } = part
+                && text == "56.000"
+            {
+                endings.push(u32::from(x) + u32::from(width));
+            }
+        }
+    }
+    assert_eq!(endings.len(), 2, "one price per row: {endings:?}");
+    assert!(
+        endings.iter().all(|&end| end == grid_cells * cell_width),
+        "the prices end at {endings:?}, not at the grid edge {}",
+        grid_cells * cell_width
+    );
+}
+
+#[test]
+fn a_right_aligned_box_that_would_cross_its_left_edge_is_a_grid_error() {
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"justify":"end","font":"b"},"children":[
+        {"type":"text","content":"1234567","style":{"width":64,"align":"right"}}
+    ]}}"#;
+    let profile = profile::by_id("generic-58mm").unwrap();
+    match error_of(json, &profile) {
+        Error::Unsupported(message) => {
+            assert_eq!(message, "a text line is wider than the print grid");
+        }
+        other => panic!("expected the grid error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_sub_cell_right_aligned_box_prints_at_the_left_cell() {
+    let json = r#"{"schema":1,"root":{"type":"column","style":{"padding":6},"children":[
+        {"type":"text","content":"x","style":{"width":1,"align":"right"}}
+    ]}}"#;
+    let profile = profile::by_id("generic-58mm").unwrap();
+    let stub = Stub::new();
+    let document = document(json);
+    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    let bands = stub.bands();
+    match &bands[0].parts[0] {
+        Part::Text { x, width, .. } => {
+            assert_eq!((*x, *width), (12, 12), "the box prints at cell 1");
+        }
+        other => panic!("expected a text part, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_right_aligned_edge_between_cells_uses_the_nearest_cell() {
+    // Width 126 ends between cells 10 and 11 and rounds to 11.
+    let json = r#"{"schema":1,"root":{"type":"text","content":"x","style":{"width":126,"align":"right"}}}"#;
+    let profile = tm_t20iii();
+    let stub = Stub::new();
+    let document = document(json);
+    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    let bands = stub.bands();
+    match &bands[0].parts[0] {
+        Part::Text { x, width, .. } => {
+            assert_eq!(
+                u32::from(*x) + u32::from(*width),
+                11 * 12,
+                "the line ends on cell 11"
+            );
+        }
+        other => panic!("expected a text part, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_exact_fit_right_alignment_is_unchanged() {
+    // The box right edge is cell 10. The line starts at cell 4 and ends
+    // there, as the left-edge rule already did.
+    let json = r#"{"schema":1,"root":{"type":"text","content":"56.000","style":{"width":120,"align":"right"}}}"#;
+    let profile = tm_t20iii();
+    let stub = Stub::new();
+    let document = document(json);
+    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    let bands = stub.bands();
+    match &bands[0].parts[0] {
+        Part::Text { x, width, .. } => {
+            assert_eq!((*x, *width), (48, 72), "the line fills cells 4 through 9");
+        }
+        other => panic!("expected a text part, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_clamped_right_edge_that_fits_prints() {
+    // Font B puts 42 cells on the 384-dot grid. The box right edge rounds
+    // to cell 43, which the clamp holds at cell 42 in cell 37.
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"justify":"end","font":"b"},"children":[
+        {"type":"text","content":"12345","style":{"width":84,"align":"right"}}
+    ]}}"#;
+    let profile = profile::by_id("generic-58mm").unwrap();
+    let stub = Stub::new();
+    let document = document(json);
+    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    let bands = stub.bands();
+    match &bands[0].parts[0] {
+        Part::Text { x, width, .. } => {
+            assert_eq!(
+                (u32::from(*x), u32::from(*x) + u32::from(*width)),
+                (333, 378),
+                "the price prints at cells 37 through 41"
+            );
+        }
+        other => panic!("expected a text part, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_right_aligned_line_wider_than_the_grid_is_a_grid_error() {
+    let text = "x".repeat(60);
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":720,"align":"right","wrap":false}}}}}}"#
+    );
+    match error_of(&json, &tm_t20iii()) {
+        Error::Unsupported(message) => {
+            assert_eq!(message, "a text line is wider than the print grid");
+        }
+        other => panic!("expected the grid error, got {other:?}"),
+    }
+}

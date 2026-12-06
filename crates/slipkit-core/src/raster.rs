@@ -302,10 +302,11 @@ pub(crate) fn check_geometry(
 
 /// Checks the text geometry that is fatal in both the native and raster path.
 ///
-/// A cell text line must fit its box and the print grid. A shaped leaf is
-/// checked only for its box right edge: a shaped line wider than its box is a
-/// content error from the rasterizer, never a fatal cell overflow. Dividers and
-/// other leaves are always valid here.
+/// A cell text line must fit its box and the print grid. A right-aligned line
+/// is placed from the snapped right edge of its box, as [`cell_line`]
+/// describes. A shaped leaf is checked only for its box right edge: a shaped
+/// line wider than its box is a content error from the rasterizer, never a
+/// fatal cell overflow. Dividers and other leaves are always valid here.
 pub(crate) fn check_text_geometry(
     placed: &PlacedLeaf<'_>,
     profile: &Profile,
@@ -334,10 +335,13 @@ pub(crate) fn check_text_geometry(
 
 /// Places one cell text line on the grid or reports why it cannot fit.
 ///
-/// The line starts at the snapped box edge and moves in by the alignment
-/// inset. It must fit the box and stay on the grid. Shaped text never takes
-/// this path: its width is checked by the rasterizer, so a wide shaped run is a
-/// content error and not a fatal cell overflow.
+/// Alignment is on the print grid. A left- or center-aligned line starts at
+/// the snapped left box edge; a right-aligned line ends at the snapped right
+/// box edge. A box edge between two cells belongs to the nearer cell. The line
+/// must fit the box and stay on the grid, and a right-aligned line that would
+/// start left of its box is a grid error. Shaped text never takes this path:
+/// its width is checked by the rasterizer, so a wide shaped run is a content
+/// error and not a fatal cell overflow.
 pub(crate) fn cell_line(
     placed: &PlacedLeaf<'_>,
     line: &str,
@@ -353,12 +357,24 @@ pub(crate) fn cell_line(
             "a text line is wider than its box",
         ));
     }
+    let left = crate::lower::snap(u32::from(placed.x), cell_width);
     let inset = match placed.style.align {
         TextAlign::Left => 0,
         TextAlign::Center => (box_cells - cells) / 2,
-        TextAlign::Right => box_cells.saturating_sub(cells),
+        TextAlign::Right => {
+            let right =
+                crate::lower::snap(u32::from(placed.x) + u32::from(placed.width), cell_width);
+            let right = right.max(left + box_cells);
+            let column = right.min(grid_cells).saturating_sub(cells);
+            if column < left || column + cells > grid_cells {
+                return Err(crate::lower::unsupported(
+                    "a text line is wider than the print grid",
+                ));
+            }
+            return Ok(CellLine { column, cells });
+        }
     };
-    let column = crate::lower::snap(u32::from(placed.x), cell_width) + inset;
+    let column = left + inset;
     if column > grid_cells || column + cells > grid_cells {
         return Err(crate::lower::unsupported(
             "a text line is wider than the print grid",
