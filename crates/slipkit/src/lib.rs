@@ -3,6 +3,32 @@
 //! Describe a receipt as a [`Document`], pick a printer [`Profile`], and
 //! slipkit decides how each part prints on that printer.
 //!
+//! # Raster fallback
+//!
+//! Every band first tries the printer's native commands. A band is a
+//! horizontal strip of the receipt that prints as one unit. A band the profile
+//! cannot reproduce exactly, such as an image, a character outside its code
+//! pages, or text in a script that needs shaping, is drawn by a painter and
+//! printed as a raster image. A painter is the font and drawing engine,
+//! [`Painter`]. `encode` uses the bundled font only. `encode_with` takes a
+//! caller's painter. `preview` and `preview_with` draw the Auto output as a
+//! PNG. `RenderMode::Raster` draws every content band with neutral 12x24 cells
+//! built from the paper width and dpi only, so equal media give equal output
+//! whatever the brand.
+//!
+//! # Features
+//!
+//! Enabled by default: `builtin-profiles`, `preview`, `bundled-font`.
+//!
+//! - `raster`: drawing and fallback
+//! - `preview`: PNG preview, implies `raster`
+//! - `bundled-font`: the bundled face for the default painter; without it the
+//!   default painter cannot be created, so `encode` returns a render error when
+//!   a band needs drawing and `preview` always returns a render error; use
+//!   `preview_with` with a painter that has a font to preview
+//! - `builtin-profiles`: profiles for common printers
+//! - `schema`: the JSON schema for documents
+//!
 //! # Examples
 //!
 //! Parse a document:

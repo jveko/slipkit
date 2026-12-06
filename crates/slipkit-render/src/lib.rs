@@ -7,6 +7,15 @@
 //! The crate is `std` only. It performs no I/O and keeps its font, image and
 //! barcode dependencies private, so the public API uses only slipkit types.
 //!
+//! # Drawing bands
+//!
+//! [`Rasterizer`] implements the core rasterizer over a [`Painter`]. It draws
+//! each band part at its own position: cell text, shaped text, images, QR
+//! codes and barcodes. Images are resized to their part box before dithering.
+//! A part it cannot draw is an error, never clipped ink. Output depends only
+//! on the painter, the profile and the parts, and reads no clocks, the
+//! environment or the file system.
+//!
 //! # Preview fidelity
 //!
 //! The page renderer produces a print, not a screenshot. It draws barcode
