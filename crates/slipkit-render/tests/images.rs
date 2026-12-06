@@ -28,13 +28,25 @@ fn gradient(width: u32, height: u32) -> GrayImage {
     })
 }
 
-/// A horizontal gray ramp that rises with the square of `x`, from 0 at the
-/// left edge to 255 at the right edge.
-fn horizontal_gradient(width: u32, height: u32) -> GrayImage {
-    let span = width.saturating_sub(1);
-    GrayImage::from_fn(width, height, |x, _y| {
+/// A gray ramp that rises with the square of the position along the chosen
+/// axis, from 40 at the leading edge to 216 at the trailing edge.
+///
+/// The ramp is quadratic, not linear, because cubic interpolation reproduces a
+/// linear ramp exactly: Triangle and CatmullRom resample a linear ramp to the
+/// same pixels, so their dither patterns would not differ. It spans 40 to 216,
+/// the range the levels clip stretches across the full scale, so the curvature
+/// survives the clip instead of being spent on values that map to black or
+/// white.
+fn quadratic_gradient(width: u32, height: u32, vertical: bool) -> GrayImage {
+    let span = if vertical {
+        height.saturating_sub(1)
+    } else {
+        width.saturating_sub(1)
+    };
+    GrayImage::from_fn(width, height, |x, y| {
+        let position = if vertical { y } else { x };
         let value = if span > 0 {
-            x * x * 255 / (span * span)
+            40 + position * position * 176 / (span * span)
         } else {
             0
         };
@@ -333,7 +345,7 @@ fn enlarged_dots() -> String {
     painter
         .draw_image(
             &mut bitmap,
-            &png_bytes(&horizontal_gradient(8, 8)),
+            &png_bytes(&quadratic_gradient(8, 8, false)),
             Size {
                 width: 16,
                 height: 8,
@@ -347,7 +359,7 @@ fn enlarged_dots() -> String {
 
 #[test]
 fn upscaling_uses_catmull_rom() {
-    let source = horizontal_gradient(8, 8);
+    let source = quadratic_gradient(8, 8, false);
     let catmull = image::imageops::resize(&source, 16, 8, image::imageops::FilterType::CatmullRom);
     let triangle = image::imageops::resize(&source, 16, 8, image::imageops::FilterType::Triangle);
     let catmull_art = dither_art(&catmull);
@@ -367,7 +379,7 @@ fn shrunk_dots() -> String {
     painter
         .draw_image(
             &mut bitmap,
-            &png_bytes(&horizontal_gradient(16, 8)),
+            &png_bytes(&quadratic_gradient(16, 8, false)),
             Size {
                 width: 8,
                 height: 8,
@@ -381,7 +393,7 @@ fn shrunk_dots() -> String {
 
 #[test]
 fn shrinking_keeps_triangle() {
-    let source = horizontal_gradient(16, 8);
+    let source = quadratic_gradient(16, 8, false);
     let triangle = image::imageops::resize(&source, 8, 8, image::imageops::FilterType::Triangle);
     let catmull = image::imageops::resize(&source, 8, 8, image::imageops::FilterType::CatmullRom);
     assert_ne!(
@@ -390,4 +402,71 @@ fn shrinking_keeps_triangle() {
         "the two reference filters must differ"
     );
     assert_eq!(shrunk_dots(), dither_art(&triangle));
+}
+
+/// Draws an 8x8 vertical quadratic ramp enlarged to 8x16 and returns its dots
+/// as text.
+fn enlarged_height_dots() -> String {
+    let painter = painter();
+    let mut bitmap = Bitmap::new(8, 16).unwrap();
+    painter
+        .draw_image(
+            &mut bitmap,
+            &png_bytes(&quadratic_gradient(8, 8, true)),
+            Size {
+                width: 8,
+                height: 16,
+            },
+            Dither::FloydSteinberg,
+            Point { x: 0, y: 0 },
+        )
+        .unwrap();
+    art(&bitmap)
+}
+
+#[test]
+fn upscaling_height_uses_catmull_rom() {
+    let source = quadratic_gradient(8, 8, true);
+    let catmull = image::imageops::resize(&source, 8, 16, image::imageops::FilterType::CatmullRom);
+    let triangle = image::imageops::resize(&source, 8, 16, image::imageops::FilterType::Triangle);
+    let catmull_art = dither_art(&catmull);
+    let triangle_art = dither_art(&triangle);
+    assert_ne!(
+        catmull_art, triangle_art,
+        "the two reference filters must differ"
+    );
+    assert_eq!(enlarged_height_dots(), catmull_art);
+}
+
+/// Draws an 8x8 vertical quadratic ramp shrunk to 8x4 and returns its dots as
+/// text.
+fn shrunk_height_dots() -> String {
+    let painter = painter();
+    let mut bitmap = Bitmap::new(8, 4).unwrap();
+    painter
+        .draw_image(
+            &mut bitmap,
+            &png_bytes(&quadratic_gradient(8, 8, true)),
+            Size {
+                width: 8,
+                height: 4,
+            },
+            Dither::FloydSteinberg,
+            Point { x: 0, y: 0 },
+        )
+        .unwrap();
+    art(&bitmap)
+}
+
+#[test]
+fn shrinking_with_equal_width_keeps_triangle() {
+    let source = quadratic_gradient(8, 8, true);
+    let triangle = image::imageops::resize(&source, 8, 4, image::imageops::FilterType::Triangle);
+    let catmull = image::imageops::resize(&source, 8, 4, image::imageops::FilterType::CatmullRom);
+    assert_ne!(
+        dither_art(&triangle),
+        dither_art(&catmull),
+        "the two reference filters must differ"
+    );
+    assert_eq!(shrunk_height_dots(), dither_art(&triangle));
 }
