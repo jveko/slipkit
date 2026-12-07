@@ -204,12 +204,13 @@ pub(super) fn taffy_style(
     }
 
     if let Node::Barcode(barcode) = node {
+        let module = super::planned_module(node, pass.module_plan);
         mapped.size.width = match barcode.style.width {
             Some(width) => dimension(width, &style, profile),
             None => Dimension::length(f32::from(crate::barcode::barcode_width(
                 barcode.kind,
                 &barcode.data,
-                3,
+                module,
                 profile,
             ))),
         };
@@ -218,11 +219,13 @@ pub(super) fn taffy_style(
         if pass.quiet == Quiet::Full && parent.in_row {
             let (left, right) = quiet_modules(barcode.kind);
             if parent.faces_left {
-                mapped.margin.left = LengthPercentageAuto::length(f32::from(left) * 3.0);
+                mapped.margin.left =
+                    LengthPercentageAuto::length(f32::from(left) * f32::from(module));
                 horizontal_quiet = true;
             }
             if parent.faces_right {
-                mapped.margin.right = LengthPercentageAuto::length(f32::from(right) * 3.0);
+                mapped.margin.right =
+                    LengthPercentageAuto::length(f32::from(right) * f32::from(module));
                 horizontal_quiet = true;
             }
         }

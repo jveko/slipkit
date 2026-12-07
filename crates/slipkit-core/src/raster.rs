@@ -181,6 +181,8 @@ pub enum BandPart<'a> {
         /// Where the human-readable text goes.
         hri: Hri,
         /// Module width in dots.
+        ///
+        /// The protocol accepts 2 to 6 on ESC/POS and 2 to 4 on StarPRNT.
         module: u8,
         /// Left edge in dots.
         x: u16,
@@ -309,12 +311,15 @@ pub(crate) fn check_code(
                 qr.style.width.is_some(),
             )
         }
-        Node::Barcode(barcode) => (
-            crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
-            "a barcode",
-            3,
-            barcode.style.width.is_some(),
-        ),
+        Node::Barcode(barcode) => {
+            let module = placed.barcode_module.unwrap_or(3);
+            (
+                crate::barcode::barcode_width(barcode.kind, &barcode.data, module, profile),
+                "a barcode",
+                module,
+                barcode.style.width.is_some(),
+            )
+        }
         _ => return Ok(()),
     };
     let path = node_path(document, placed.node).unwrap_or_else(|| String::from("root"));
@@ -657,7 +662,7 @@ pub(crate) fn emit_band(
                     data: barcode.data.as_str(),
                     bar_height,
                     hri: barcode.hri.unwrap_or(Hri::Below),
-                    module: 3,
+                    module: placed.barcode_module.unwrap_or(3),
                     x: placed.x,
                     y: dots(relative_y)?,
                     width: placed.width,

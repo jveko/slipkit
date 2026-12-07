@@ -955,7 +955,7 @@ fn a_barcode_narrower_than_its_symbol_names_both_widths() {
         Error::Unsupported(message) => {
             assert_eq!(
                 message,
-                "root: a barcode is 204 dots wide at the 3-dot module but its box is 30 dots"
+                "root: a barcode is 136 dots wide at the 2-dot module but its box is 30 dots"
             );
         }
         other => panic!("expected an unsupported error, got {other:?}"),

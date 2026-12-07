@@ -1,7 +1,7 @@
 //! Lowering documents to protocol-neutral print operations.
 #![cfg(feature = "builtin-profiles")]
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 
 use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, display_width};
 use slipkit_core::model::{
@@ -13,7 +13,7 @@ use slipkit_core::profile::{
 use slipkit_core::protocol::Bitmap;
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos;
-use slipkit_core::raster::{BandImage, RasterError, Rasterize};
+use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize};
 use slipkit_core::{Document, Error, Node, RenderMode, encode, to_ops, to_ops_with};
 
 fn tm_t88v() -> Profile {
@@ -442,7 +442,7 @@ fn a_narrow_code_box_names_the_symbol_and_box_widths() {
         unsupported_message(
             r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","style":{"width":30}}}"#
         ),
-        "root: a barcode is 204 dots wide at the 3-dot module but its box is 30 dots"
+        "root: a barcode is 136 dots wide at the 2-dot module but its box is 30 dots"
     );
     assert_eq!(
         unsupported_message(
@@ -468,7 +468,7 @@ fn barcode_wider_than_the_grid_is_unsupported() {
         unsupported_message(
             r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRST"}}"#
         ),
-        "root: a barcode is 765 dots wide at the 3-dot module but the paper is 512 dots wide"
+        "root: a barcode is 510 dots wide at the 2-dot module but the print area is 504 dots wide"
     );
 }
 
@@ -1714,18 +1714,19 @@ fn a_tsp600_code_and_qr_row_prints_with_a_rasterizer() {
     .unwrap();
     assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
     assert_eq!(marker.draws(), 1);
+    assert_eq!(modules_on("TSP600", tsp600_row(), RenderMode::Auto), [3]);
 }
 
 #[test]
 fn a_code_past_the_paper_names_the_room_left() {
-    // The spec's 598/376 case is the 8-dot spacer in task 5; here the 15 B
-    // code sits after a one-cell text, so 600/372.
+    // The 598/376 shape is a code after an 8-dot spacer; here a one-cell text
+    // before the 15 B code gives 400/372 at the 2-dot module.
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"text","content":"x"},
         {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNO"}]}}"#;
     assert_eq!(
         message_on("POS-5890", json),
-        "root.children[1]: a barcode is 600 dots wide at the 3-dot module but \
+        "root.children[1]: a barcode is 400 dots wide at the 2-dot module but \
          the paper is 384 dots wide and only 372 dots remain"
     );
 }
@@ -1837,11 +1838,463 @@ fn a_box_exactly_the_print_area_prints() {
 }
 
 #[test]
+fn a_box_exactly_the_grid_prints() {
+    // The 384-dot box equals the 58 mm grid, so neither box check may reject
+    // it and the barcode keeps its 3-dot module.
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABC-123","style":{"width":384}}}"#;
+    assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [3]);
+    assert!(succeeds_on("POS-5890", json, RenderMode::Auto));
+}
+
+#[test]
 fn a_natural_box_wider_than_the_print_area_names_the_print_area() {
+    // A 17-character symbol is 549 dots at the 2-dot module, still wider than
+    // the 546-dot grid, so it keeps the print-area form.
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code39",
-        "data":"ABCDEFGHIJ"}}"#;
+        "data":"ABCDEFGHIJKLMNOPQ"}}"#;
     assert_eq!(
         message_on("TSP600", json),
-        "root: a barcode is 573 dots wide at the 3-dot module but the print area is 546 dots wide"
+        "root: a barcode is 549 dots wide at the 2-dot module but the print area is 546 dots wide"
+    );
+}
+
+struct Record {
+    parts: RefCell<Vec<(u8, u16, u16)>>,
+    qrs: RefCell<Vec<(u16, u16)>>,
+    measures: Cell<usize>,
+}
+
+impl Record {
+    fn new() -> Self {
+        Self {
+            parts: RefCell::new(Vec::new()),
+            qrs: RefCell::new(Vec::new()),
+            measures: Cell::new(0),
+        }
+    }
+}
+
+impl TextMeasure for Record {
+    fn measure_shaped(&self, _: &str, _: &TextStyle, _: &Profile, _: TextFit) -> MeasuredText {
+        self.measures.set(self.measures.get() + 1);
+        MeasuredText {
+            width: 0,
+            lines: Vec::new(),
+            line_height: 0,
+        }
+    }
+}
+
+impl Rasterize for Record {
+    fn draw(&self, _: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+        for part in band.parts {
+            match part {
+                BandPart::Barcode {
+                    module, x, width, ..
+                } => self.parts.borrow_mut().push((*module, *x, *width)),
+                BandPart::Qr { x, width, .. } => self.qrs.borrow_mut().push((*x, *width)),
+                _ => {}
+            }
+        }
+        Ok(Bitmap::new(band.width, band.height).unwrap())
+    }
+}
+
+struct Records {
+    barcodes: Vec<(u8, u16, u16)>,
+    qrs: Vec<(u16, u16)>,
+    measures: usize,
+}
+
+fn records_on(id: &str, json: &str, mode: RenderMode) -> Records {
+    let record = Record::new();
+    let document = Document::from_json(json).unwrap();
+    let _ = to_ops_with(&document, &profile::by_id(id).unwrap(), mode, &record);
+    Records {
+        barcodes: record.parts.borrow().clone(),
+        qrs: record.qrs.borrow().clone(),
+        measures: record.measures.get(),
+    }
+}
+
+fn modules_on(id: &str, json: &str, mode: RenderMode) -> Vec<u8> {
+    records_on(id, json, mode)
+        .barcodes
+        .into_iter()
+        .map(|(m, _, _)| m)
+        .collect()
+}
+
+fn succeeds_on(id: &str, json: &str, mode: RenderMode) -> bool {
+    let document = Document::from_json(json).unwrap();
+    to_ops_with(
+        &document,
+        &profile::by_id(id).unwrap(),
+        mode,
+        &Record::new(),
+    )
+    .is_ok()
+}
+
+fn receipt_row_shapes() -> [(&'static str, &'static str); 4] {
+    [
+        (
+            "qr, text and a timestamp",
+            r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+            {"type":"qr","data":"https://example.com/r/123","module":6},
+            {"type":"text","content":"Table 7"},
+            {"type":"text","content":"07/12/2026 19:42"}]}}"#,
+        ),
+        (
+            "qr and a barcode",
+            r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+            {"type":"qr","data":"https://example.com/r/123","module":6},
+            {"type":"barcode","kind":"code128","data":"ORD000123"}]}}"#,
+        ),
+        (
+            "ean and a price",
+            r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+            {"type":"barcode","kind":"ean13","data":"5901234123457"},
+            {"type":"text","content":"Price 56.000"}]}}"#,
+        ),
+        (
+            "a code after an inverted pair",
+            r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"██","style":{"invert":true}},
+            {"type":"barcode","kind":"code128","data":"ABC-123","hri":"none"}]}}"#,
+        ),
+    ]
+}
+
+fn native_module(id: &str, json: &str) -> u8 {
+    let document = Document::from_json(json).unwrap();
+    to_ops(&document, &profile::by_id(id).unwrap(), RenderMode::Auto)
+        .unwrap()
+        .iter()
+        .find_map(|op| match op {
+            Op::Barcode { module, .. } => Some(*module),
+            _ => None,
+        })
+        .expect("a native barcode")
+}
+
+#[test]
+fn abc_alone_stays_three() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"barcode","kind":"code128","data":"ABC-123"}]}}"#;
+    assert_eq!(native_module("TM-T88V", json), 3);
+}
+
+#[test]
+fn a_thin_code_prints_natively_at_two() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMN"}]}}"#;
+    assert_eq!(native_module("TM-T88V", json), 2);
+}
+
+#[test]
+fn ord_alone_drops_to_two() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"barcode","kind":"code128","data":"ORD000123"}]}}"#;
+    assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [2]);
+}
+
+#[test]
+fn a_narrow_box_names_the_module_and_box() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ORD000123","style":{"width":30}}}"#;
+    assert_eq!(
+        message_on("POS-5890", json),
+        "root: a barcode is 268 dots wide at the 2-dot module but its box is 30 dots"
+    );
+}
+
+#[test]
+fn a_code_past_the_paper_names_the_module() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABCDEFGHIJKLMNO"}}"#;
+    assert_eq!(
+        message_on("POS-5890", json),
+        "root: a barcode is 400 dots wide at the 2-dot module but the paper is 384 dots wide"
+    );
+}
+
+#[test]
+fn a_code_after_a_spacer_names_the_room() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"spacer","style":{"width":8,"flex_shrink":0}},
+        {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRSTUVWX"}]}}"#;
+    assert_eq!(
+        message_on("POS-5890", json),
+        "root.children[1]: a barcode is 598 dots wide at the 2-dot module but \
+         the paper is 384 dots wide and only 376 dots remain"
+    );
+}
+
+#[test]
+fn a_row_fails_every_pass() {
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+        {"type":"qr","data":"hi","module":6},
+        {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRSTUVWX"}]}}"#;
+    assert_eq!(
+        message_on("POS-5890", json),
+        "root.children[1]: a barcode is 598 dots wide at the 2-dot module but \
+         the paper is 384 dots wide and only 250 dots remain"
+    );
+}
+
+fn thai_fit_row() -> &'static str {
+    r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"row","children":[
+            {"type":"barcode","kind":"code128","data":"ABC-123"},
+            {"type":"text","content":"ABCD","style":{"wrap":false}}]},
+        {"type":"text","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "style":{"wrap":false}}]}}"#
+}
+
+struct Counter {
+    marker: Marker,
+    measures: Cell<usize>,
+}
+
+impl Counter {
+    fn new() -> Self {
+        Self {
+            marker: Marker::new(),
+            measures: Cell::new(0),
+        }
+    }
+}
+
+impl TextMeasure for Counter {
+    fn measure_shaped(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        profile: &Profile,
+        fit: TextFit,
+    ) -> MeasuredText {
+        self.measures.set(self.measures.get() + 1);
+        self.marker.measure_shaped(text, style, profile, fit)
+    }
+}
+
+impl Rasterize for Counter {
+    fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+        self.marker.draw(profile, band)
+    }
+}
+
+#[test]
+fn pass_3_is_skipped_without_an_affected_code() {
+    let document = document(thai_fit_row());
+    let profile = profile::by_id("POS-5890").unwrap();
+    let counter = Counter::new();
+    let _ = slipkit_core::layout::layout_with(&document, &profile, &counter);
+    let n = counter.measures.get();
+    assert_eq!(n, 4);
+    let records = records_on("POS-5890", thai_fit_row(), RenderMode::Auto);
+    assert_eq!(records.measures, 2 * n);
+    assert!(!succeeds_on("POS-5890", thai_fit_row(), RenderMode::Auto));
+}
+
+#[test]
+fn a_qr_and_code_row_drops_the_code() {
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+        {"type":"qr","data":"hi","module":6},
+        {"type":"barcode","kind":"code128","data":"ABC-123"}]}}"#;
+    for id in ["POS-5890", "mPOP"] {
+        for mode in [RenderMode::Auto, RenderMode::Raster] {
+            let records = records_on(id, json, mode);
+            assert_eq!(records.barcodes, [(2, 134, 224)], "{id} {mode:?}");
+            assert_eq!(records.qrs, [(0, 126)], "{id} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn a_padded_code_drops() {
+    let json = r#"{"schema":1,"root":{"type":"column","style":{"padding":16},"children":[
+        {"type":"barcode","kind":"code128","data":"ABCDEFGH"}]}}"#;
+    assert_eq!(
+        records_on("POS-5890", json, RenderMode::Auto).barcodes,
+        [(2, 16, 246)]
+    );
+}
+
+#[test]
+fn a_code_before_or_after_an_overflowing_text_drops() {
+    for json in [
+        r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+            {"type":"barcode","kind":"code128","data":"ABC-123"},
+            {"type":"text","content":"56.000"}]}}"#,
+        r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+            {"type":"text","content":"56.000"},
+            {"type":"barcode","kind":"code128","data":"ABC-123"}]}}"#,
+    ] {
+        assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [2]);
+    }
+}
+
+#[test]
+fn a_nested_shape_drops() {
+    let forward = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"column","children":[{"type":"qr","data":"hi","module":6}]},
+        {"type":"column","children":[
+            {"type":"barcode","kind":"code128","data":"ABC-123"}]}]}}"#;
+    let reverse = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"column","children":[
+            {"type":"barcode","kind":"code128","data":"ABC-123"}]},
+        {"type":"column","children":[{"type":"qr","data":"hi","module":6}]}]}}"#;
+    let pos = profile::by_id("POS-5890").unwrap();
+    // The all-3-dot layout keeps the QR's clear space from the quiet pass.
+    let forward_document = document(forward);
+    let laid = slipkit_core::layout::layout(&forward_document, &pos);
+    assert_eq!(
+        (laid.leaves[1].x, laid.leaves[1].width),
+        (126 + 24 + 30, 336)
+    );
+    assert_eq!(laid.leaves[1].barcode_module, Some(3));
+    assert_eq!(modules_on("POS-5890", forward, RenderMode::Auto), [2]);
+    let reverse_document = document(reverse);
+    let laid = slipkit_core::layout::layout(&reverse_document, &pos);
+    assert_eq!((laid.leaves[0].x, laid.leaves[0].width), (0, 336));
+    assert_eq!(laid.leaves[1].x, 336 + 30 + 24);
+    assert_eq!(modules_on("POS-5890", reverse, RenderMode::Auto), [2]);
+}
+
+#[test]
+fn a_code_alignment_box_stays() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"spacer","style":{"width":100}},
+        {"type":"barcode","kind":"code128","data":"ABC"}]}}"#;
+    match to_ops(
+        &document(json),
+        &profile::by_id("TM-T20III").unwrap(),
+        RenderMode::Auto,
+    ) {
+        Err(Error::Unsupported(message)) => assert_eq!(
+            message,
+            "a code is not left-, centered or right-aligned on the print grid"
+        ),
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_code_ending_at_the_paper_prints() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"1234567890123456789012345678901234567890123456"}}"#;
+    assert_eq!(modules_on("generic-80mm", json, RenderMode::Auto), [2]);
+    assert!(succeeds_on("generic-80mm", json, RenderMode::Auto));
+}
+
+#[test]
+fn a_row_qr_barcode_tsp600_has_three() {
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+        {"type":"qr","data":"https://example.com/r/123","module":6},
+        {"type":"barcode","kind":"code128","data":"ORD000123","height":80,
+         "hri":"below"}]}}"#;
+    for id in ["TSP600", "P822D"] {
+        assert!(succeeds_on(id, json, RenderMode::Auto), "{id}");
+        let records = records_on(id, json, RenderMode::Auto);
+        assert_eq!(records.barcodes, [(3, 158, 402)], "{id}");
+        assert_eq!(records.qrs, [(0, 150)], "{id}");
+    }
+    let tsp600_document = document(json);
+    let laid = slipkit_core::layout::layout(&tsp600_document, &profile::by_id("TSP600").unwrap());
+    assert_eq!((laid.leaves[1].x, laid.leaves[1].width), (212, 402));
+}
+
+#[test]
+fn receipt_row_shapes_print_at_their_native_widths() {
+    let rows = receipt_row_shapes();
+    let records = records_on("POS-5890", rows[0].1, RenderMode::Auto);
+    assert_eq!(records.qrs, [(0, 150)]);
+    assert!(records.barcodes.is_empty());
+    assert!(succeeds_on("POS-5890", rows[0].1, RenderMode::Auto));
+    assert_eq!(
+        records_on("POS-5890", rows[2].1, RenderMode::Auto).barcodes,
+        [(3, 0, 285)]
+    );
+    assert_eq!(
+        records_on("POS-5890", rows[3].1, RenderMode::Auto).barcodes,
+        [(3, 24, 336)]
+    );
+    for id in ["TSP600", "P822D"] {
+        for (name, json) in rows {
+            assert!(succeeds_on(id, json, RenderMode::Auto), "{id}: {name}");
+        }
+        assert_eq!(
+            records_on(id, rows[1].1, RenderMode::Auto).barcodes,
+            [(3, 158, 402)],
+            "{id}"
+        );
+    }
+    assert_eq!(
+        records_on("TSP600", rows[3].1, RenderMode::Auto).barcodes,
+        [(3, 56, 336)]
+    );
+}
+
+#[test]
+fn a_shaped_row_prints_via_pass_three() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"row","style":{"gap":8},"children":[
+            {"type":"qr","data":"hi","module":6},
+            {"type":"barcode","kind":"code128","data":"ABCDEFGH"}]}]}}"#;
+    let document = document(json);
+    let profile = profile::by_id("POS-5890").unwrap();
+    let counter = Counter::new();
+    let _ = slipkit_core::layout::layout_with(&document, &profile, &counter);
+    let n = counter.measures.get();
+    assert_eq!(n, 4);
+    let counter = Counter::new();
+    assert!(to_ops_with(&document, &profile, RenderMode::Auto, &counter).is_ok());
+    assert_eq!(counter.measures.get(), 3 * n);
+}
+
+#[test]
+fn pass_3_ignores_a_column_overflow() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"spacer","style":{"width":400}},
+        {"type":"barcode","kind":"code128","data":"ABC-123"},
+        {"type":"text","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "style":{"wrap":false}}]}}"#;
+    let document = document(json);
+    let profile = profile::by_id("POS-5890").unwrap();
+    let counter = Counter::new();
+    let _ = slipkit_core::layout::layout_with(&document, &profile, &counter);
+    let n = counter.measures.get();
+    assert_eq!(n, 4);
+    let records = records_on("POS-5890", json, RenderMode::Auto);
+    assert_eq!(records.measures, n);
+    assert!(!succeeds_on("POS-5890", json, RenderMode::Auto));
+}
+
+#[test]
+fn a_code_wider_than_the_grid_drops_to_two() {
+    // TSP600's grid is 546 dots and its paper 576: the 14-character symbol is
+    // 567 dots at 3 and 378 at 2, so it thins to the 2-dot module to fit.
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABCDEFGHIJKLMN"}}"#;
+    for id in ["TSP600", "P822D"] {
+        assert_eq!(native_module(id, json), 2, "{id}");
+    }
+}
+
+#[test]
+fn an_explicit_box_wider_than_the_grid_stays_an_error() {
+    // An explicit box wider than the print area is a box error, not a trigger
+    // for a smaller module.
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABCDEFGHIJKLMN","style":{"width":567}}}"#;
+    assert_eq!(
+        message_on("TSP600", json),
+        "root: a barcode box is 567 dots wide but the print area is 546 dots wide"
     );
 }

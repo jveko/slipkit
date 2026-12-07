@@ -21,7 +21,7 @@
 //! the USA character set first, so the profile's single-byte code pages read the
 //! bytes as their tables say.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -183,6 +183,9 @@ struct Run {
 /// that print it, and gaps between bands become [`Op::FeedDots`] moves. The
 /// document is validated first, because documents built in code bypass the
 /// checks [`Document::from_json`] performs.
+///
+/// A barcode prints at a 3-dot module. When the document does not fit, an
+/// affected barcode prints at 2 dots instead.
 ///
 /// This function prints only with native commands. A band that needs a bitmap
 /// fails with [`Error::Unsupported`]; use [`to_ops_with`] to draw such bands.
@@ -357,8 +360,9 @@ fn lower(
         None => None,
     };
     let mut quiet = layout::Quiet::Full;
+    let mut module_plan = BTreeMap::new();
     loop {
-        let run = layout::layout_pass(document, layout_profile, measurer, quiet);
+        let run = layout::layout_pass(document, layout_profile, measurer, quiet, &module_plan);
         match lower_layout(
             document,
             profile,
@@ -372,10 +376,87 @@ fn lower(
             Err(error) => {
                 if quiet == layout::Quiet::Full && run.placed_horizontal_quiet {
                     quiet = layout::Quiet::Reduced;
-                } else {
-                    return Err(error);
+                    continue;
                 }
+                if module_plan.is_empty()
+                    && let Some(plan) = thin_plan(document, draw_profile, &run.layout)
+                {
+                    module_plan = plan;
+                    quiet = layout::Quiet::Reduced;
+                    continue;
+                }
+                return Err(error);
             }
+        }
+    }
+}
+
+/// Chooses the 2-dot module for barcodes the last pass could not fit.
+///
+/// A barcode at 3 dots is affected when its own right edge passes the paper,
+/// when its symbol passes its box, when it has no explicit `style.width` and
+/// its symbol passes the print grid, or when it shares a row ancestor with a
+/// leaf whose box right edge passes the paper. Returns `None` when no barcode
+/// is affected, so a third pass would change nothing.
+fn thin_plan(
+    document: &Document,
+    profile: &Profile,
+    laid: &layout::Layout<'_>,
+) -> Option<BTreeMap<*const Node, u8>> {
+    let paper = crate::raster::paper_width(profile, laid.width);
+    let mut rows = BTreeMap::new();
+    let mut stack = Vec::new();
+    collect_rows(&document.root, &mut stack, &mut rows);
+    let mut overflowing = BTreeSet::new();
+    for placed in &laid.leaves {
+        if u32::from(placed.x).saturating_add(u32::from(placed.width)) > paper
+            && let Some(ancestors) = rows.get(&(placed.node as *const Node))
+        {
+            overflowing.extend(ancestors.iter().copied());
+        }
+    }
+    let mut plan = BTreeMap::new();
+    for placed in &laid.leaves {
+        let Node::Barcode(barcode) = placed.node else {
+            continue;
+        };
+        let natural = u32::from(crate::barcode::barcode_width(
+            barcode.kind,
+            &barcode.data,
+            3,
+            profile,
+        ));
+        let explicit = barcode.style.width.is_some();
+        let grid = u32::from(laid.width);
+        let own = u32::from(placed.x).saturating_add(natural) > paper
+            || natural > u32::from(placed.width)
+            || (!explicit && natural > grid);
+        let sibling = rows
+            .get(&(placed.node as *const Node))
+            .is_some_and(|ancestors| ancestors.iter().any(|row| overflowing.contains(row)));
+        if own || sibling {
+            plan.insert(placed.node as *const Node, 2);
+        }
+    }
+    (!plan.is_empty()).then_some(plan)
+}
+
+/// Records the row ancestors of every node pointer in a document.
+fn collect_rows(
+    node: &Node,
+    stack: &mut Vec<*const Node>,
+    rows: &mut BTreeMap<*const Node, Vec<*const Node>>,
+) {
+    rows.insert(node as *const Node, stack.clone());
+    if let Node::Row(container) = node {
+        stack.push(node as *const Node);
+        for child in &container.children {
+            collect_rows(child, stack, rows);
+        }
+        stack.pop();
+    } else if let Node::Column(container) = node {
+        for child in &container.children {
+            collect_rows(child, stack, rows);
         }
     }
 }
@@ -943,11 +1024,12 @@ fn emit_code_band(
             }
         }
         Node::Barcode(barcode) => {
+            let module = placed.barcode_module.unwrap_or(3);
             crate::raster::check_symbol(
                 placed.width,
-                crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
+                crate::barcode::barcode_width(barcode.kind, &barcode.data, module, profile),
                 "a barcode",
-                3,
+                module,
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.barcode_b {
@@ -971,7 +1053,7 @@ fn emit_code_band(
                 data: barcode.data.clone(),
                 height,
                 hri,
-                module: 3,
+                module,
             }
         }
         _ => unreachable!("code bands hold one code leaf"),

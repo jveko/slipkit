@@ -3,13 +3,16 @@
 
 mod common;
 
+use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
 use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Hri, TextAlign};
 use slipkit_core::profile::{Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol};
 use slipkit_core::protocol::escpos;
 use slipkit_core::protocol::{Bitmap, Op};
-use slipkit_core::{Document, RenderMode, encode, profile};
+use slipkit_core::raster::{BandImage, RasterError, Rasterize};
+use slipkit_core::{Document, RenderMode, encode, profile, to_ops_with};
 use slipkit_render::{
-    BarcodeSpec, Error, Painter, Point, render, render_png, render_png_with, render_with,
+    BarcodeSpec, Error, Painter, Point, Rasterizer, render, render_png, render_png_with,
+    render_with,
 };
 
 use crate::common::art;
@@ -683,4 +686,53 @@ fn text_mode_setup_ops_decode_and_do_not_change_the_picture() {
         render(&plain, &profile).unwrap().data(),
         render(&setup, &profile).unwrap().data()
     );
+}
+
+#[test]
+fn a_qr_and_code_row_emits_raster() {
+    use core::cell::Cell;
+
+    struct Counting<'a> {
+        inner: Rasterizer<'a>,
+        draws: Cell<usize>,
+    }
+
+    impl TextMeasure for Counting<'_> {
+        fn measure_shaped(
+            &self,
+            text: &str,
+            style: &TextStyle,
+            profile: &Profile,
+            fit: TextFit,
+        ) -> MeasuredText {
+            self.inner.measure_shaped(text, style, profile, fit)
+        }
+    }
+
+    impl Rasterize for Counting<'_> {
+        fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+            self.draws.set(self.draws.get() + 1);
+            self.inner.draw(profile, band)
+        }
+    }
+
+    let painter = Painter::new().unwrap();
+    let counting = Counting {
+        inner: Rasterizer::new(&painter),
+        draws: Cell::new(0),
+    };
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+        {"type":"qr","data":"hi","module":6},
+        {"type":"barcode","kind":"code128","data":"ABC-123"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let ops = to_ops_with(
+        &document,
+        &profile_by_id("POS-5890"),
+        RenderMode::Auto,
+        &counting,
+    )
+    .unwrap();
+    assert!(!ops.iter().any(|op| matches!(op, Op::Barcode { .. })));
+    assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
+    assert_eq!(counting.draws.get(), 1);
 }

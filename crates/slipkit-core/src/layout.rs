@@ -206,6 +206,13 @@ pub struct PlacedLeaf<'a> {
     /// The band part height uses this. Images, codes and controls use 0. A
     /// divider uses the cell text metrics.
     pub line_box: u16,
+    /// The module width in dots the barcode prints with, or `None` for every
+    /// other node.
+    ///
+    /// [`layout`] and [`layout_with`] place every barcode at 3 dots. The print
+    /// entry points thin a barcode to 2 dots when the document does not fit at
+    /// the wider module. ESC/POS accepts 2 to 6 and StarPRNT accepts 2 to 4.
+    pub barcode_module: Option<u8>,
 }
 
 /// The resolved text style of a leaf: its own style merged over the styles it
@@ -271,6 +278,8 @@ struct Pass<'p, 'm> {
     grid: u16,
     /// How much clear space codes reserve.
     quiet: Quiet,
+    /// The module width chosen for a barcode, by node pointer.
+    module_plan: &'p BTreeMap<*const Node, u8>,
     /// Set when any code reserves clear space on a side.
     placed_horizontal_quiet: Cell<bool>,
 }
@@ -340,6 +349,9 @@ enum Entry<'a> {
 /// Text in a script that needs shaping is measured by display cells, like
 /// every other text. Use [`layout_with`] to measure it with shaped widths.
 ///
+/// Every barcode is placed at a 3-dot module. The print entry points may print
+/// a barcode at 2 dots when the document does not fit at the wider module.
+///
 /// Clear space beside a code is reserved where the code has an ink-bearing
 /// neighbor beside it in a row, and this pass always reserves it. The print
 /// entry points may print the same document without that horizontal clear
@@ -388,7 +400,7 @@ enum Entry<'a> {
 /// assert_eq!(laid_out.leaves[0].lines, ["Hello"]);
 /// ```
 pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
-    layout_pass(document, profile, None, Quiet::Full).layout
+    layout_pass(document, profile, None, Quiet::Full, &BTreeMap::new()).layout
 }
 
 /// Lays out every leaf of a document with shaped text measurement.
@@ -401,6 +413,9 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
 ///
 /// Text without shaped characters is measured by display cells and never
 /// reaches the measurer.
+///
+/// Every barcode is placed at a 3-dot module. The print entry points may print
+/// a barcode at 2 dots when the document does not fit at the wider module.
 ///
 /// Clear space beside a code follows the same rule as [`layout`]: it is
 /// reserved where the code has an ink-bearing neighbor beside it in a row,
@@ -478,16 +493,24 @@ pub fn layout_with<'a>(
     profile: &Profile,
     measurer: &dyn TextMeasure,
 ) -> Layout<'a> {
-    layout_pass(document, profile, Some(measurer), Quiet::Full).layout
+    layout_pass(
+        document,
+        profile,
+        Some(measurer),
+        Quiet::Full,
+        &BTreeMap::new(),
+    )
+    .layout
 }
 
-/// Lays out a document for a quiet policy, measuring shaped text when a
-/// measurer is present.
+/// Lays out a document for a quiet policy and barcode module plan, measuring
+/// shaped text when a measurer is present.
 pub(crate) fn layout_pass<'a>(
     document: &'a Document,
     profile: &Profile,
     measurer: Option<&dyn TextMeasure>,
     quiet: Quiet,
+    module_plan: &BTreeMap<*const Node, u8>,
 ) -> LayoutRun<'a> {
     let grid = style::grid_width(profile);
     let pass = Pass {
@@ -495,6 +518,7 @@ pub(crate) fn layout_pass<'a>(
         measurer,
         grid,
         quiet,
+        module_plan,
         placed_horizontal_quiet: Cell::new(false),
     };
     let default_style = TextStyle::default();
@@ -530,6 +554,7 @@ pub(crate) fn layout_pass<'a>(
                     lines: Vec::new(),
                     line_height: 0,
                     line_box: 0,
+                    barcode_module: None,
                 }],
             },
             placed_horizontal_quiet: false,
@@ -635,6 +660,13 @@ fn ink_bearing(node: &Node) -> bool {
         node,
         Node::Spacer(_) | Node::Feed(_) | Node::Cut(_) | Node::Drawer(_)
     )
+}
+
+/// The module width a barcode prints with in one layout pass.
+///
+/// A barcode without a plan entry uses 3 dots.
+fn planned_module(node: &Node, plan: &BTreeMap<*const Node, u8>) -> u8 {
+    plan.get(&(node as *const Node)).copied().unwrap_or(3)
 }
 
 /// Builds the taffy subtree for a node, returning `None` for a control.
@@ -758,6 +790,7 @@ fn emit_leaves<'a>(
                     lines: Vec::new(),
                     line_height: 0,
                     line_box: 0,
+                    barcode_module: None,
                 }),
             }
         }
@@ -795,6 +828,10 @@ fn emit_leaves<'a>(
         }
         None => (Vec::new(), 0, 0),
     };
+    let barcode_module = match context.node {
+        Node::Barcode(_) => Some(planned_module(context.node, pass.module_plan)),
+        _ => None,
+    };
     leaves.push(PlacedLeaf {
         node: context.node,
         x: clamp_x(x),
@@ -805,6 +842,7 @@ fn emit_leaves<'a>(
         lines,
         line_height,
         line_box,
+        barcode_module,
     });
 }
 
