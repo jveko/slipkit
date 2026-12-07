@@ -14,13 +14,21 @@ fn bundled_profiles_load_with_unique_ids() {
     assert!(profiles.len() >= 52, "got {}", profiles.len());
 
     let mut ids = HashSet::new();
-    for profile in &profiles {
+    for profile in profiles {
         assert!(
             ids.insert(profile.id.as_str()),
             "duplicate id {}",
             profile.id
         );
     }
+}
+
+#[test]
+fn builtin_parses_once_and_returns_one_slice() {
+    let first = profile::builtin().unwrap();
+    let second = profile::builtin().unwrap();
+    assert_eq!(first.as_ptr(), second.as_ptr());
+    assert!(first.len() >= 61);
 }
 
 #[test]
@@ -468,7 +476,7 @@ const EMULATOR_CODE_PAGES: &[u16] = &[
 fn star_code_pages_are_listed_by_the_emulator() {
     for profile in slipkit_core::profile::builtin()
         .unwrap()
-        .into_iter()
+        .iter()
         .filter(|profile| profile.protocol == Protocol::StarPrnt)
     {
         assert_eq!(profile.code_pages[0].slot, 0, "{}", profile.id);
@@ -551,7 +559,7 @@ fn every_identity_resolves_and_only_known_keys_collide() {
 
     let profiles = profile::builtin().unwrap();
     let mut owners: HashMap<String, HashSet<&str>> = HashMap::new();
-    for profile in &profiles {
+    for profile in profiles {
         let mut keys = vec![profile.id.as_str(), profile.name.as_str()];
         keys.extend(profile.aliases.iter().map(String::as_str));
         for key in keys {
@@ -575,7 +583,7 @@ fn every_identity_resolves_and_only_known_keys_collide() {
     ambiguous.dedup();
     assert_eq!(ambiguous, ["RP-F10", "TH230", "TH230+"]);
 
-    for profile in &profiles {
+    for profile in profiles {
         let mut keys = vec![profile.id.as_str(), profile.name.as_str()];
         keys.extend(profile.aliases.iter().map(String::as_str));
         for key in keys {

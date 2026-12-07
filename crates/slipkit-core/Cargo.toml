@@ -13,7 +13,7 @@ documentation = "https://docs.rs/slipkit-core"
 default = ["std", "builtin-profiles"]
 std = ["serde/std", "serde_json/std", "thiserror/std"]
 # Bundles the printer profile database (escpos-printer-db + generic profiles).
-builtin-profiles = []
+builtin-profiles = ["dep:once_cell"]
 # Derives JSON Schema for the document format.
 schema = ["std", "dep:schemars"]
 
@@ -23,6 +23,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 base64.workspace = true
 schemars = { workspace = true, optional = true }
+once_cell = { version = "1.21.4", default-features = false, features = ["alloc", "race"], optional = true }
 taffy.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true

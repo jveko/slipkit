@@ -3,6 +3,8 @@
 //! Profiles drive every printer-specific decision, such as whether a QR code
 //! is printed natively or drawn as an image.
 
+#[cfg(feature = "builtin-profiles")]
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -353,27 +355,38 @@ const BUILTIN_SETS: [&str; 3] = [
     include_str!("../data/profiles/star.json"),
 ];
 
-/// All bundled profiles: slipkit's generic profiles, the escpos-printer-db
-/// models and the StarPRNT models.
-///
-/// Parses the embedded data on every call; keep the result if you need it
-/// repeatedly.
 #[cfg(feature = "builtin-profiles")]
-pub fn builtin() -> Result<Vec<Profile>, Error> {
-    let mut all = Vec::new();
-    for set in BUILTIN_SETS {
-        let set: ProfileSet = serde_json::from_str(set)?;
-        all.extend(set.profiles);
-    }
-    Ok(all)
+static BUILTINS: once_cell::race::OnceBox<Vec<Profile>> = once_cell::race::OnceBox::new();
+
+/// Returns every bundled profile.
+///
+/// The embedded data is parsed on the first call and kept. Later calls borrow
+/// the same slice without parsing again.
+///
+/// # Errors
+///
+/// Returns [`Error::Json`] when the embedded data does not parse, which is a
+/// build defect.
+#[cfg(feature = "builtin-profiles")]
+pub fn builtin() -> Result<&'static [Profile], Error> {
+    let profiles = BUILTINS.get_or_try_init(|| -> Result<Box<Vec<Profile>>, Error> {
+        let mut all = Vec::new();
+        for set in BUILTIN_SETS {
+            let set: ProfileSet = serde_json::from_str(set)?;
+            all.extend(set.profiles);
+        }
+        Ok(Box::new(all))
+    })?;
+    Ok(profiles.as_slice())
 }
 
 /// Looks up a bundled profile by id.
 #[cfg(feature = "builtin-profiles")]
 pub fn by_id(id: &str) -> Result<Profile, Error> {
     builtin()?
-        .into_iter()
+        .iter()
         .find(|profile| profile.id == id)
+        .cloned()
         .ok_or_else(|| Error::UnknownProfile(String::from(id)))
 }
 
@@ -397,7 +410,7 @@ pub fn by_id(id: &str) -> Result<Profile, Error> {
 /// ```
 #[cfg(feature = "builtin-profiles")]
 pub fn find(model: &str) -> Result<Profile, Error> {
-    find_in(model, &builtin()?)
+    find_in(model, builtin()?)
 }
 
 /// Looks up a profile in `profiles` by a model name.

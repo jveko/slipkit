@@ -220,7 +220,7 @@ fn printed_lines_match_the_layout() {
                 style: Style::default(),
                 children,
             }));
-            let laid = slipkit_core::layout::layout(&document, &profile);
+            let laid = slipkit_core::layout::layout(&document, profile);
             let expected: usize = laid
                 .leaves
                 .iter()
@@ -228,7 +228,7 @@ fn printed_lines_match_the_layout() {
                 .map(|leaf| leaf.lines.len())
                 .sum();
             let options = slipkit::Options::default().mode(slipkit::RenderMode::Auto);
-            match slipkit_core::to_ops(&document, &profile, &options) {
+            match slipkit_core::to_ops(&document, profile, &options) {
                 Ok(ops) => {
                     let actual = ops.iter().filter(|op| matches!(op, Op::LineFeed)).count();
                     assert_eq!(

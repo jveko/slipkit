@@ -806,6 +806,7 @@ name = "slipkit-core"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "once_cell",
  "serde",
  "serde_json",
  "taffy",

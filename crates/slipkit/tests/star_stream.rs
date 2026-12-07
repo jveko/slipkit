@@ -458,8 +458,9 @@ fn qr_capacity_boundaries_match_both_tables() {
 fn star_profiles() -> Vec<Profile> {
     slipkit_core::profile::builtin()
         .unwrap()
-        .into_iter()
+        .iter()
         .filter(|p| p.protocol == Protocol::StarPrnt)
+        .cloned()
         .collect()
 }
 

@@ -297,11 +297,11 @@ mod tests {
         let mut checked = 0_usize;
         for profile in crate::profile::builtin().expect("bundled profiles parse") {
             for page in &profile.code_pages {
-                if slot_table(&profile, page.slot).is_none() {
+                if slot_table(profile, page.slot).is_none() {
                     continue;
                 }
                 assert!(
-                    encode(&profile, page.slot, " ").is_some(),
+                    encode(profile, page.slot, " ").is_some(),
                     "{} slot {}",
                     profile.id,
                     page.slot
@@ -310,10 +310,10 @@ mod tests {
             }
             if profile.protocol == Protocol::EscPos
                 && profile.code_pages.iter().all(|page| page.slot != 0)
-                && slot_table(&profile, 0).is_some()
+                && slot_table(profile, 0).is_some()
             {
                 assert!(
-                    encode(&profile, 0, " ").is_some(),
+                    encode(profile, 0, " ").is_some(),
                     "{} implied slot 0",
                     profile.id
                 );
