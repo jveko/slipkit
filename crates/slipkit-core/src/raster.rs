@@ -938,3 +938,21 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod quiet_tests {
+    use super::check_symbol;
+    use crate::Error;
+
+    #[test]
+    fn a_narrow_symbol_box_names_its_module() {
+        match check_symbol(100, 126, "a QR code", 6) {
+            Err(Error::Unsupported(reason)) => assert_eq!(
+                reason,
+                "a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
+            ),
+            other => panic!("expected an unsupported error, got {other:?}"),
+        }
+        assert!(check_symbol(126, 126, "a QR code", 6).is_ok());
+    }
+}

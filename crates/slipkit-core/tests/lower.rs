@@ -1796,3 +1796,47 @@ fn pass_2_is_skipped_without_a_horizontal_margin() {
     let _ = to_ops_with(&document, &profile, RenderMode::Auto, &counting);
     assert_eq!(counting.measures.get(), n);
 }
+
+#[test]
+fn a_code_whose_right_edge_meets_the_paper_prints() {
+    // 22 digits make an ITF symbol of exactly 576 dots, the paper width of a
+    // 48-column grid.
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"itf",
+        "data":"1234567890123456789012"}}"#;
+    let marker = Marker::new();
+    assert!(
+        to_ops_with(
+            &document(json),
+            &profile::by_id("TM-T20III").unwrap(),
+            RenderMode::Auto,
+            &marker
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_box_exactly_the_print_area_prints() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABC","style":{"width":576}}}"#;
+    let marker = Marker::new();
+    assert!(
+        to_ops_with(
+            &document(json),
+            &profile::by_id("TM-T20III").unwrap(),
+            RenderMode::Auto,
+            &marker
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_natural_box_wider_than_the_print_area_names_the_print_area() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code39",
+        "data":"ABCDEFGHIJ"}}"#;
+    assert_eq!(
+        message_on("TSP600", json),
+        "root: a barcode is 573 dots wide at the 3-dot module but the print area is 546 dots wide"
+    );
+}

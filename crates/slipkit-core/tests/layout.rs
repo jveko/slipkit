@@ -1800,3 +1800,24 @@ fn a_qr_above_a_barcode_keeps_vertical_space() {
     let leaves = &laid.leaves;
     assert!(leaves[1].y >= leaves[0].y + leaves[0].height + 24);
 }
+
+#[test]
+fn a_nested_row_keeps_the_outer_right_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"row","children":[{"type":"qr","data":"hi","module":6}]},
+        {"type":"text","content":"Pay"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaves = &laid.leaves;
+    assert_eq!(leaves[0].x, 0);
+    assert_eq!(leaves[1].x, 126 + 24);
+}
+
+#[test]
+fn a_barcode_after_text_keeps_only_its_left_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"A"},
+        {"type":"barcode","kind":"ean13","data":"5901234123457"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[1].x, 12 + 33);
+}
