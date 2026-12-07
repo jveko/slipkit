@@ -11,7 +11,9 @@
     feature = "bundled-font"
 ))]
 
-use slipkit::{Document, Encoder, Output, Painter, Profile, RenderMode, Report, profile};
+use slipkit::{Document, Encoder, Error, Output, Painter, Profile, RenderMode, Report, profile};
+
+mod common;
 
 /// A 100x50 PNG.
 const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
@@ -161,5 +163,55 @@ fn a_star_preview_is_unsupported_without_a_path() {
     assert_eq!(
         error.to_string(),
         "unsupported: preview needs an ESC/POS profile"
+    );
+}
+
+#[test]
+fn options_select_the_mode_like_the_mode_setter() {
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let options = slipkit::Options::default().mode(RenderMode::Raster);
+    let with_options = Encoder::new(&profile)
+        .options(options)
+        .encode(&document)
+        .unwrap();
+    let with_mode = Encoder::new(&profile)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap();
+    assert_eq!(with_options.bytes, with_mode.bytes);
+    assert_eq!(with_options.report, with_mode.report);
+    assert_eq!(with_options.report.raster_bands.len(), 1);
+}
+
+#[test]
+fn a_caller_painter_decides_what_prints() {
+    let painter = Painter::with_font_data(common::naskh_data()).expect("the Naskh subset parses");
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"مرحبا"}}"#);
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let output = Encoder::new(&profile)
+        .painter(&painter)
+        .encode(&document)
+        .unwrap();
+    assert_eq!(output.report.raster_bands.len(), 1);
+    let error = Encoder::new(&profile).encode(&document).unwrap_err();
+    assert!(
+        matches!(error, Error::Invalid { .. }),
+        "the bundled font has no Arabic glyph: {error:?}"
+    );
+}
+
+#[test]
+fn a_page_too_tall_is_a_render_error() {
+    let feeds = [r#"{"type":"feed","lines":255}"#; 300].join(",");
+    let document = document(&format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[{feeds}]}}}}"#
+    ));
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let error = Encoder::new(&profile).preview(&document).unwrap_err();
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error.to_string(),
+        "cannot render: the page is taller than 65535 dots"
     );
 }
