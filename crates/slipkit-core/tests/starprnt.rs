@@ -4,7 +4,7 @@
 use slipkit_core::model::{BarcodeKind, CutMode, TextAlign};
 use slipkit_core::profile::{self, Capabilities, Media, MediaKind, Profile, Protocol};
 use slipkit_core::protocol;
-use slipkit_core::protocol::Op;
+use slipkit_core::protocol::{Bitmap, Op};
 use slipkit_core::{Document, Error, RenderMode, encode, to_ops};
 
 fn tsp100iv() -> Profile {
@@ -248,4 +248,16 @@ fn encoding_the_same_star_document_twice_is_equal() {
     let first = encode(&document, &profile, RenderMode::Auto).unwrap();
     let second = encode(&document, &profile, RenderMode::Auto).unwrap();
     assert_eq!(first, second);
+}
+
+#[test]
+fn the_star_encoder_still_rejects_a_wide_bitmap() {
+    let bitmap = Bitmap::new(1032, 1).expect("bitmap");
+    match protocol::encode(&[Op::Raster(bitmap)], &tsp100iv()) {
+        Err(Error::Unsupported { path, reason }) => {
+            assert_eq!(path, None);
+            assert_eq!(reason, "raster width of 129 bytes (1 to 128)");
+        }
+        other => panic!("expected unsupported, got {other:?}"),
+    }
 }

@@ -32,6 +32,12 @@ use crate::text::needs_shaping;
 /// Rows in one printed raster chunk.
 const CHUNK_ROWS: u16 = 48;
 
+/// Widest StarPRNT raster row, in dots.
+///
+/// The StarPRNT raster command counts a row in bytes and its header holds one
+/// byte of width, so a band over this many dots cannot be sent.
+const RASTER_WIDTH_LIMIT: u32 = 1024;
+
 /// Draws bands into bitmaps.
 ///
 /// Implementations draw with fonts and settings the caller chose, so equal
@@ -474,13 +480,41 @@ pub(crate) struct RasterBand<'a> {
     pub(crate) draw_profile: &'a Profile,
 }
 
+/// Why one band could not be emitted.
+///
+/// Lowering retries a failure that reduced clear space can fix, and reports
+/// the rest as they are.
+#[derive(Debug)]
+pub(crate) enum EmitError {
+    /// Dropping clear space may let the band print.
+    Retryable(Error),
+    /// The band is rejected whatever the layout.
+    Final(Error),
+}
+
+impl EmitError {
+    /// Splits the error from whether a retry can help.
+    pub(crate) fn into_parts(self) -> (Error, bool) {
+        match self {
+            Self::Retryable(error) => (error, true),
+            Self::Final(error) => (error, false),
+        }
+    }
+}
+
+impl From<Error> for EmitError {
+    fn from(error: Error) -> Self {
+        Self::Retryable(error)
+    }
+}
+
 /// Draws one band and prints it as raster chunks. Returns the vertical advance.
 pub(crate) fn emit_band(
     ops: &mut Vec<Op>,
     band: &RasterBand<'_>,
     rasterizer: &dyn Rasterize,
     state: &mut State,
-) -> Result<u32, Error> {
+) -> Result<u32, EmitError> {
     let RasterBand {
         document,
         laid,
@@ -490,10 +524,9 @@ pub(crate) fn emit_band(
         draw_profile,
     } = *band;
     if !target.caps.bit_image_raster {
-        return Err(crate::lower::unsupported(&format!(
-            "no raster graphics on {}",
-            target.id
-        )));
+        return Err(
+            crate::lower::unsupported(&format!("no raster graphics on {}", target.id)).into(),
+        );
     }
 
     let grid = u32::from(laid.width);
@@ -540,7 +573,8 @@ pub(crate) fn emit_band(
                         document,
                         placed.node,
                         "image data is not a PNG or JPEG",
-                    ));
+                    )
+                    .into());
                 }
                 image_of[slot] = Some(images.len());
                 images.push(bytes);
@@ -762,12 +796,19 @@ pub(crate) fn emit_band(
     }
 
     let paper = paper_width(draw_profile, laid.width);
-    let width = canvas_width(right, paper, || {
-        right_leaf.map_or_else(
-            || String::from("root"),
-            |leaf| leaf_path(document, laid.leaves[leaf].node),
-        )
-    })?;
+    let path = right_leaf.map_or_else(
+        || String::from("root"),
+        |leaf| leaf_path(document, laid.leaves[leaf].node),
+    );
+    let width = canvas_width(right, paper, || path.clone())?;
+    if target.protocol == Protocol::StarPrnt && u32::from(width) > RASTER_WIDTH_LIMIT {
+        return Err(EmitError::Final(crate::lower::unsupported_at(
+            path,
+            &format!(
+                "a raster band is {width} dots wide but the StarPRNT raster command holds at most {RASTER_WIDTH_LIMIT} dots"
+            ),
+        )));
+    }
 
     if state.align != TextAlign::Left {
         ops.push(Op::Align(TextAlign::Left));
@@ -782,7 +823,8 @@ pub(crate) fn emit_band(
                 return Err(Error::Render {
                     path: None,
                     reason: String::from("the rasterizer reported a part that does not exist"),
-                });
+                }
+                .into());
             }
             let node = laid.leaves[part_leaf[part]].node;
             let path = leaf_path(document, node);
@@ -794,17 +836,19 @@ pub(crate) fn emit_band(
             return Err(Error::Invalid {
                 path: format!("{path}.{field}"),
                 reason,
-            });
+            }
+            .into());
         }
         Err(RasterError::Render(reason)) => {
-            return Err(Error::Render { path: None, reason });
+            return Err(Error::Render { path: None, reason }.into());
         }
     };
     if bitmap.width() != width || bitmap.height() != height {
         return Err(Error::Render {
             path: None,
             reason: String::from("the rasterizer returned a different bitmap size"),
-        });
+        }
+        .into());
     }
 
     let row_bytes = usize::from(width / 8);
@@ -937,7 +981,9 @@ pub(crate) fn node_path(document: &Document, target: &Node) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{canvas_width, dots, drawing_profile, ink_past_media, paper_width};
+    use super::{
+        RASTER_WIDTH_LIMIT, canvas_width, dots, drawing_profile, ink_past_media, paper_width,
+    };
     use crate::Error;
     use crate::model::Font;
     use crate::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
@@ -954,6 +1000,11 @@ mod tests {
             }
             other => panic!("expected a render error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_star_width_limit_is_1024_dots() {
+        assert_eq!(RASTER_WIDTH_LIMIT, 1024);
     }
 
     #[test]

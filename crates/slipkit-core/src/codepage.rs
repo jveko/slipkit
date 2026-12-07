@@ -273,6 +273,56 @@ mod tests {
     }
 
     #[test]
+    fn every_table_encodes_a_space() {
+        for name in [
+            "CP437", "CP737", "CP850", "CP852", "CP855", "CP857", "CP860", "CP861", "CP862",
+            "CP863", "CP864", "CP865", "CP866", "CP869", "CP874", "CP1250", "CP1251", "CP1252",
+            "CP1253", "CP1254", "CP1255", "CP1256", "CP1257", "CP1258",
+        ] {
+            let table = table(name).expect("the table exists");
+            assert_eq!(
+                table.encode(" ").expect("a space encodes").as_ref(),
+                b" ",
+                "{name}"
+            );
+        }
+    }
+
+    #[cfg(feature = "builtin-profiles")]
+    #[test]
+    fn every_selectable_page_encodes_a_space() {
+        // `choose` can only pick a slot whose name maps to a table, so pages
+        // without a table (OXHOO-EUROPEAN, CP932, CP858, TCVN-3-*) are skipped.
+        let mut checked = 0_usize;
+        for profile in crate::profile::builtin().expect("bundled profiles parse") {
+            for page in &profile.code_pages {
+                if slot_table(&profile, page.slot).is_none() {
+                    continue;
+                }
+                assert!(
+                    encode(&profile, page.slot, " ").is_some(),
+                    "{} slot {}",
+                    profile.id,
+                    page.slot
+                );
+                checked += 1;
+            }
+            if profile.protocol == Protocol::EscPos
+                && profile.code_pages.iter().all(|page| page.slot != 0)
+                && slot_table(&profile, 0).is_some()
+            {
+                assert!(
+                    encode(&profile, 0, " ").is_some(),
+                    "{} implied slot 0",
+                    profile.id
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "no selectable page was checked");
+    }
+
+    #[test]
     fn the_substitutable_space_set_is_exactly_the_one_cell_spaces() {
         for member in [
             '\u{A0}', '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}',

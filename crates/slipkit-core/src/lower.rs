@@ -175,6 +175,8 @@ struct Run {
     text: String,
     /// Text style of the run.
     style: TextStyle,
+    /// Layout index of the leaf the run prints.
+    leaf: usize,
 }
 
 /// Lowers `document` to the operations `profile` executes.
@@ -374,8 +376,8 @@ fn lower(
             dpi,
         ) {
             Ok(ops) => return Ok(ops),
-            Err(error) => {
-                if quiet == layout::Quiet::Full && run.placed_horizontal_quiet {
+            Err(failure) => {
+                if quiet == layout::Quiet::Full && run.placed_horizontal_quiet && failure.retry {
                     quiet = layout::Quiet::Reduced;
                     continue;
                 }
@@ -386,9 +388,30 @@ fn lower(
                     quiet = layout::Quiet::Reduced;
                     continue;
                 }
-                return Err(error);
+                return Err(failure.error);
             }
         }
+    }
+}
+
+/// A lowering pass that failed, and whether a retry can help.
+struct PassError {
+    /// The error the pass returned.
+    error: Error,
+    /// Whether reduced clear space can let the document print.
+    retry: bool,
+}
+
+impl From<Error> for PassError {
+    fn from(error: Error) -> Self {
+        Self { error, retry: true }
+    }
+}
+
+impl From<crate::raster::EmitError> for PassError {
+    fn from(failure: crate::raster::EmitError) -> Self {
+        let (error, retry) = failure.into_parts();
+        Self { error, retry }
     }
 }
 
@@ -472,7 +495,7 @@ fn lower_layout(
     draw_profile: &Profile,
     laid: &layout::Layout<'_>,
     dpi: u8,
-) -> Result<Vec<Op>, Error> {
+) -> Result<Vec<Op>, PassError> {
     let mut ops = alloc::vec![
         Op::Init,
         Op::KanjiMode(false),
@@ -499,10 +522,7 @@ fn lower_layout(
             && !profile.caps.bit_image_raster
             && laid.leaves.iter().any(|placed| is_content(placed.node))
         {
-            return Err(unsupported(&format!(
-                "no raster graphics on {}",
-                profile.id
-            )));
+            return Err(unsupported(&format!("no raster graphics on {}", profile.id)).into());
         }
         for placed in &laid.leaves {
             crate::raster::check_geometry(document, placed, draw_profile, laid.width)?;
@@ -563,8 +583,8 @@ fn lower_layout(
                                 state = scratch_state;
                                 (advance, false)
                             }
-                            Err(NativeError::Fatal(error)) => return Err(error),
-                            Err(NativeError::Fallback { path, message }) => match rasterizer {
+                            Err(NativeError::Fatal(error)) => return Err(error.into()),
+                            Err(NativeError::Fallback { leaf, reason }) => match rasterizer {
                                 Some(rasterizer) => (
                                     crate::raster::emit_band(
                                         &mut ops,
@@ -582,10 +602,9 @@ fn lower_layout(
                                     true,
                                 ),
                                 None => {
-                                    return Err(match path {
-                                        Some(path) => unsupported_at(path, message),
-                                        None => unsupported(message),
-                                    });
+                                    let path =
+                                        crate::raster::leaf_path(document, laid.leaves[leaf].node);
+                                    return Err(unsupported_at(path, reason).into());
                                 }
                             },
                         }
@@ -757,13 +776,13 @@ fn collect_emissions(leaves: &[PlacedLeaf<'_>]) -> Vec<Emission> {
 
 /// Why a native attempt did not print a band.
 enum NativeError {
-    /// The band can be drawn instead. The message is reported when no
-    /// rasterizer is available.
+    /// The band can be drawn instead. The reason is reported with the
+    /// culprit's path when no rasterizer is available.
     Fallback {
-        /// Location of the offending node, when the band names one.
-        path: Option<String>,
+        /// Layout index of the leaf that caused the fallback.
+        leaf: usize,
         /// What the native commands cannot print.
-        message: &'static str,
+        reason: &'static str,
     },
     /// The document cannot print this band at all.
     Fatal(Error),
@@ -783,32 +802,41 @@ fn emit_band(
     state: &mut State,
 ) -> Result<u32, NativeError> {
     let mut code = None;
+    let mut second_code = None;
     let mut has_text = false;
     for &index in &band.members {
         match laid.leaves[index].node {
             Node::Text(_) | Node::Divider(_) => has_text = true,
             Node::Qr(_) | Node::Barcode(_) => {
-                if code.replace(index).is_some() {
-                    return Err(NativeError::Fallback {
-                        path: None,
-                        message: "a line contains more than one code",
-                    });
+                if code.is_none() {
+                    code = Some(index);
+                } else if second_code.is_none() {
+                    second_code = Some(index);
                 }
             }
             Node::Image(_) => {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "an image needs raster output",
+                    leaf: index,
+                    reason: "an image needs raster output",
                 });
             }
             _ => unreachable!("bands hold content leaves only"),
         }
     }
+    if let Some(second) = second_code {
+        // The second code in band-member order names the error. Members sort
+        // by top edge, then document order, so this is the second code by top
+        // edge, whatever its layout index.
+        return Err(NativeError::Fallback {
+            leaf: second,
+            reason: "a line contains more than one code",
+        });
+    }
     if let Some(index) = code {
         if has_text {
             return Err(NativeError::Fallback {
-                path: None,
-                message: "a line mixes text with another node kind",
+                leaf: index,
+                reason: "a line mixes text with another node kind",
             });
         }
         return emit_code_band(document, ops, laid, index, profile, state);
@@ -846,17 +874,19 @@ fn emit_text_band(
         let style = laid.leaves[index].style;
         if style.font != font || style.size != size {
             return Err(NativeError::Fallback {
-                path: None,
-                message: "a line mixes fonts or character sizes",
+                leaf: index,
+                reason: "a line mixes fonts or character sizes",
             });
         }
     }
 
     let max = profile.max_magnification();
     if size[0] > max || size[1] > max {
+        // Every member shares the first member's size, so the first member is
+        // the leaf over the limit.
         return Err(NativeError::Fallback {
-            path: None,
-            message: "character size needs raster output on this printer",
+            leaf: first,
+            reason: "character size needs raster output on this printer",
         });
     }
 
@@ -864,8 +894,8 @@ fn emit_text_band(
     let char_width = u32::from(cell.width) * u32::from(size[0]);
     let advance = profile.line_advance(font, size[1]);
     let advance_byte = u8::try_from(advance).map_err(|_| NativeError::Fallback {
-        path: None,
-        message: "line advance exceeds 255 motion units",
+        leaf: first,
+        reason: "line advance exceeds 255 motion units",
     })?;
     let advance_dots = u32::from(advance);
 
@@ -877,8 +907,8 @@ fn emit_text_band(
             Node::Text(text) => {
                 if crate::text::needs_shaping(&text.content) {
                     return Err(NativeError::Fallback {
-                        path: None,
-                        message: COMPLEX_SCRIPT,
+                        leaf: index,
+                        reason: COMPLEX_SCRIPT,
                     });
                 }
             }
@@ -886,8 +916,8 @@ fn emit_text_band(
                 let fill = divider.fill.unwrap_or('-');
                 if crate::text::needs_shaping_char(fill) {
                     return Err(NativeError::Fallback {
-                        path: None,
-                        message: COMPLEX_SCRIPT,
+                        leaf: index,
+                        reason: COMPLEX_SCRIPT,
                     });
                 }
                 let mut text = String::new();
@@ -906,23 +936,24 @@ fn emit_text_band(
             .any(|character| UnicodeWidthChar::width(character) != Some(1))
     };
     for &index in &band.members {
-        if let Node::Text(_) = laid.leaves[index].node
-            && laid.leaves[index]
+        let offending = match laid.leaves[index].node {
+            Node::Text(_) => laid.leaves[index]
                 .lines
                 .iter()
-                .any(|line| not_one_cell(line))
-        {
+                .any(|line| not_one_cell(line)),
+            Node::Divider(divider) => {
+                let mut buffer = [0; 4];
+                let fill = divider.fill.unwrap_or('-').encode_utf8(&mut buffer);
+                not_one_cell(fill)
+            }
+            _ => unreachable!("text bands hold text and dividers only"),
+        };
+        if offending {
             return Err(NativeError::Fallback {
-                path: None,
-                message: NOT_ONE_CELL,
+                leaf: index,
+                reason: NOT_ONE_CELL,
             });
         }
-    }
-    if fills.iter().any(|fill| not_one_cell(fill)) {
-        return Err(NativeError::Fallback {
-            path: None,
-            message: NOT_ONE_CELL,
-        });
     }
 
     let cell_width = u32::from(cell.width);
@@ -948,6 +979,7 @@ fn emit_text_band(
                         cells: placed_line.cells,
                         text: line.clone(),
                         style: placed.style,
+                        leaf: index,
                     });
                 }
             }
@@ -967,6 +999,7 @@ fn emit_text_band(
                         cells: count * u32::from(size[0]),
                         text,
                         style: placed.style,
+                        leaf: index,
                     });
                 }
             }
@@ -980,8 +1013,8 @@ fn emit_text_band(
         for run in runs.iter() {
             if run.column < end {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "text overlaps after snapping to the cell grid",
+                    leaf: run.leaf,
+                    reason: "text overlaps after snapping to the cell grid",
                 });
             }
             end = run.column + run.cells;
@@ -996,9 +1029,32 @@ fn emit_text_band(
     }
     texts.extend(fills.iter().map(String::as_str));
     let Some(page) = codepage::choose(profile, &texts) else {
+        // Name the first leaf whose own content no page encodes, so the
+        // reported node is the one a reader can fix. When each leaf encodes
+        // alone but no single page covers the band, the band's first leaf
+        // stands in.
+        let mut culprit = None;
+        for &index in &band.members {
+            let failed = match laid.leaves[index].node {
+                Node::Text(_) => laid.leaves[index]
+                    .lines
+                    .iter()
+                    .any(|line| !line.is_empty() && codepage::choose(profile, &[line]).is_none()),
+                Node::Divider(divider) => {
+                    let mut buffer = [0; 4];
+                    let fill = divider.fill.unwrap_or('-').encode_utf8(&mut buffer);
+                    codepage::choose(profile, &[fill]).is_none()
+                }
+                _ => false,
+            };
+            if failed {
+                culprit = Some(index);
+                break;
+            }
+        }
         return Err(NativeError::Fallback {
-            path: None,
-            message: "text cannot be encoded in any code page of this printer",
+            leaf: culprit.unwrap_or(first),
+            reason: "text cannot be encoded in any code page of this printer",
         });
     };
 
@@ -1055,21 +1111,21 @@ fn emit_code_band(
             .map_err(NativeError::Fatal)?;
             if !profile.caps.qr {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "a QR code needs raster output on this printer",
+                    leaf: index,
+                    reason: "a QR code needs raster output on this printer",
                 });
             }
             if module > profile.max_qr_module() {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "QR module size needs raster output on this printer",
+                    leaf: index,
+                    reason: "QR module size needs raster output on this printer",
                 });
             }
             let version = crate::qr::version(ecc, qr.data.len());
             if version > profile.max_qr_version() {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "QR symbol version needs raster output on this printer",
+                    leaf: index,
+                    reason: "QR symbol version needs raster output on this printer",
                 });
             }
             Op::Qr {
@@ -1090,15 +1146,15 @@ fn emit_code_band(
             .map_err(NativeError::Fatal)?;
             if !profile.caps.barcode_b {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "a barcode needs raster output on this printer",
+                    leaf: index,
+                    reason: "a barcode needs raster output on this printer",
                 });
             }
             let hri = barcode.hri.unwrap_or(Hri::Below);
             if !profile.supports_hri(hri) {
                 return Err(NativeError::Fallback {
-                    path: None,
-                    message: "barcode text above the bars needs raster output on this printer",
+                    leaf: index,
+                    reason: "barcode text above the bars needs raster output on this printer",
                 });
             }
             // `to_ops` validates the height to 1 to 255 first, so this
@@ -1118,7 +1174,7 @@ fn emit_code_band(
     };
 
     let tolerance = u32::from(profile.cell(Font::A).width) / 2;
-    let align = code_alignment(placed, laid.width, tolerance, &path)?;
+    let align = code_alignment(placed, laid.width, tolerance, &path, index)?;
 
     reset_style(ops, state);
     if state.align != align {
@@ -1147,6 +1203,7 @@ fn code_alignment(
     grid: u16,
     tolerance: u32,
     path: &str,
+    leaf: usize,
 ) -> Result<TextAlign, NativeError> {
     let width = u32::from(placed.width);
     let grid = u32::from(grid);
@@ -1172,11 +1229,10 @@ fn code_alignment(
     {
         best = Some((distance, TextAlign::Right));
     }
-    best.map(|(_, align)| align)
-        .ok_or_else(|| NativeError::Fallback {
-            path: Some(String::from(path)),
-            message: CODE_ALIGNMENT,
-        })
+    best.map(|(_, align)| align).ok_or(NativeError::Fallback {
+        leaf,
+        reason: CODE_ALIGNMENT,
+    })
 }
 
 /// Turns off bold, underline and inverted text.
@@ -1407,7 +1463,7 @@ mod tests {
             line_box: 0,
             barcode_module: None,
         };
-        let Err(NativeError::Fatal(error)) = code_alignment(&placed, 576, 6, "root.children[0]")
+        let Err(NativeError::Fatal(error)) = code_alignment(&placed, 576, 6, "root.children[0]", 0)
         else {
             panic!("expected a fatal alignment error");
         };

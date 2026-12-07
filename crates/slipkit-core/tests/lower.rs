@@ -374,7 +374,7 @@ fn qr_on_the_left_emits_no_align() {
 fn qr_is_unsupported_without_the_capability() {
     let generic = profile::by_id("generic-80mm").unwrap();
     let error = unsupported_on(&generic, r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "a QR code needs raster output on this printer"
@@ -504,7 +504,7 @@ fn barcode_without_the_capability_is_unsupported() {
         &printer,
         r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"A"}}"#,
     );
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "a barcode needs raster output on this printer"
@@ -536,7 +536,7 @@ fn a_narrow_code_box_names_the_symbol_and_box_widths() {
 #[test]
 fn image_needs_raster_output() {
     let error = unsupported_message(r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(error_reason(&error), "an image needs raster output");
 }
 
@@ -560,7 +560,7 @@ fn two_codes_or_text_beside_a_code_are_unsupported() {
                 {"type":"qr","data":"hi"}
             ]}}"#,
     );
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(error_reason(&error), "a line contains more than one code");
     let error = unsupported_message(
         r#"{"schema":1,"root":{"type":"row","children":[
@@ -568,10 +568,248 @@ fn two_codes_or_text_beside_a_code_are_unsupported() {
                 {"type":"qr","data":"hi"}
             ]}}"#,
     );
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
         "a line mixes text with another node kind"
+    );
+}
+
+const FALLBACK_CASES: &[(&str, &str)] = &[
+    (
+        r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#,
+        "root",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"text","content":"مرحبا"}}"#,
+        "root",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"text","content":"漢"}}"#,
+        "root",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"divider","char":"م"}}"#,
+        "root",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"divider","char":"Ա"}}"#,
+        "root",
+    ),
+    (
+        // The QR's vertical clear space starts it below the barcode, so the
+        // second code by top edge is the QR even though the barcode is later
+        // in document order.
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"qr","data":"hi"},{"type":"barcode","kind":"code128","data":"ABC"}]}}"#,
+        "root.children[0]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},{"type":"qr","data":"hi"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},
+            {"type":"text","content":"b","style":{"size":[2,1]}}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
+            {"type":"text","content":"1234567890123456789012345","style":{"width":300,"flex_shrink":0}},
+            {"type":"text","content":"12345678901234567890","style":{"width":300,"flex_shrink":0}}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        // Bottom alignment puts the taller QR above the smaller one, so the
+        // second code by top edge is the first in document order.
+        r#"{"schema":1,"root":{"type":"row","style":{"align_items":"end"},"children":[
+            {"type":"qr","data":"hi"},{"type":"qr","data":"hello world hello world"}]}}"#,
+        "root.children[0]",
+    ),
+];
+
+#[test]
+fn a_band_with_three_codes_names_the_second_by_top_edge() {
+    // Member order by top edge is a, tall, b, so the second code is the tall
+    // QR. Document order would name the column's second QR.
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","children":[
+                {"type":"column","children":[
+                    {"type":"qr","data":"a","module":2},
+                    {"type":"qr","data":"b","module":2}]},
+                {"type":"qr","data":"tall","module":8}
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "a line contains more than one code");
+}
+
+#[test]
+fn a_band_names_the_second_code_by_top_edge_not_document_order() {
+    // Bottom alignment puts the taller QR above the shorter one. The top-edge
+    // order is the tall QR then the short QR, while document order is the
+    // short QR then the tall one. The top-edge second is root.children[0].
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","style":{"align_items":"end"},"children":[
+                {"type":"qr","data":"a","module":2},
+                {"type":"qr","data":"hello","module":8}
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(error_reason(&error), "a line contains more than one code");
+}
+
+#[test]
+fn native_fallback_errors_name_the_culprit() {
+    for (json, path) in FALLBACK_CASES {
+        let error = to_ops(&document(json), &tm_t88v(), RenderMode::Auto)
+            .expect_err("the fixture must need raster output");
+        assert_eq!(error.path(), Some(*path), "{json}");
+    }
+}
+
+#[test]
+fn a_size_over_the_profile_limit_names_the_text() {
+    let profile = profile_with(
+        Capabilities {
+            max_magnification: 1,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let document =
+        document(r#"{"schema":1,"root":{"type":"text","content":"a","style":{"size":[2,1]}}}"#);
+    let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "character size needs raster output on this printer"
+    );
+}
+
+#[test]
+fn a_line_advance_over_255_names_the_band() {
+    let mut profile = profile_with(
+        Capabilities::default(),
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    profile.fonts.push(PrinterFont {
+        index: 0,
+        name: String::from("Font A"),
+        columns: 42,
+        cell_width: None,
+        cell_height: Some(300),
+    });
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"a"}}"#);
+    let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "line advance exceeds 255 motion units"
+    );
+}
+
+#[test]
+fn a_code_page_failure_names_the_text() {
+    let profile = profile_with(
+        Capabilities::default(),
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    // profile_with has no code pages; slot 0 falls back to CP437, which has no U+263A mapping here.
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"☺"}}"#);
+    let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "text cannot be encoded in any code page of this printer"
+    );
+}
+
+#[test]
+fn code_fallback_errors_name_the_code() {
+    let qr_gap = profile_with(
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let qr_doc = document(r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
+    let error = to_ops(&qr_doc, &qr_gap, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "a QR code needs raster output on this printer"
+    );
+
+    let star = profile::by_id("TSP100IV").unwrap();
+    let module_doc = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":10}}"#);
+    let error = to_ops(&module_doc, &star, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "QR module size needs raster output on this printer"
+    );
+
+    let mut old_qr = star.clone();
+    old_qr.caps.max_qr_version = 1;
+    let version_doc =
+        document(r#"{"schema":1,"root":{"type":"qr","data":"hello world hello world"}}"#);
+    let error = to_ops(&version_doc, &old_qr, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "QR symbol version needs raster output on this printer"
+    );
+
+    let no_barcode = profile_with(
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let barcode_doc =
+        document(r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC"}}"#);
+    let error = to_ops(&barcode_doc, &no_barcode, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "a barcode needs raster output on this printer"
+    );
+
+    let hri_doc = document(
+        r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","hri":"above"}}"#,
+    );
+    let error = to_ops(&hri_doc, &star, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "barcode text above the bars needs raster output on this printer"
+    );
+}
+
+#[test]
+fn a_code_off_the_alignment_grid_names_the_code() {
+    let json = r#"{"schema":1,"root":{"type":"column","style":{"padding":100},"children":[
+        {"type":"qr","data":"hi"}]}}"#;
+    let error = to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
+        "a code is not left-, centered or right-aligned on the print grid"
     );
 }
 
@@ -710,7 +948,7 @@ fn star_profile_without_slot_zero_selects_a_listed_page() {
             path,
             reason: message,
         } => {
-            assert_eq!(path, None);
+            assert_eq!(path.as_deref(), Some("root"));
             assert_eq!(
                 message,
                 "text cannot be encoded in any code page of this printer"
@@ -739,7 +977,7 @@ fn star_size_over_the_profile_limit_falls_back() {
                 path,
                 reason: message,
             } => {
-                assert_eq!(path, None);
+                assert_eq!(path.as_deref(), Some("root"));
                 assert_eq!(
                     message, "character size needs raster output on this printer",
                     "{size}"
@@ -767,7 +1005,7 @@ fn star_qr_module_over_eight_falls_back() {
             path,
             reason: message,
         } => {
-            assert_eq!(path, None);
+            assert_eq!(path.as_deref(), Some("root"));
             assert_eq!(
                 message,
                 "QR module size needs raster output on this printer"
@@ -839,7 +1077,7 @@ fn star_sm_l200_qr_version_over_nine_falls_back() {
             path,
             reason: message,
         } => {
-            assert_eq!(path, None);
+            assert_eq!(path.as_deref(), Some("root"));
             assert_eq!(
                 message,
                 "QR symbol version needs raster output on this printer"
@@ -867,7 +1105,7 @@ fn star_barcode_text_above_the_bars_falls_back() {
                 path,
                 reason: message,
             } => {
-                assert_eq!(path, None);
+                assert_eq!(path.as_deref(), Some("root"));
                 assert_eq!(
                     message, "barcode text above the bars needs raster output on this printer",
                     "{hri}"
@@ -1237,7 +1475,7 @@ fn overlapping_rows_after_snapping_are_unsupported() {
                 {"type":"text","content":"12345678901234567890","style":{"width":300,"flex_shrink":0}}
             ]}}"#,
     );
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
         "text overlaps after snapping to the cell grid"
@@ -1261,7 +1499,7 @@ fn divider_fills_its_row() {
 #[test]
 fn text_without_an_encodable_page_is_unsupported() {
     let error = unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"☃"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "text cannot be encoded in any code page of this printer"
@@ -1480,7 +1718,7 @@ fn mixed_character_sizes_are_unsupported() {
                 {"type":"text","content":"B","style":{"size":[2,2]}}
             ]}}"#,
     );
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
         "a line mixes fonts or character sizes"
@@ -1508,7 +1746,7 @@ fn an_advance_above_255_motion_units_is_unsupported() {
             path,
             reason: message,
         }) => {
-            assert_eq!(path, None);
+            assert_eq!(path.as_deref(), Some("root"));
             assert_eq!(message, "line advance exceeds 255 motion units");
         }
         other => panic!("expected an unsupported error, got {other:?}"),
@@ -1518,7 +1756,7 @@ fn an_advance_above_255_motion_units_is_unsupported() {
 #[test]
 fn complex_script_text_is_unsupported() {
     let error = unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"שלום"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "text in a script that needs shaping needs raster output"
@@ -1531,7 +1769,7 @@ fn arabic_and_thai_text_are_unsupported() {
         let error = unsupported_message(&format!(
             r#"{{"schema":1,"root":{{"type":"text","content":"{text}"}}}}"#
         ));
-        assert_eq!(error.path(), None);
+        assert_eq!(error.path(), Some("root"));
         assert_eq!(
             error_reason(&error),
             "text in a script that needs shaping needs raster output",
@@ -1543,7 +1781,7 @@ fn arabic_and_thai_text_are_unsupported() {
 #[test]
 fn a_shaping_divider_fill_needs_raster_output() {
     let error = unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"م"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "text in a script that needs shaping needs raster output"
@@ -1745,7 +1983,7 @@ fn nfd_text_is_not_native() {
                 path,
                 reason: message,
             }) => {
-                assert_eq!(path, None);
+                assert_eq!(path.as_deref(), Some("root"));
                 assert_eq!(message, "text has characters that are not one cell wide");
             }
             other => panic!("expected an unsupported error, got {other:?}"),
@@ -1756,7 +1994,7 @@ fn nfd_text_is_not_native() {
 #[test]
 fn soft_hyphen_text_is_not_native() {
     let error = unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "text has characters that are not one cell wide"
@@ -1772,7 +2010,7 @@ fn nfc_text_stays_native() {
 #[test]
 fn a_wide_divider_fill_is_not_native() {
     let error = unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#);
-    assert_eq!(error.path(), None);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
         "text has characters that are not one cell wide"
@@ -2432,11 +2670,15 @@ fn a_code_alignment_box_stays() {
         RenderMode::Auto,
     ) {
         Err(Error::Unsupported {
-            reason: message, ..
-        }) => assert_eq!(
-            message,
-            "a code is not left-, centered or right-aligned on the print grid"
-        ),
+            path,
+            reason: message,
+        }) => {
+            assert_eq!(path.as_deref(), Some("root.children[1]"));
+            assert_eq!(
+                message,
+                "a code is not left-, centered or right-aligned on the print grid"
+            );
+        }
         other => panic!("expected an unsupported error, got {other:?}"),
     }
 }

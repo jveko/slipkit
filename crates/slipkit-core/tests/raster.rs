@@ -10,12 +10,12 @@ use slipkit_core::model::{
     Image, Justify, Length, Qr, Spacer, Style, Text, TextAlign,
 };
 use slipkit_core::profile::{
-    self, Capabilities, CodePageSlot, Media, MediaKind, Profile, Protocol,
+    self, Capabilities, CodePageSlot, Media, MediaKind, PrinterFont, Profile, Protocol,
 };
 use slipkit_core::protocol::escpos;
 use slipkit_core::protocol::{Bitmap, Op};
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
-use slipkit_core::{Document, Error, Node, RenderMode, to_ops_with};
+use slipkit_core::{Document, Error, Node, RenderMode, to_ops, to_ops_with};
 
 /// A 100x50 PNG.
 const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
@@ -2185,4 +2185,135 @@ fn a_right_aligned_line_wider_than_the_grid_is_a_grid_error() {
         error_reason(&error),
         "a text line is wider than the print grid"
     );
+}
+
+#[test]
+fn profile_level_errors_have_no_path() {
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+
+    let mut dpi = tm_t20iii();
+    dpi.media.dpi = Some(300);
+    let error = to_ops(&document, &dpi, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error.to_string(),
+        "unsupported: printer dpi does not fit the motion-unit command"
+    );
+
+    let no_raster = bare(&[(0, "CP437")], Capabilities::default());
+    let error = to_ops_with(&document, &no_raster, RenderMode::Raster, &Stub::new()).unwrap_err();
+    assert_eq!(error.path(), None);
+    assert_eq!(error.to_string(), "unsupported: no raster graphics on test");
+
+    let error = to_ops(&document, &tm_t20iii(), RenderMode::Raster).unwrap_err();
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error.to_string(),
+        "unsupported: raster output needs a rasterizer"
+    );
+
+    let mut star = profile::by_id("TSP100IV").unwrap();
+    star.media.dpi = Some(200);
+    let error = slipkit_core::encode(&document, &star, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error.to_string(),
+        "unsupported: StarPRNT needs 203 dpi, got 200"
+    );
+}
+
+#[test]
+fn a_wide_star_raster_band_names_the_rightmost_node() {
+    // No fonts, so the grid comes from the 1200-dot width. "Normal" names no
+    // yore table, so the text falls back to drawing and reaches the width check.
+    let mut profile = bare(
+        &[(0, "Normal")],
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+    );
+    profile.protocol = Protocol::StarPrnt;
+    profile.media.width_dots = Some(1200);
+    let json = r#"{"schema":1,"root":{"type":"text","content":"x","style":{"align":"right"}}}"#;
+    let error = to_ops_with(&document(json), &profile, RenderMode::Auto, &Stub::new())
+        .expect_err("the band is wider than the StarPRNT raster command");
+    assert_eq!(error.path(), Some("root"));
+    assert!(error_reason(&error).contains("1024"), "{error:?}");
+}
+
+fn star_cell_profile(width: u16) -> Profile {
+    let mut profile = bare(
+        &[(0, "CP437")],
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+    );
+    profile.protocol = Protocol::StarPrnt;
+    profile.media.width_dots = Some(width);
+    profile.fonts.push(PrinterFont {
+        index: 0,
+        name: String::from("A"),
+        columns: width,
+        cell_width: Some(1),
+        cell_height: Some(24),
+    });
+    profile
+}
+
+fn shaped(width: u16) -> String {
+    format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"مرحبا","style":{{"width":{width},"align":"right"}}}}}}"#
+    )
+}
+
+#[test]
+fn a_star_band_at_the_width_limit_prints() {
+    let profile = star_cell_profile(1024);
+    let result = to_ops_with(
+        &document(&shaped(1024)),
+        &profile,
+        RenderMode::Auto,
+        &Stub::new(),
+    );
+    assert!(result.is_ok());
+}
+
+#[test]
+fn a_star_band_over_the_width_limit_names_the_node() {
+    let profile = star_cell_profile(1025);
+    let error = to_ops_with(
+        &document(&shaped(1025)),
+        &profile,
+        RenderMode::Auto,
+        &Stub::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert!(error_reason(&error).contains("1024"), "{error:?}");
+}
+
+#[test]
+fn a_wide_escpos_band_is_not_limited() {
+    let mut profile = star_cell_profile(1200);
+    profile.protocol = Protocol::EscPos;
+    let result = to_ops_with(
+        &document(&shaped(1200)),
+        &profile,
+        RenderMode::Auto,
+        &Stub::new(),
+    );
+    assert!(result.is_ok());
+}
+
+#[test]
+fn raster_mode_checks_the_target_protocol_not_the_drawing_profile() {
+    let mut profile = star_cell_profile(1200);
+    profile.fonts.clear();
+    let json = r#"{"schema":1,"root":{"type":"divider","char":"-"}}"#;
+    let error =
+        to_ops_with(&document(json), &profile, RenderMode::Raster, &Stub::new()).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert!(error_reason(&error).contains("1024"), "{error:?}");
 }
