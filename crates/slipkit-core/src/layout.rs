@@ -41,7 +41,7 @@ pub(crate) use style::qr_size;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::Cell;
+use core::cell::RefCell;
 
 use taffy::geometry::Size as TaffySize;
 use taffy::prelude::TaffyMaxContent;
@@ -264,8 +264,8 @@ pub(crate) enum Quiet {
 pub(crate) struct LayoutRun<'a> {
     /// The placed leaves of the pass.
     pub(crate) layout: Layout<'a>,
-    /// Whether the pass reserved clear space beside a code.
-    pub(crate) placed_horizontal_quiet: bool,
+    /// The codes that reserved clear space beside an ink-bearing sibling.
+    pub(crate) quiet_nodes: Vec<*const Node>,
 }
 
 /// The profile, measurer, grid and quiet policy shared by one layout pass.
@@ -280,8 +280,8 @@ struct Pass<'p, 'm> {
     quiet: Quiet,
     /// The module width chosen for a barcode, by node pointer.
     module_plan: &'p BTreeMap<*const Node, u8>,
-    /// Set when any code reserves clear space on a side.
-    placed_horizontal_quiet: Cell<bool>,
+    /// The codes that reserve clear space on a side.
+    quiet_nodes: RefCell<Vec<*const Node>>,
 }
 
 /// What a container knows about how it places its children.
@@ -519,7 +519,7 @@ pub(crate) fn layout_pass<'a>(
         grid,
         quiet,
         module_plan,
-        placed_horizontal_quiet: Cell::new(false),
+        quiet_nodes: RefCell::new(Vec::new()),
     };
     let default_style = TextStyle::default();
     let mut tree: TaffyTree<LeafContext<'a>> = TaffyTree::new();
@@ -557,7 +557,7 @@ pub(crate) fn layout_pass<'a>(
                     barcode_module: None,
                 }],
             },
-            placed_horizontal_quiet: false,
+            quiet_nodes: Vec::new(),
         };
     };
 
@@ -647,7 +647,7 @@ pub(crate) fn layout_pass<'a>(
             height,
             leaves,
         },
-        placed_horizontal_quiet: pass.placed_horizontal_quiet.get(),
+        quiet_nodes: pass.quiet_nodes.into_inner(),
     }
 }
 
@@ -712,7 +712,7 @@ fn build_subtree<'a>(
         }
         let (taffy_style, horizontal_quiet) = style::taffy_style(node, style, pass, parent, None);
         if horizontal_quiet {
-            pass.placed_horizontal_quiet.set(true);
+            pass.quiet_nodes.borrow_mut().push(node as *const Node);
         }
         let id = tree
             .new_with_children(taffy_style, &children)
@@ -739,7 +739,7 @@ fn build_subtree<'a>(
     };
     let (taffy_style, horizontal_quiet) = style::taffy_style(node, style, pass, parent, intrinsic);
     if horizontal_quiet {
-        pass.placed_horizontal_quiet.set(true);
+        pass.quiet_nodes.borrow_mut().push(node as *const Node);
     }
     let image = intrinsic.map(|(width, height)| ImageInput { width, height });
     let context = LeafContext {

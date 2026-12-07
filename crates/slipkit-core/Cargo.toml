@@ -33,5 +33,6 @@ yore = { version = "2.1", default-features = false, features = ["alloc"] }
 workspace = true
 
 [dev-dependencies]
+insta.workspace = true
 proptest = "1.12"
 regex = "1"

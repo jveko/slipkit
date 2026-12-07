@@ -37,6 +37,7 @@ use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 use crate::raster::{Rasterize, drawing_profile};
+use crate::report::{RasterBand, Report, Substitution, SubstitutionKind};
 
 /// Selects how a document becomes printer commands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -314,7 +315,7 @@ struct Run {
 /// # Ok::<(), slipkit_core::Error>(())
 /// ```
 pub fn to_ops(document: &Document, profile: &Profile, options: &Options) -> Result<Vec<Op>, Error> {
-    lower(document, profile, options, None)
+    lower(document, profile, options, None).map(|lowered| lowered.ops)
 }
 
 /// Lowers `document` to the operations `profile` executes, drawing bands with
@@ -409,16 +410,101 @@ pub fn to_ops_with(
     options: &Options,
     rasterizer: &dyn Rasterize,
 ) -> Result<Vec<Op>, Error> {
-    lower(document, profile, options, Some(rasterizer))
+    lower(document, profile, options, Some(rasterizer)).map(|lowered| lowered.ops)
 }
 
-/// Lowers a document, drawing bands only when a rasterizer is present.
-fn lower(
+/// The operations of one lowered document and a report of how they were made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Lowered {
+    /// The operations that print the document.
+    pub ops: Vec<Op>,
+    /// What lowering changed to print them.
+    pub report: Report,
+}
+
+/// Lowers a document to operations and reports what it did.
+///
+/// The report lists the bands printed as raster images and the silent
+/// substitutions lowering made, such as a cut printed as a feed. The
+/// operations equal those of [`to_ops`] or [`to_ops_with`] for the same
+/// arguments.
+///
+/// # Errors
+///
+/// Returns [`Error::Invalid`] or [`Error::Schema`] when validation fails,
+/// [`Error::Render`] when the document exceeds the dot limit, a band exceeds
+/// the bitmap size, or the rasterizer cannot draw, and [`Error::Unsupported`]
+/// with the node path when a band cannot print. [`RenderMode::Raster`] without
+/// a rasterizer, and any [`RenderMode::Native`] band that would be drawn, are
+/// unsupported.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle};
+/// use slipkit_core::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
+/// use slipkit_core::protocol::Bitmap;
+/// use slipkit_core::raster::{BandImage, RasterError, Rasterize};
+/// use slipkit_core::{Document, Options, RenderMode, lower};
+/// # struct Blank;
+/// # impl TextMeasure for Blank {
+/// #     fn measure_shaped(
+/// #         &self,
+/// #         _text: &str,
+/// #         _style: &TextStyle,
+/// #         _profile: &Profile,
+/// #         _fit: TextFit,
+/// #     ) -> MeasuredText {
+/// #         MeasuredText {
+/// #             width: 0,
+/// #             lines: Vec::new(),
+/// #             line_height: 0,
+/// #         }
+/// #     }
+/// # }
+/// # impl Rasterize for Blank {
+/// #     fn draw(&self, _profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+/// #         Ok(Bitmap::new(band.width, band.height).expect("band size"))
+/// #     }
+/// # }
+/// let profile = Profile {
+///     id: "example".into(),
+///     name: "Example".into(),
+///     vendor: "Example".into(),
+///     notes: String::new(),
+///     protocol: Protocol::EscPos,
+///     media: Media {
+///         kind: MediaKind::Roll,
+///         dpi: Some(203),
+///         width_mm: None,
+///         width_dots: Some(576),
+///     },
+///     fonts: Vec::new(),
+///     code_pages: Vec::new(),
+///     caps: Capabilities {
+///         bit_image_raster: true,
+///         ..Capabilities::default()
+///     },
+/// };
+/// let document = Document::from_json(
+///     r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#,
+/// )?;
+/// let options = Options::default().mode(RenderMode::Raster);
+/// let lowered = lower(&document, &profile, &options, Some(&Blank))?;
+/// assert_eq!(lowered.report.raster_bands.len(), 1);
+/// assert_eq!(
+///     lowered.report.raster_bands[0].reason,
+///     "the render mode draws every band"
+/// );
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+pub fn lower(
     document: &Document,
     profile: &Profile,
     options: &Options,
     rasterizer: Option<&dyn Rasterize>,
-) -> Result<Vec<Op>, Error> {
+) -> Result<Lowered, Error> {
     document.validate()?;
     let mode = options.mode;
 
@@ -448,22 +534,59 @@ fn lower(
         Some(rasterizer) => Some(rasterizer),
         None => None,
     };
+    // Paths for the report entries and errors of every pass, built once so a
+    // document with many bands is not walked once per entry.
+    let paths = crate::raster::node_paths(document);
     let mut quiet = layout::Quiet::Full;
     let mut module_plan = BTreeMap::new();
+    // The codes that reserved clear space in the full pass. The successful
+    // pass usually runs with the quiet reduced, so it records none.
+    let mut full_quiet_nodes: Vec<*const Node> = Vec::new();
     loop {
         let run = layout::layout_pass(document, layout_profile, measurer, quiet, &module_plan);
+        let retry_without_quiet = !run.quiet_nodes.is_empty();
+        if quiet == layout::Quiet::Full {
+            full_quiet_nodes = run.quiet_nodes;
+        }
         match lower_layout(
             document,
             profile,
             mode,
             rasterizer,
             draw_profile,
-            &run.layout,
+            (&run.layout, &paths),
             dpi,
         ) {
-            Ok(ops) => return Ok(ops),
+            Ok((ops, mut report)) => {
+                let control = core::mem::take(&mut report.substitutions);
+                let mut substitutions = Vec::new();
+                for placed in &run.layout.leaves {
+                    if module_plan.contains_key(&(placed.node as *const Node)) {
+                        substitutions.push(Substitution {
+                            node: recorded_path(&paths, placed.node),
+                            kind: SubstitutionKind::BarcodeModule {
+                                requested: 3,
+                                printed: 2,
+                            },
+                        });
+                    }
+                }
+                if quiet == layout::Quiet::Reduced {
+                    for placed in &run.layout.leaves {
+                        if full_quiet_nodes.contains(&(placed.node as *const Node)) {
+                            substitutions.push(Substitution {
+                                node: recorded_path(&paths, placed.node),
+                                kind: SubstitutionKind::ClearSpaceDropped,
+                            });
+                        }
+                    }
+                }
+                substitutions.extend(control);
+                report.substitutions = substitutions;
+                return Ok(Lowered { ops, report });
+            }
             Err(failure) => {
-                if quiet == layout::Quiet::Full && run.placed_horizontal_quiet && failure.retry {
+                if retry_without_quiet && failure.retry {
                     quiet = layout::Quiet::Reduced;
                     continue;
                 }
@@ -478,6 +601,17 @@ fn lower(
             }
         }
     }
+}
+
+/// Returns the path `paths` records for `node`.
+///
+/// Every node of the document has an entry, and `root` stands in for a node
+/// that does not, as [`crate::raster::leaf_path`] does.
+fn recorded_path(paths: &BTreeMap<*const Node, String>, node: &Node) -> String {
+    paths
+        .get(&(node as *const Node))
+        .cloned()
+        .unwrap_or_else(|| String::from("root"))
 }
 
 /// A lowering pass that failed, and whether a retry can help.
@@ -572,16 +706,18 @@ fn collect_rows(
 }
 
 /// Turns one layout pass into operations, from the height check to the last
-/// band.
+/// band, and reports what it printed.
 fn lower_layout(
     document: &Document,
     profile: &Profile,
     mode: RenderMode,
     rasterizer: Option<&dyn Rasterize>,
     draw_profile: &Profile,
-    laid: &layout::Layout<'_>,
+    layout_paths: (&layout::Layout<'_>, &BTreeMap<*const Node, String>),
     dpi: u8,
-) -> Result<Vec<Op>, PassError> {
+) -> Result<(Vec<Op>, Report), PassError> {
+    let (laid, paths) = layout_paths;
+    let mut report = Report::default();
     let mut ops = alloc::vec![
         Op::Init,
         Op::KanjiMode(false),
@@ -637,10 +773,10 @@ fn lower_layout(
             Emission::Band(band) => {
                 let bottom = band.bottom;
                 let (advance, drawn) = match rasterizer {
-                    Some(rasterizer) if mode == RenderMode::Raster => (
-                        crate::raster::emit_band(
+                    Some(rasterizer) if mode == RenderMode::Raster => {
+                        let drawn = crate::raster::emit_band(
                             &mut ops,
-                            &crate::raster::RasterBand {
+                            &crate::raster::BandJob {
                                 document,
                                 laid,
                                 top: band.top,
@@ -650,9 +786,12 @@ fn lower_layout(
                             },
                             rasterizer,
                             &mut state,
-                        )?,
-                        true,
-                    ),
+                        )?;
+                        (
+                            u32::from(drawn.height),
+                            Some((drawn, "the render mode draws every band")),
+                        )
+                    }
                     _ => {
                         let mut scratch_ops = Vec::new();
                         let mut scratch_state = state.clone();
@@ -667,14 +806,14 @@ fn lower_layout(
                             Ok(advance) => {
                                 ops.append(&mut scratch_ops);
                                 state = scratch_state;
-                                (advance, false)
+                                (advance, None)
                             }
                             Err(NativeError::Fatal(error)) => return Err(error.into()),
                             Err(NativeError::Fallback { leaf, reason }) => match rasterizer {
-                                Some(rasterizer) if mode != RenderMode::Native => (
-                                    crate::raster::emit_band(
+                                Some(rasterizer) if mode != RenderMode::Native => {
+                                    let drawn = crate::raster::emit_band(
                                         &mut ops,
-                                        &crate::raster::RasterBand {
+                                        &crate::raster::BandJob {
                                             document,
                                             laid,
                                             top: band.top,
@@ -684,9 +823,9 @@ fn lower_layout(
                                         },
                                         rasterizer,
                                         &mut state,
-                                    )?,
-                                    true,
-                                ),
+                                    )?;
+                                    (u32::from(drawn.height), Some((drawn, reason)))
+                                }
                                 _ => {
                                     let path =
                                         crate::raster::leaf_path(document, laid.leaves[leaf].node);
@@ -708,11 +847,30 @@ fn lower_layout(
                     }
                 };
                 // A band starts at the later of its top edge and the cursor.
+                // Top and size are the ones the bitmap prints with, not the
+                // layout box the band was grouped from.
+                let top = cursor.max(band.top);
+                let was_drawn = drawn.is_some();
+                if let Some((bitmap, reason)) = drawn
+                    && bitmap.bitmap_bytes > 0
+                {
+                    report.raster_bands.push(RasterBand {
+                        nodes: band
+                            .members
+                            .iter()
+                            .map(|&index| recorded_path(paths, laid.leaves[index].node))
+                            .collect(),
+                        top,
+                        height: bitmap.height,
+                        reason: String::from(reason),
+                        bitmap_bytes: bitmap.bitmap_bytes,
+                    });
+                }
                 // Rounding a line to the next row can print past the band's
                 // bottom edge, so the next band starts from the cursor instead
                 // of moving the paper backwards.
                 cursor = advance_cursor(cursor, band.top, advance);
-                trailing_fill = drawn.then_some(bottom);
+                trailing_fill = was_drawn.then_some(bottom);
             }
             Emission::Control { y, index } => {
                 trailing_fill = None;
@@ -725,7 +883,14 @@ fn lower_layout(
                     }
                     Node::Cut(node) => {
                         restore_spacing(&mut ops, &mut state);
-                        cut(&mut ops, node.mode.unwrap_or(CutMode::Partial), profile);
+                        if let Some(kind) =
+                            cut(&mut ops, node.mode.unwrap_or(CutMode::Partial), profile)
+                        {
+                            report.substitutions.push(Substitution {
+                                node: recorded_path(paths, laid.leaves[index].node),
+                                kind,
+                            });
+                        }
                     }
                     Node::Drawer(drawer) => {
                         if profile.caps.pulse_standard {
@@ -733,6 +898,11 @@ fn lower_layout(
                                 pin: drawer.pin.unwrap_or(2),
                                 on_ms: 100,
                                 off_ms: 500,
+                            });
+                        } else {
+                            report.substitutions.push(Substitution {
+                                node: recorded_path(paths, laid.leaves[index].node),
+                                kind: SubstitutionKind::DrawerDropped,
                             });
                         }
                     }
@@ -747,7 +917,7 @@ fn lower_layout(
         feed_dots(&mut ops, bottom.saturating_sub(cursor));
     }
     restore_spacing(&mut ops, &mut state);
-    Ok(ops)
+    Ok((ops, report))
 }
 
 /// Encodes `document` as printer bytes for `profile`.
@@ -1063,7 +1233,6 @@ fn emit_text_band(
         let first_row = snap(placed.y - band.top, advance_dots);
         match placed.node {
             Node::Text(_) => {
-                let path = crate::raster::leaf_path(document, placed.node);
                 for (offset, line) in placed.lines.iter().enumerate() {
                     let row = first_row + u32::try_from(offset).unwrap_or(u32::MAX);
                     let runs = rows.entry(row).or_default();
@@ -1071,8 +1240,10 @@ fn emit_text_band(
                         continue;
                     }
                     let placed_line =
-                        crate::raster::cell_line(placed, line, cell_width, grid_cells, &path)
-                            .map_err(NativeError::Fatal)?;
+                        crate::raster::cell_line(placed, line, cell_width, grid_cells, || {
+                            crate::raster::leaf_path(document, placed.node)
+                        })
+                        .map_err(NativeError::Fatal)?;
                     runs.push(Run {
                         column: placed_line.column,
                         cells: placed_line.cells,
@@ -1195,7 +1366,6 @@ fn emit_code_band(
     state: &mut State,
 ) -> Result<u32, NativeError> {
     let placed = &laid.leaves[index];
-    let path = crate::raster::leaf_path(document, placed.node);
     let op = match placed.node {
         Node::Qr(qr) => {
             let ecc = qr.ecc.unwrap_or(Ecc::M);
@@ -1205,7 +1375,7 @@ fn emit_code_band(
                 crate::layout::qr_size(&qr.data, ecc, module),
                 "a QR code",
                 module,
-                &path,
+                || crate::raster::leaf_path(document, placed.node),
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.qr {
@@ -1240,7 +1410,7 @@ fn emit_code_band(
                 crate::barcode::barcode_width(barcode.kind, &barcode.data, module, profile),
                 "a barcode",
                 module,
-                &path,
+                || crate::raster::leaf_path(document, placed.node),
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.barcode_b {
@@ -1259,7 +1429,10 @@ fn emit_code_band(
             // `to_ops` validates the height to 1 to 255 first, so this
             // conversion cannot fail. `map_err` keeps it total without a panic.
             let height = u8::try_from(barcode.height.unwrap_or(80)).map_err(|_| {
-                NativeError::Fatal(unsupported("barcode height is outside 1 to 255"))
+                NativeError::Fatal(unsupported_at(
+                    crate::raster::leaf_path(document, placed.node),
+                    "barcode height is outside 1 to 255",
+                ))
             })?;
             Op::Barcode {
                 kind: barcode.kind,
@@ -1273,7 +1446,13 @@ fn emit_code_band(
     };
 
     let tolerance = u32::from(profile.cell(Font::A).width) / 2;
-    let align = code_alignment(placed, laid.width, tolerance, &path, index)?;
+    let align = code_alignment(
+        placed,
+        laid.width,
+        tolerance,
+        || crate::raster::leaf_path(document, placed.node),
+        index,
+    )?;
 
     reset_style(ops, state);
     if state.align != align {
@@ -1301,16 +1480,13 @@ fn code_alignment(
     placed: &PlacedLeaf<'_>,
     grid: u16,
     tolerance: u32,
-    path: &str,
+    path: impl FnOnce() -> String,
     leaf: usize,
 ) -> Result<TextAlign, NativeError> {
     let width = u32::from(placed.width);
     let grid = u32::from(grid);
     if width > grid {
-        return Err(NativeError::Fatal(unsupported_at(
-            String::from(path),
-            CODE_ALIGNMENT,
-        )));
+        return Err(NativeError::Fatal(unsupported_at(path(), CODE_ALIGNMENT)));
     }
     let x = u32::from(placed.x);
     let mut best: Option<(u32, TextAlign)> = None;
@@ -1452,7 +1628,10 @@ fn feed_dots(ops: &mut Vec<Op>, mut dots: u32) {
 }
 
 /// Emits a cut, falling back to the mode the profile supports.
-fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) {
+///
+/// Returns the substitution when the printed cut differs from the requested
+/// one.
+fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) -> Option<SubstitutionKind> {
     let supported = |mode: CutMode| match mode {
         CutMode::Full => profile.caps.cut_full,
         CutMode::Partial => profile.caps.cut_partial,
@@ -1473,11 +1652,19 @@ fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) {
                 ops.push(Op::FeedLines(3));
             }
             ops.push(Op::Cut(mode));
+            (mode != requested).then_some(SubstitutionKind::CutMode {
+                requested,
+                printed: mode,
+            })
         }
         None if profile.protocol == Protocol::StarPrnt && profile.caps.tear_bar => {
             ops.push(Op::TearOff);
+            Some(SubstitutionKind::CutAsTearOff)
         }
-        None => ops.push(Op::FeedLines(4)),
+        None => {
+            ops.push(Op::FeedLines(4));
+            Some(SubstitutionKind::CutAsFeed { lines: 4 })
+        }
     }
 }
 
@@ -1562,7 +1749,8 @@ mod tests {
             line_box: 0,
             barcode_module: None,
         };
-        let Err(NativeError::Fatal(error)) = code_alignment(&placed, 576, 6, "root.children[0]", 0)
+        let Err(NativeError::Fatal(error)) =
+            code_alignment(&placed, 576, 6, || String::from("root.children[0]"), 0)
         else {
             panic!("expected a fatal alignment error");
         };
@@ -1631,9 +1819,9 @@ mod tests {
             ..State::default()
         };
 
-        let advance = crate::raster::emit_band(
+        let rasterized = crate::raster::emit_band(
             &mut ops,
-            &crate::raster::RasterBand {
+            &crate::raster::BandJob {
                 document: &document,
                 laid: &laid,
                 top: laid.leaves[0].y,
@@ -1646,7 +1834,8 @@ mod tests {
         )
         .expect("raster band");
 
-        assert!(advance > 0);
+        assert!(rasterized.height > 0);
+        assert!(rasterized.bitmap_bytes > 0);
         assert_eq!(
             ops.first(),
             Some(&crate::protocol::Op::Align(TextAlign::Left))

@@ -1,0 +1,48 @@
+---
+source: crates/slipkit-core/tests/report.rs
+expression: "serde_json::to_string_pretty(&lowered.report).unwrap()"
+---
+{
+  "raster_bands": [
+    {
+      "nodes": [
+        "root.children[0]"
+      ],
+      "top": 0,
+      "height": 34,
+      "reason": "text in a script that needs shaping needs raster output",
+      "bitmap_bytes": 1632
+    },
+    {
+      "nodes": [
+        "root.children[1].children[1]",
+        "root.children[1].children[0]"
+      ],
+      "top": 34,
+      "height": 150,
+      "reason": "a line contains more than one code",
+      "bitmap_bytes": 7200
+    }
+  ],
+  "substitutions": [
+    {
+      "node": "root.children[1].children[1]",
+      "kind": "barcode_module",
+      "requested": 3,
+      "printed": 2
+    },
+    {
+      "node": "root.children[1].children[0]",
+      "kind": "clear_space_dropped"
+    },
+    {
+      "node": "root.children[1].children[1]",
+      "kind": "clear_space_dropped"
+    },
+    {
+      "node": "root.children[2]",
+      "kind": "cut_as_feed",
+      "lines": 4
+    }
+  ]
+}

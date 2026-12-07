@@ -1,0 +1,18 @@
+---
+source: crates/slipkit-core/tests/report.rs
+expression: "serde_json::to_string_pretty(&lowered.report).unwrap()"
+---
+{
+  "raster_bands": [],
+  "substitutions": [
+    {
+      "node": "root.children[1]",
+      "kind": "cut_as_feed",
+      "lines": 4
+    },
+    {
+      "node": "root.children[2]",
+      "kind": "drawer_dropped"
+    }
+  ]
+}

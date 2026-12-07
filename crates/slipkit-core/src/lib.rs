@@ -25,10 +25,12 @@ pub mod profile;
 pub mod protocol;
 mod qr;
 pub mod raster;
+mod report;
 mod text;
 
 pub use error::Error;
-pub use lower::{Options, RenderMode, encode, to_ops, to_ops_with};
+pub use lower::{Lowered, Options, RenderMode, encode, lower, to_ops, to_ops_with};
 pub use model::{Document, MAX_DEPTH, Node, SCHEMA_VERSION};
 pub use profile::Profile;
 pub use raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
+pub use report::{RasterBand, Report, Substitution, SubstitutionKind};
