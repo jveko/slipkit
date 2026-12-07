@@ -7,7 +7,7 @@ use rxing::BarcodeFormat;
 use slipkit_core::profile::{Profile, by_id};
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos::decode;
-use slipkit_core::{Document, RenderMode, encode, to_ops_with};
+use slipkit_core::{Document, Options, RenderMode, encode, to_ops_with};
 use slipkit_render::{Painter, Rasterizer, render_png};
 
 fn profile() -> Profile {
@@ -26,7 +26,7 @@ fn star_page(profile: &Profile, json: &str) -> Vec<u8> {
     let ops = to_ops_with(
         &document,
         profile,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &Rasterizer::new(&painter),
     )
     .expect("the fallback draws");
@@ -43,7 +43,12 @@ fn star_page(profile: &Profile, json: &str) -> Vec<u8> {
 fn scan(json: &str, format: BarcodeFormat) -> String {
     let document = Document::from_json(json).expect("test document is valid");
     let profile = profile();
-    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let bytes = encode(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     let ops = decode(&bytes, &profile);
     let png = render_png(&ops, &profile).unwrap();
     common::scan_png(&png, &[format]).unwrap()

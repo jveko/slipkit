@@ -14,7 +14,8 @@
 //! caller's painter. `preview` and `preview_with` draw the Auto output as a
 //! PNG. `RenderMode::Raster` draws every content band with neutral 12x24 cells
 //! built from the paper width and dpi only, so equal media give equal output
-//! whatever the brand.
+//! whatever the brand. `RenderMode::Native` prints every band with the native
+//! commands and reports a band that needs drawing as an error.
 //!
 //! # Features
 //!
@@ -62,7 +63,7 @@
 //! ```
 
 pub use slipkit_core::{
-    Document, Error, MAX_DEPTH, Node, Profile, RenderMode, SCHEMA_VERSION, model, profile,
+    Document, Error, MAX_DEPTH, Node, Options, Profile, RenderMode, SCHEMA_VERSION, model, profile,
 };
 
 #[cfg(feature = "raster")]
@@ -114,6 +115,10 @@ fn with_default_painter<T>(f: impl FnOnce(&Painter) -> T) -> Result<T, String> {
 /// equal output whatever the brand, while cuts and the cash drawer follow the
 /// profile.
 ///
+/// With [`RenderMode::Native`] every band must print with the profile's own
+/// commands. A band that would need drawing is [`Error::Unsupported`], naming
+/// the node, even though the bundled painter is available.
+///
 /// # Errors
 ///
 /// Returns the validation and lowering errors of applying the document to the
@@ -158,7 +163,8 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
                 .map_err(|reason| Error::Render { path: None, reason })?
         }
         _ => {
-            let ops = slipkit_core::to_ops_with(document, profile, mode, &DefaultRasterizer)?;
+            let options = Options::default().mode(mode);
+            let ops = slipkit_core::to_ops_with(document, profile, &options, &DefaultRasterizer)?;
             slipkit_core::protocol::encode(&ops, profile)
         }
     }
@@ -168,8 +174,10 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 ///
 /// The caller's painter measures shaped text and draws every band the native
 /// command set cannot reproduce, so it decides which characters the output can
-/// hold. [`encode`] uses a painter with the bundled font only. Use this
-/// function to register another face with [`Painter::with_font_data`] or
+/// hold. With [`RenderMode::Native`] it only measures shaped text, and a band
+/// that needs drawing is [`Error::Unsupported`]. [`encode`] uses a painter with
+/// the bundled font only. Use this function to register another face with
+/// [`Painter::with_font_data`] or
 /// [`Painter::add_font_data`], or to draw with system fonts from
 /// [`Painter::with_system_fonts`].
 ///
@@ -233,10 +241,11 @@ pub fn encode_with(
     mode: RenderMode,
     painter: &Painter,
 ) -> Result<Vec<u8>, Error> {
+    let options = Options::default().mode(mode);
     let ops = slipkit_core::to_ops_with(
         document,
         profile,
-        mode,
+        &options,
         &slipkit_render::Rasterizer::new(painter),
     )?;
     slipkit_core::protocol::encode(&ops, profile)

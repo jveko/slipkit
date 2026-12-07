@@ -26,6 +26,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use serde::{Deserialize, Serialize};
 use unicode_width::UnicodeWidthChar;
 
 use crate::Document;
@@ -38,7 +39,8 @@ use crate::protocol::Op;
 use crate::raster::{Rasterize, drawing_profile};
 
 /// Selects how a document becomes printer commands.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum RenderMode {
     /// Prints each part natively when the profile supports it.
@@ -58,6 +60,78 @@ pub enum RenderMode {
     /// needs a rasterizer: [`to_ops`] returns [`Error::Unsupported`], and
     /// [`to_ops_with`] draws the bands.
     Raster,
+    /// Prints every band with the printer's native commands.
+    ///
+    /// A band the native command set cannot express is [`Error::Unsupported`],
+    /// naming the node that needs drawing, even when a rasterizer is supplied.
+    /// A rasterizer still measures shaped text, as in [`RenderMode::Auto`], so
+    /// a shaped band names the same node with and without one.
+    Native,
+}
+
+/// Settings that select how a document becomes printer commands.
+///
+/// The options form a JSON object. [`Options::from_json`] reads them from a
+/// string, and the derived [`Deserialize`] reads them from any deserializer.
+/// An unknown field is an error, so a misspelled option is reported instead of
+/// ignored.
+///
+/// # Examples
+///
+/// ```
+/// let options = slipkit_core::Options::from_json(r#"{"mode":"native"}"#)?;
+/// assert_eq!(options.mode, slipkit_core::RenderMode::Native);
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Options {
+    /// How each band becomes printer commands.
+    pub mode: RenderMode,
+}
+
+impl Options {
+    /// Returns these options with `mode` selected.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let options = slipkit_core::Options::default().mode(slipkit_core::RenderMode::Raster);
+    /// assert_eq!(options.mode, slipkit_core::RenderMode::Raster);
+    /// ```
+    pub fn mode(mut self, mode: RenderMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    /// Reads options from a string holding a JSON object.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Json`] when `json` is not a JSON object of options:
+    /// malformed JSON, a value that is not an object, an unknown field, or an
+    /// unknown mode name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let options = slipkit_core::Options::from_json(r#"{"mode":"raster"}"#)?;
+    /// assert_eq!(options.mode, slipkit_core::RenderMode::Raster);
+    /// # Ok::<(), slipkit_core::Error>(())
+    /// ```
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        let value: serde_json::Value = serde_json::from_str(json)?;
+        if !value.is_object() {
+            return Err(Error::Json(
+                <serde_json::Error as serde::de::Error>::invalid_type(
+                    serde::de::Unexpected::Other("a value that is not a JSON object"),
+                    &"a JSON object of options",
+                ),
+            ));
+        }
+        Ok(serde_json::from_str(json)?)
+    }
 }
 
 /// One emission point in the print stream.
@@ -189,8 +263,10 @@ struct Run {
 /// A barcode prints at a 3-dot module. When the document does not fit, an
 /// affected barcode prints at 2 dots instead.
 ///
-/// This function prints only with native commands. A band that needs a bitmap
-/// fails with [`Error::Unsupported`]; use [`to_ops_with`] to draw such bands.
+/// The options select how bands print. Without a rasterizer,
+/// [`RenderMode::Auto`] and [`RenderMode::Native`] both print only with native
+/// commands, so a band that needs a bitmap fails with [`Error::Unsupported`].
+/// Use [`to_ops_with`] to draw such bands.
 ///
 /// # Errors
 ///
@@ -198,14 +274,16 @@ struct Run {
 /// Returns [`Error::Render`] when the document is taller than
 /// [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly.
 /// Returns [`Error::Unsupported`] when the mode is [`RenderMode::Raster`],
-/// when its dpi is outside 1 to 255, the range of [`Op::MotionUnits`], or
-/// when a band cannot be printed with the native commands. Examples are mixed
-/// fonts or sizes, a line wider than the grid, overlapping text, unencodable
-/// text, text with a character that is not one cell wide (such as a combining
-/// mark, a soft hyphen or a wide character), an image, text in a script that
-/// needs shaping (shaping joins, reorders or mirrors letters, and the native
-/// command set cannot do that), and a QR code or barcode that the profile
-/// cannot print. An error about a node names the node in [`Error::path()`].
+/// when the profile dpi is outside 1 to 255, the range of [`Op::MotionUnits`],
+/// or when a band cannot be printed with the native commands. A band that needs
+/// raster output is always such an error in [`RenderMode::Native`]. Examples
+/// are mixed fonts or sizes, a line wider than the grid, overlapping text,
+/// unencodable text, text with a character that is not one cell wide (such as
+/// a combining mark, a soft hyphen or a wide character), an image, text in a
+/// script that needs shaping (shaping joins, reorders or mirrors letters, and
+/// the native command set cannot do that), and a QR code or barcode that the
+/// profile cannot print. An error about a node names the node in
+/// [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -230,12 +308,13 @@ struct Run {
 /// let document = slipkit_core::Document::from_json(
 ///     r#"{"schema":1,"root":{"type":"feed","lines":1}}"#,
 /// )?;
-/// let ops = slipkit_core::to_ops(&document, &profile, slipkit_core::RenderMode::Auto)?;
+/// let options = slipkit_core::Options::default();
+/// let ops = slipkit_core::to_ops(&document, &profile, &options)?;
 /// assert!(matches!(ops.first(), Some(slipkit_core::protocol::Op::Init)));
 /// # Ok::<(), slipkit_core::Error>(())
 /// ```
-pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Result<Vec<Op>, Error> {
-    lower(document, profile, mode, None)
+pub fn to_ops(document: &Document, profile: &Profile, options: &Options) -> Result<Vec<Op>, Error> {
+    lower(document, profile, options, None)
 }
 
 /// Lowers `document` to the operations `profile` executes, drawing bands with
@@ -249,6 +328,11 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 ///
 /// With [`RenderMode::Raster`], every content band is drawn on the drawing
 /// profile, which keeps only the media.
+///
+/// With [`RenderMode::Native`], every band must print with the native commands,
+/// so a band `rasterizer` could draw is [`Error::Unsupported`] instead. The
+/// rasterizer still measures shaped text, so the error names the same node with
+/// and without one.
 ///
 /// A shaped text leaf is measured through `rasterizer`, which also implements
 /// [`TextMeasure`](crate::layout::TextMeasure).
@@ -270,7 +354,7 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 /// use slipkit_core::profile::{Capabilities, Media, MediaKind, Profile, Protocol};
 /// use slipkit_core::protocol::Bitmap;
 /// use slipkit_core::raster::{BandImage, RasterError, Rasterize};
-/// use slipkit_core::{Document, RenderMode, to_ops_with};
+/// use slipkit_core::{Document, Options, RenderMode, to_ops_with};
 /// # struct Blank;
 /// # impl TextMeasure for Blank {
 /// #     fn measure_shaped(
@@ -314,27 +398,29 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 /// let document = Document::from_json(
 ///     r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#,
 /// )?;
-/// let ops = to_ops_with(&document, &profile, RenderMode::Raster, &Blank)?;
+/// let options = Options::default().mode(RenderMode::Raster);
+/// let ops = to_ops_with(&document, &profile, &options, &Blank)?;
 /// assert!(ops.iter().any(|op| matches!(op, slipkit_core::protocol::Op::Raster(_))));
 /// # Ok::<(), slipkit_core::Error>(())
 /// ```
 pub fn to_ops_with(
     document: &Document,
     profile: &Profile,
-    mode: RenderMode,
+    options: &Options,
     rasterizer: &dyn Rasterize,
 ) -> Result<Vec<Op>, Error> {
-    lower(document, profile, mode, Some(rasterizer))
+    lower(document, profile, options, Some(rasterizer))
 }
 
 /// Lowers a document, drawing bands only when a rasterizer is present.
 fn lower(
     document: &Document,
     profile: &Profile,
-    mode: RenderMode,
+    options: &Options,
     rasterizer: Option<&dyn Rasterize>,
 ) -> Result<Vec<Op>, Error> {
     document.validate()?;
+    let mode = options.mode;
 
     match mode {
         RenderMode::Raster if rasterizer.is_none() => {
@@ -585,7 +671,7 @@ fn lower_layout(
                             }
                             Err(NativeError::Fatal(error)) => return Err(error.into()),
                             Err(NativeError::Fallback { leaf, reason }) => match rasterizer {
-                                Some(rasterizer) => (
+                                Some(rasterizer) if mode != RenderMode::Native => (
                                     crate::raster::emit_band(
                                         &mut ops,
                                         &crate::raster::RasterBand {
@@ -601,10 +687,21 @@ fn lower_layout(
                                     )?,
                                     true,
                                 ),
-                                None => {
+                                _ => {
                                     let path =
                                         crate::raster::leaf_path(document, laid.leaves[leaf].node);
-                                    return Err(unsupported_at(path, reason).into());
+                                    let error = unsupported_at(path, reason);
+                                    // A native mode rejection is not layout
+                                    // geometry, so reduced clear space cannot
+                                    // turn it into printed output.
+                                    return Err(if mode == RenderMode::Native {
+                                        PassError {
+                                            error,
+                                            retry: false,
+                                        }
+                                    } else {
+                                        error.into()
+                                    });
                                 }
                             },
                         }
@@ -694,12 +791,13 @@ fn lower_layout(
 /// let document = slipkit_core::Document::from_json(
 ///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
 /// )?;
-/// let bytes = slipkit_core::encode(&document, &profile, slipkit_core::RenderMode::Auto)?;
+/// let options = slipkit_core::Options::default();
+/// let bytes = slipkit_core::encode(&document, &profile, &options)?;
 /// assert!(bytes.starts_with(b"\x1B@"));
 /// # Ok::<(), slipkit_core::Error>(())
 /// ```
-pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Result<Vec<u8>, Error> {
-    let ops = to_ops(document, profile, mode)?;
+pub fn encode(document: &Document, profile: &Profile, options: &Options) -> Result<Vec<u8>, Error> {
+    let ops = to_ops(document, profile, options)?;
     crate::protocol::encode(&ops, profile)
 }
 
@@ -777,7 +875,8 @@ fn collect_emissions(leaves: &[PlacedLeaf<'_>]) -> Vec<Emission> {
 /// Why a native attempt did not print a band.
 enum NativeError {
     /// The band can be drawn instead. The reason is reported with the
-    /// culprit's path when no rasterizer is available.
+    /// culprit's path when the band cannot be drawn, either because no
+    /// rasterizer is available or because the mode is [`RenderMode::Native`].
     Fallback {
         /// Layout index of the leaf that caused the fallback.
         leaf: usize,

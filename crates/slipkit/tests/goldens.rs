@@ -18,7 +18,7 @@ use common::{
 };
 use slipkit::{Document, Painter, Profile, RenderMode, encode_with, profile};
 use slipkit_core::protocol::{Bitmap, escpos};
-use slipkit_core::to_ops_with;
+use slipkit_core::{Options, to_ops_with};
 use slipkit_render::Rasterizer;
 
 /// A 100x50 PNG.
@@ -202,7 +202,7 @@ fn star_auto_goldens() {
     let ops = to_ops_with(
         &document,
         &tsp,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &Rasterizer::new(&painter),
     )
     .unwrap();
@@ -223,7 +223,7 @@ fn star_raster_golden() {
     let ops = to_ops_with(
         &document,
         &tsp,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Rasterizer::new(&painter),
     )
     .unwrap();
@@ -241,7 +241,13 @@ fn star_sm_l200_fallback_golden() {
     let painter = fallback_painter();
     let document = document(&sm_l200_fallback_fixture());
     let sm = sm_l200();
-    let ops = to_ops_with(&document, &sm, RenderMode::Auto, &Rasterizer::new(&painter)).unwrap();
+    let ops = to_ops_with(
+        &document,
+        &sm,
+        &Options::default().mode(RenderMode::Auto),
+        &Rasterizer::new(&painter),
+    )
+    .unwrap();
     let bytes = encode_with(&document, &sm, RenderMode::Auto, &painter).unwrap();
 
     insta::assert_snapshot!("star_sm_l200_fallback_ops", ops_summary(&ops));

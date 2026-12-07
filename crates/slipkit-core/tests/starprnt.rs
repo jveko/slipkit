@@ -5,7 +5,7 @@ use slipkit_core::model::{BarcodeKind, CutMode, TextAlign};
 use slipkit_core::profile::{self, Capabilities, Media, MediaKind, Profile, Protocol};
 use slipkit_core::protocol;
 use slipkit_core::protocol::{Bitmap, Op};
-use slipkit_core::{Document, Error, RenderMode, encode, to_ops};
+use slipkit_core::{Document, Error, Options, RenderMode, encode, to_ops};
 
 fn tsp100iv() -> Profile {
     profile::by_id("TSP100IV").unwrap()
@@ -46,7 +46,12 @@ fn escpos_80mm() -> Profile {
 #[test]
 fn a_star_document_encodes_to_star_bytes() {
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
-    let bytes = encode(&document, &tsp100iv(), RenderMode::Auto).unwrap();
+    let bytes = encode(
+        &document,
+        &tsp100iv(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         bytes.starts_with(&[0x1B, 0x40, 0x1B, 0x7A, 0x01]),
         "{bytes:02X?}"
@@ -63,10 +68,20 @@ fn a_star_document_encodes_to_star_bytes() {
 fn euro_selects_cp1252_slot_32() {
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"€"}}"#);
     let profile = tsp100iv();
-    let ops = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let ops = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(ops.contains(&Op::CodePage(32)), "{ops:?}");
 
-    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let bytes = encode(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         bytes
             .windows(4)
@@ -97,7 +112,12 @@ fn native_qr_and_ean13_lower_on_a_star_profile() {
             {"type":"barcode","kind":"ean13","data":"590123412345"}
         ]}}"#,
     );
-    let ops = to_ops(&document, &tsp100iv(), RenderMode::Auto).unwrap();
+    let ops = to_ops(
+        &document,
+        &tsp100iv(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         ops.windows(2)
             .any(|pair| matches!(pair, [Op::Align(TextAlign::Center), Op::Qr { .. }])),
@@ -121,7 +141,12 @@ fn native_qr_and_ean13_lower_on_a_star_profile() {
 #[test]
 fn a_full_cut_on_tsp100iv_falls_back_to_partial() {
     let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
-    let ops = to_ops(&document, &tsp100iv(), RenderMode::Auto).unwrap();
+    let ops = to_ops(
+        &document,
+        &tsp100iv(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(ops.ends_with(&[Op::Cut(CutMode::Partial)]), "{ops:?}");
     assert!(!ops.contains(&Op::FeedLines(3)), "{ops:?}");
 }
@@ -129,7 +154,12 @@ fn a_full_cut_on_tsp100iv_falls_back_to_partial() {
 #[test]
 fn a_cut_on_sm_l200_feeds_to_the_tear_bar() {
     let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
-    let ops = to_ops(&document, &sm_l200(), RenderMode::Auto).unwrap();
+    let ops = to_ops(
+        &document,
+        &sm_l200(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(ops.ends_with(&[Op::TearOff]), "{ops:?}");
     assert!(!ops.iter().any(|op| matches!(op, Op::Cut(_))), "{ops:?}");
     assert!(!ops.contains(&Op::FeedLines(4)), "{ops:?}");
@@ -156,7 +186,12 @@ fn a_cut_on_a_star_model_without_a_cutter_is_unsupported() {
 fn a_drawer_on_sm_l200_is_skipped_and_on_tsp100iv_is_emitted() {
     let document = document(r#"{"schema":1,"root":{"type":"drawer"}}"#);
 
-    let star = to_ops(&document, &tsp100iv(), RenderMode::Auto).unwrap();
+    let star = to_ops(
+        &document,
+        &tsp100iv(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         star.iter().any(|op| matches!(
             op,
@@ -169,7 +204,12 @@ fn a_drawer_on_sm_l200_is_skipped_and_on_tsp100iv_is_emitted() {
         "{star:?}"
     );
 
-    let mobile = to_ops(&document, &sm_l200(), RenderMode::Auto).unwrap();
+    let mobile = to_ops(
+        &document,
+        &sm_l200(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         !mobile.iter().any(|op| matches!(op, Op::Drawer { .. })),
         "{mobile:?}"
@@ -229,8 +269,22 @@ fn code128_too_wide_behaves_like_escpos() {
         } => message,
         other => panic!("expected an unsupported error, got {other:?}"),
     };
-    let star = message(encode(&document, &tsp100iv(), RenderMode::Auto).unwrap_err());
-    let escpos = message(encode(&document, &escpos_80mm(), RenderMode::Auto).unwrap_err());
+    let star = message(
+        encode(
+            &document,
+            &tsp100iv(),
+            &Options::default().mode(RenderMode::Auto),
+        )
+        .unwrap_err(),
+    );
+    let escpos = message(
+        encode(
+            &document,
+            &escpos_80mm(),
+            &Options::default().mode(RenderMode::Auto),
+        )
+        .unwrap_err(),
+    );
     assert_eq!(star, escpos);
 }
 
@@ -245,8 +299,18 @@ fn encoding_the_same_star_document_twice_is_equal() {
         ]}}"#,
     );
     let profile = tsp100iv();
-    let first = encode(&document, &profile, RenderMode::Auto).unwrap();
-    let second = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let first = encode(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
+    let second = encode(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert_eq!(first, second);
 }
 

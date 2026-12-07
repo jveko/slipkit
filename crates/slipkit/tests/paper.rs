@@ -85,10 +85,11 @@ fn paper_advance_matches_the_content() {
                 let expected = content_bottom(&profile, &document) + feed_dots(&profile, &document);
                 assert!(content_bottom(&profile, &document) <= laid.height);
                 for mode in [slipkit::RenderMode::Auto, slipkit::RenderMode::Raster] {
+                    let options = slipkit::Options::default().mode(mode);
                     let ops = slipkit_core::to_ops_with(
                         &document,
                         &profile,
-                        mode,
+                        &options,
                         &slipkit_render::Rasterizer::new(&painter),
                     )
                     .map_err(|e| {
@@ -156,10 +157,11 @@ fn paper_matches_the_measured_columns() {
     let cases = [("TSP100IV", 414), ("generic-80mm", 422), ("TM-T88V", 406)];
     for (id, expected) in cases {
         let profile = slipkit::profile::by_id(id).unwrap();
+        let options = slipkit::Options::default().mode(slipkit::RenderMode::Auto);
         let ops = slipkit_core::to_ops_with(
             &document,
             &profile,
-            slipkit::RenderMode::Auto,
+            &options,
             &slipkit_render::Rasterizer::new(&painter),
         )
         .unwrap();
@@ -180,10 +182,11 @@ fn paper_matches_the_measured_columns() {
         Document::from_json(r#"{"schema":1,"root":{"type":"qr","data":"AB","ecc":"m"}}"#).unwrap();
     let profile = slipkit::profile::by_id("generic-80mm").unwrap();
     let laid = slipkit_core::layout::layout(&qr_only, &profile);
+    let options = slipkit::Options::default().mode(slipkit::RenderMode::Auto);
     let ops = slipkit_core::to_ops_with(
         &qr_only,
         &profile,
-        slipkit::RenderMode::Auto,
+        &options,
         &slipkit_render::Rasterizer::new(&painter),
     )
     .unwrap();
@@ -224,7 +227,8 @@ fn printed_lines_match_the_layout() {
                 .filter(|leaf| matches!(leaf.node, Node::Text(_)))
                 .map(|leaf| leaf.lines.len())
                 .sum();
-            match slipkit_core::to_ops(&document, &profile, slipkit::RenderMode::Auto) {
+            let options = slipkit::Options::default().mode(slipkit::RenderMode::Auto);
+            match slipkit_core::to_ops(&document, &profile, &options) {
                 Ok(ops) => {
                     let actual = ops.iter().filter(|op| matches!(op, Op::LineFeed)).count();
                     assert_eq!(
@@ -267,10 +271,11 @@ fn a_tall_document_keeps_every_line() {
         let profile = slipkit::profile::by_id(id).unwrap();
         let auto = slipkit::encode_with(&document, &profile, slipkit::RenderMode::Auto, &painter)
             .expect("auto output is below MAX_DOTS");
+        let options = slipkit::Options::default().mode(slipkit::RenderMode::Auto);
         let ops = slipkit_core::to_ops_with(
             &document,
             &profile,
-            slipkit::RenderMode::Auto,
+            &options,
             &slipkit_render::Rasterizer::new(&painter),
         )
         .unwrap();

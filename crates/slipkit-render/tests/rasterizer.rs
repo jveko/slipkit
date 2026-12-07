@@ -15,7 +15,7 @@ use slipkit_core::model::{
 use slipkit_core::profile::{Profile, by_id};
 use slipkit_core::protocol::{Bitmap, Op, escpos};
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
-use slipkit_core::{Document, Node, RenderMode, to_ops_with};
+use slipkit_core::{Document, Node, Options, RenderMode, to_ops_with};
 use slipkit_render::{
     BarcodeSpec, Painter, Point, Rasterizer, Rect, Size, TextOptions, render_with,
 };
@@ -344,7 +344,7 @@ fn a_right_aligned_bold_arabic_line_draws() {
         to_ops_with(
             &document,
             &profile,
-            RenderMode::Raster,
+            &Options::default().mode(RenderMode::Raster),
             &Rasterizer::new(&painter),
         )
         .unwrap_or_else(|error| panic!("{id} must draw the bold line: {error}"));
@@ -376,7 +376,7 @@ fn a_bold_arabic_word_in_a_row_draws() {
         to_ops_with(
             &document,
             &profile,
-            RenderMode::Raster,
+            &Options::default().mode(RenderMode::Raster),
             &Rasterizer::new(&painter),
         )
         .unwrap_or_else(|error| panic!("{id} must draw the bold word: {error}"));
@@ -833,8 +833,13 @@ fn a_thai_row_with_a_cell_sibling_prints_at_the_band_height_lowering_gives() {
         ],
     }));
     let recording = Recording::new(&painter);
-    let ops = to_ops_with(&document, &profile, RenderMode::Raster, &recording)
-        .expect("the Thai row with a cell sibling prints");
+    let ops = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &recording,
+    )
+    .expect("the Thai row with a cell sibling prints");
     let stride = profile.line_advance(Font::A, 1);
     assert_eq!(
         recording.height.get(),
@@ -955,9 +960,13 @@ fn valid_thai_and_arabic_documents_keep_printing() {
         let profile = by_id(id).unwrap();
         for (name, document, painter) in &documents {
             for mode in [RenderMode::Raster, RenderMode::Auto] {
-                to_ops_with(document, &profile, mode, &Rasterizer::new(painter)).unwrap_or_else(
-                    |error| panic!("{name} on {id} in {mode:?} must print: {error}"),
-                );
+                to_ops_with(
+                    document,
+                    &profile,
+                    &Options::default().mode(mode),
+                    &Rasterizer::new(painter),
+                )
+                .unwrap_or_else(|error| panic!("{name} on {id} in {mode:?} must print: {error}"));
             }
         }
     }
@@ -1095,7 +1104,7 @@ fn a_bold_basmala_on_tm_t88v_keeps_printing() {
     to_ops_with(
         &document,
         &profile,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Rasterizer::new(&painter),
     )
     .expect("the bold basmala prints on the TM-T88V");
@@ -1110,8 +1119,13 @@ fn a_rising_line_and_a_deep_line_settle_their_own_shifts() {
         style: Default::default(),
     }));
     for mode in [RenderMode::Raster, RenderMode::Auto] {
-        to_ops_with(&document, &profile, mode, &Rasterizer::new(&painter))
-            .unwrap_or_else(|error| panic!("the two-row document must print in {mode:?}: {error}"));
+        to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(mode),
+            &Rasterizer::new(&painter),
+        )
+        .unwrap_or_else(|error| panic!("the two-row document must print in {mode:?}: {error}"));
     }
 }
 
@@ -1124,8 +1138,13 @@ fn a_multi_line_arabic_document_prints() {
         style: Default::default(),
     }));
     for mode in [RenderMode::Raster, RenderMode::Auto] {
-        to_ops_with(&document, &profile, mode, &Rasterizer::new(&painter))
-            .unwrap_or_else(|error| panic!("the Arabic document must print in {mode:?}: {error}"));
+        to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(mode),
+            &Rasterizer::new(&painter),
+        )
+        .unwrap_or_else(|error| panic!("the Arabic document must print in {mode:?}: {error}"));
     }
 }
 
@@ -1149,7 +1168,7 @@ fn a_shaped_row_on_tm_t20iii_keeps_printing() {
     to_ops_with(
         &document,
         &profile,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Rasterizer::new(&painter),
     )
     .expect("the shaped row prints on the TM-T20III");
@@ -1886,7 +1905,13 @@ fn a_raster_document_draws_and_scans_every_part_kind() {
     let document = e2e_document();
     let first = both();
     let checking = Checking::new(&first);
-    let ops = to_ops_with(&document, &profile, RenderMode::Raster, &checking).unwrap();
+    let ops = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &checking,
+    )
+    .unwrap();
 
     assert_eq!(
         checking.kinds.get(),
@@ -1912,7 +1937,7 @@ fn a_raster_document_draws_and_scans_every_part_kind() {
     let again = to_ops_with(
         &document,
         &profile,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Rasterizer::new(&second),
     )
     .unwrap();
@@ -2035,7 +2060,7 @@ fn the_quiet_margin_columns_are_blank() {
     let ops = to_ops_with(
         &document,
         &profile,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Quiet {
             inner: Rasterizer::new(&painter),
         },
@@ -2094,8 +2119,13 @@ fn a_shaped_row_is_remeasured() {
         inner: Rasterizer::new(&painter),
         measures: Cell::new(0),
     };
-    let ops = to_ops_with(&document, &profile, RenderMode::Auto, &counting)
-        .expect("the shaped row prints via pass 2");
+    let ops = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &counting,
+    )
+    .expect("the shaped row prints via pass 2");
     assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
     assert_eq!(counting.measures.get(), 2 * n);
 }
@@ -2152,7 +2182,12 @@ fn a_shaped_row_that_fails_keeps_the_last_error() {
         inner: Rasterizer::new(&painter),
         measures: Cell::new(0),
     };
-    match to_ops_with(&document, &profile, RenderMode::Auto, &counting) {
+    match to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &counting,
+    ) {
         Err(slipkit_core::Error::Unsupported {
             reason: message, ..
         }) => {

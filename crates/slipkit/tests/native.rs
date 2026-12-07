@@ -6,7 +6,7 @@
 #![cfg(not(feature = "raster"))]
 
 use slipkit::profile::{Capabilities, Media, MediaKind, Protocol};
-use slipkit::{Document, Error, Profile, RenderMode, encode};
+use slipkit::{Document, Error, Options, Profile, RenderMode, encode};
 
 fn profile() -> Profile {
     Profile {
@@ -37,13 +37,22 @@ fn document() -> Document {
 
 #[test]
 fn a_native_document_encodes() {
-    let bytes = encode(&document(), &profile(), RenderMode::Auto).unwrap();
+    let bytes = encode(
+        &document(),
+        &profile(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(bytes.starts_with(b"\x1B@"));
 }
 
 #[test]
 fn raster_mode_needs_a_rasterizer() {
-    match encode(&document(), &profile(), RenderMode::Raster) {
+    match encode(
+        &document(),
+        &profile(),
+        &Options::default().mode(RenderMode::Raster),
+    ) {
         Err(Error::Unsupported {
             reason: message, ..
         }) => {

@@ -15,7 +15,7 @@ use slipkit_core::profile::{
 use slipkit_core::protocol::escpos;
 use slipkit_core::protocol::{Bitmap, Op};
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
-use slipkit_core::{Document, Error, Node, RenderMode, to_ops, to_ops_with};
+use slipkit_core::{Document, Error, Node, Options, RenderMode, to_ops, to_ops_with};
 
 /// A 100x50 PNG.
 const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
@@ -397,7 +397,13 @@ impl Rasterize for Stub {
 fn raster_ops(json: &str, profile: &Profile) -> (Vec<Op>, Vec<Band>, usize) {
     let document = document(json);
     let stub = Stub::new();
-    let ops = to_ops_with(&document, profile, RenderMode::Raster, &stub).unwrap();
+    let ops = to_ops_with(
+        &document,
+        profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
     (ops, stub.bands(), stub.draws())
 }
 
@@ -412,7 +418,13 @@ fn rasters(ops: &[Op]) -> Vec<&Bitmap> {
 
 fn error_of(json: &str, profile: &Profile) -> Error {
     let document = document(json);
-    to_ops_with(&document, profile, RenderMode::Raster, &Stub::new()).unwrap_err()
+    to_ops_with(
+        &document,
+        profile,
+        &Options::default().mode(RenderMode::Raster),
+        &Stub::new(),
+    )
+    .unwrap_err()
 }
 
 /// Returns the reason of an unsupported or render error.
@@ -455,7 +467,13 @@ fn raster_mode_draws_on_the_media_only_profile() {
     let document = document(json);
     let stub = Stub::new();
     let target = tm_t20iii();
-    to_ops_with(&document, &target, RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &target,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
 
     let profiles = stub.profiles();
     assert_eq!(profiles.len(), 1);
@@ -497,7 +515,13 @@ fn raster_chunks_carry_the_drawn_rows_in_order() {
         r#"{"schema":1,"root":{"type":"text","content":"abcde\nabcde\nabcde\nabcde\nabcde"}}"#;
     let document = document(json);
     let stub = Stub::new();
-    let ops = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub).unwrap();
+    let ops = to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
 
     let drawn = stub.bitmaps();
     assert_eq!(drawn.len(), 1);
@@ -805,7 +829,12 @@ fn a_content_error_names_the_text_field() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
     let document = document(json);
     let stub = Stub::failing(0, "no loaded font has a glyph for 'H'");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Invalid { path, reason }) => {
             assert_eq!(path, "root.content");
             assert_eq!(reason, "no loaded font has a glyph for 'H'");
@@ -824,7 +853,12 @@ fn a_content_error_names_the_data_field_of_an_image() {
     );
     let document = document(&json);
     let stub = Stub::failing(0, "image data is not a PNG or JPEG");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Invalid { path, reason }) => {
             assert_eq!(path, "root.children[0].data");
             assert_eq!(reason, "image data is not a PNG or JPEG");
@@ -841,7 +875,12 @@ fn a_content_error_names_the_second_part_of_a_band() {
     ]}}"#;
     let document = document(json);
     let stub = Stub::failing(1, "no module fits");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Invalid { path, reason }) => {
             assert_eq!(path, "root.children[1].data");
             assert_eq!(reason, "no module fits");
@@ -858,7 +897,12 @@ fn a_content_error_names_the_char_field_of_a_divider() {
     ]}}"#;
     let document = document(json);
     let stub = Stub::failing(1, "no glyph for '-'");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Invalid { path, reason }) => {
             assert_eq!(path, "root.children[1].char");
             assert_eq!(reason, "no glyph for '-'");
@@ -872,7 +916,12 @@ fn a_content_error_names_the_data_field_of_a_qr_code() {
     let json = r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#;
     let document = document(json);
     let stub = Stub::failing(0, "no module fits");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Invalid { path, .. }) => assert_eq!(path, "root.data"),
         other => panic!("expected an invalid error, got {other:?}"),
     }
@@ -883,7 +932,12 @@ fn a_content_error_names_the_data_field_of_a_barcode() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC"}}"#;
     let document = document(json);
     let stub = Stub::failing(0, "no bar fits");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Invalid { path, .. }) => assert_eq!(path, "root.data"),
         other => panic!("expected an invalid error, got {other:?}"),
     }
@@ -894,7 +948,13 @@ fn a_raster_barcode_band_carries_the_default_module() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC"}}"#;
     let document = document(json);
     let stub = Stub::new();
-    to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
     let bands = stub.bands();
     let barcodes: Vec<_> = bands
         .iter()
@@ -910,7 +970,12 @@ fn a_part_index_past_the_band_is_a_render_error() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
     let document = document(json);
     let stub = Stub::failing(7, "no glyph");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Render { path, reason }) => {
             assert_eq!(path, None);
             assert_eq!(reason, "the rasterizer reported a part that does not exist");
@@ -924,7 +989,12 @@ fn a_render_error_is_a_render_error() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
     let document = document(json);
     let stub = Stub::render_failing("no font is loaded");
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Render { path, reason }) => {
             assert_eq!(path, None);
             assert_eq!(reason, "no font is loaded");
@@ -1070,8 +1140,20 @@ fn raster_output_is_the_same_on_two_brands() {
     let document = document(&json);
     let left = Stub::new();
     let right = Stub::new();
-    let t20 = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &left).unwrap();
-    let p80 = to_ops_with(&document, &tm_p80(), RenderMode::Raster, &right).unwrap();
+    let t20 = to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &left,
+    )
+    .unwrap();
+    let p80 = to_ops_with(
+        &document,
+        &tm_p80(),
+        &Options::default().mode(RenderMode::Raster),
+        &right,
+    )
+    .unwrap();
 
     assert_eq!(left.bands(), right.bands(), "recorded bands differ");
     let left_profiles = left.profiles();
@@ -1104,8 +1186,20 @@ fn auto_right_aligned_output_differs_between_the_brands() {
     let document = document(json);
     let left = Stub::new();
     let right = Stub::new();
-    let t20 = to_ops_with(&document, &tm_t20iii(), RenderMode::Auto, &left).unwrap();
-    let p80 = to_ops_with(&document, &tm_p80(), RenderMode::Auto, &right).unwrap();
+    let t20 = to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Auto),
+        &left,
+    )
+    .unwrap();
+    let p80 = to_ops_with(
+        &document,
+        &tm_p80(),
+        &Options::default().mode(RenderMode::Auto),
+        &right,
+    )
+    .unwrap();
 
     assert_ne!(t20, p80, "native alignment follows the profile grid");
     assert_eq!((left.draws(), right.draws()), (0, 0));
@@ -1420,8 +1514,8 @@ proptest! {
     fn raster_output_is_brand_independent_for_generated_documents(document in document_strategy()) {
         let left = Stub::new();
         let right = Stub::new();
-        let t20 = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &left);
-        let p80 = to_ops_with(&document, &tm_p80(), RenderMode::Raster, &right);
+        let t20 = to_ops_with(&document, &tm_t20iii(), &Options::default().mode(RenderMode::Raster), &left);
+        let p80 = to_ops_with(&document, &tm_p80(), &Options::default().mode(RenderMode::Raster), &right);
 
         prop_assert_eq!(outcome(t20), outcome(p80));
         prop_assert_eq!(left.bands(), right.bands());
@@ -1431,7 +1525,13 @@ proptest! {
 fn auto_ops(json: &str, profile: &Profile) -> (Vec<Op>, Vec<Band>, usize) {
     let document = document(json);
     let stub = Stub::new();
-    let ops = to_ops_with(&document, profile, RenderMode::Auto, &stub).unwrap();
+    let ops = to_ops_with(
+        &document,
+        profile,
+        &Options::default().mode(RenderMode::Auto),
+        &stub,
+    )
+    .unwrap();
     (ops, stub.bands(), stub.draws())
 }
 
@@ -1451,7 +1551,13 @@ type AutoBitmaps = (Vec<Op>, Vec<RecordedBitmap>, usize);
 fn auto_bitmaps(json: &str, profile: &Profile) -> AutoBitmaps {
     let document = document(json);
     let stub = Stub::new();
-    let ops = to_ops_with(&document, profile, RenderMode::Auto, &stub).unwrap();
+    let ops = to_ops_with(
+        &document,
+        profile,
+        &Options::default().mode(RenderMode::Auto),
+        &stub,
+    )
+    .unwrap();
     (ops, stub.bitmaps(), stub.draws())
 }
 
@@ -1560,7 +1666,13 @@ fn auto_draws_on_the_target_cells_and_profile() {
     let document = document(json);
     let stub = Stub::new();
     let profile = tm_p80();
-    let ops = to_ops_with(&document, &profile, RenderMode::Auto, &stub).unwrap();
+    let ops = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &stub,
+    )
+    .unwrap();
 
     assert!(ops.iter().all(|op| !matches!(op, Op::Text(_))));
     let bands = stub.bands();
@@ -1588,7 +1700,13 @@ fn auto_right_aligned_ink_reaches_the_paper_edge_on_forty_two_columns() {
         let profile = profile::by_id(id).unwrap();
         let document = document(json);
         let stub = Stub::new();
-        let ops = to_ops_with(&document, &profile, RenderMode::Auto, &stub).unwrap();
+        let ops = to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+            &stub,
+        )
+        .unwrap();
 
         let bands = stub.bands();
         assert_eq!(bands[0].width, 552, "{id}");
@@ -1748,7 +1866,12 @@ fn a_bitmap_of_the_wrong_size_is_a_render_error() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
     let document = document(json);
     let stub = Stub::wrong_size();
-    match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+    match to_ops_with(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    ) {
         Err(Error::Render { path, reason }) => {
             assert_eq!(path, None);
             assert_eq!(reason, "the rasterizer returned a different bitmap size");
@@ -1806,7 +1929,7 @@ proptest! {
     #[test]
     fn no_text_is_pending_at_any_raster(document in mixed_document_strategy()) {
         let stub = Stub::new();
-        if let Ok(ops) = to_ops_with(&document, &tm_t20iii(), RenderMode::Auto, &stub) {
+        if let Ok(ops) = to_ops_with(&document, &tm_t20iii(), &Options::default().mode(RenderMode::Auto), &stub) {
             prop_assert!(
                 ops.iter().any(|op| matches!(op, Op::Text(_))),
                 "the native text prints: {ops:?}"
@@ -1820,7 +1943,7 @@ proptest! {
             }
         }
         let stub = Stub::new();
-        if let Ok(ops) = to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
+        if let Ok(ops) = to_ops_with(&document, &tm_t20iii(), &Options::default().mode(RenderMode::Raster), &stub) {
             prop_assert!(
                 !rasters(&ops).is_empty(),
                 "Raster mode draws the content: {ops:?}"
@@ -1834,7 +1957,7 @@ proptest! {
     #[test]
     fn auto_matches_the_native_encoder_and_never_draws(document in native_document_strategy()) {
         let profile = tm_t20iii();
-        let native = slipkit_core::to_ops(&document, &profile, RenderMode::Auto);
+        let native = slipkit_core::to_ops(&document, &profile, &Options::default().mode(RenderMode::Auto));
         let Ok(native_ops) = native else { return Ok(()) };
         prop_assert!(
             native_ops.iter().any(|op| matches!(
@@ -1844,13 +1967,13 @@ proptest! {
             "the document prints content: {native_ops:?}"
         );
         let stub = Stub::new();
-        let drawn = to_ops_with(&document, &profile, RenderMode::Auto, &stub);
+        let drawn = to_ops_with(&document, &profile, &Options::default().mode(RenderMode::Auto), &stub);
 
         prop_assert_eq!(outcome(drawn), Outcome::Ops(native_ops.clone()));
         prop_assert_eq!(stub.draws(), 0);
         let bytes = escpos::encode(&native_ops, &profile).unwrap();
         prop_assert_eq!(
-            slipkit_core::encode(&document, &profile, RenderMode::Auto).unwrap(),
+            slipkit_core::encode(&document, &profile, &Options::default().mode(RenderMode::Auto)).unwrap(),
             bytes
         );
     }
@@ -1879,9 +2002,20 @@ fn native_and_raster_agree_on_the_paper_used_at_the_end() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Total\n"}}"#;
     let document = document(json);
     let profile = tm_t20iii();
-    let native = slipkit_core::to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let native = slipkit_core::to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     let stub = Stub::new();
-    let raster = to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    let raster = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
 
     assert_eq!(printed_dots(&native), 68);
     assert_eq!(printed_dots(&raster), 68);
@@ -1900,9 +2034,20 @@ fn a_document_that_ends_in_a_cut_is_not_fed_twice() {
     ]}}"#;
     let document = document(json);
     let profile = tm_t20iii();
-    let native = slipkit_core::to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let native = slipkit_core::to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     let stub = Stub::new();
-    let raster = to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    let raster = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
 
     assert_eq!(printed_dots(&native), printed_dots(&raster));
     let feeds: Vec<&Op> = raster
@@ -1950,7 +2095,13 @@ fn a_2100_line_document_lowers_every_line_in_both_modes() {
         let profile = profile::by_id(id).unwrap();
         for (mode, drawn) in [(RenderMode::Auto, false), (RenderMode::Raster, true)] {
             let stub = Stub::new();
-            let ops = to_ops_with(&document(&json), &profile, mode, &stub).unwrap();
+            let ops = to_ops_with(
+                &document(&json),
+                &profile,
+                &Options::default().mode(mode),
+                &stub,
+            )
+            .unwrap();
             let texts: Vec<String> = if drawn {
                 assert_eq!(stub.bands().len(), 2100, "{id} {mode:?}");
                 stub.bands()
@@ -2056,7 +2207,13 @@ fn the_price_column_keeps_one_right_edge() {
     let profile = tm_t20iii();
     let stub = Stub::new();
     let document = document(&json);
-    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
 
     let cell_width = u32::from(profile.cell(Font::A).width);
     let grid_cells = u32::from(profile.media.width_dots.unwrap()) / cell_width;
@@ -2100,7 +2257,13 @@ fn a_sub_cell_right_aligned_box_prints_at_the_left_cell() {
     let profile = profile::by_id("generic-58mm").unwrap();
     let stub = Stub::new();
     let document = document(json);
-    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
     let bands = stub.bands();
     match &bands[0].parts[0] {
         Part::Text { x, width, .. } => {
@@ -2117,7 +2280,13 @@ fn a_right_aligned_edge_between_cells_uses_the_nearest_cell() {
     let profile = tm_t20iii();
     let stub = Stub::new();
     let document = document(json);
-    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
     let bands = stub.bands();
     match &bands[0].parts[0] {
         Part::Text { x, width, .. } => {
@@ -2139,7 +2308,13 @@ fn an_exact_fit_right_alignment_is_unchanged() {
     let profile = tm_t20iii();
     let stub = Stub::new();
     let document = document(json);
-    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
     let bands = stub.bands();
     match &bands[0].parts[0] {
         Part::Text { x, width, .. } => {
@@ -2159,7 +2334,13 @@ fn a_clamped_right_edge_that_fits_prints() {
     let profile = profile::by_id("generic-58mm").unwrap();
     let stub = Stub::new();
     let document = document(json);
-    to_ops_with(&document, &profile, RenderMode::Raster, &stub).unwrap();
+    to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &stub,
+    )
+    .unwrap();
     let bands = stub.bands();
     match &bands[0].parts[0] {
         Part::Text { x, width, .. } => {
@@ -2193,7 +2374,7 @@ fn profile_level_errors_have_no_path() {
 
     let mut dpi = tm_t20iii();
     dpi.media.dpi = Some(300);
-    let error = to_ops(&document, &dpi, RenderMode::Auto).unwrap_err();
+    let error = to_ops(&document, &dpi, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert_eq!(error.path(), None);
     assert_eq!(
         error.to_string(),
@@ -2201,11 +2382,22 @@ fn profile_level_errors_have_no_path() {
     );
 
     let no_raster = bare(&[(0, "CP437")], Capabilities::default());
-    let error = to_ops_with(&document, &no_raster, RenderMode::Raster, &Stub::new()).unwrap_err();
+    let error = to_ops_with(
+        &document,
+        &no_raster,
+        &Options::default().mode(RenderMode::Raster),
+        &Stub::new(),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), None);
     assert_eq!(error.to_string(), "unsupported: no raster graphics on test");
 
-    let error = to_ops(&document, &tm_t20iii(), RenderMode::Raster).unwrap_err();
+    let error = to_ops(
+        &document,
+        &tm_t20iii(),
+        &Options::default().mode(RenderMode::Raster),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), None);
     assert_eq!(
         error.to_string(),
@@ -2214,7 +2406,8 @@ fn profile_level_errors_have_no_path() {
 
     let mut star = profile::by_id("TSP100IV").unwrap();
     star.media.dpi = Some(200);
-    let error = slipkit_core::encode(&document, &star, RenderMode::Auto).unwrap_err();
+    let error = slipkit_core::encode(&document, &star, &Options::default().mode(RenderMode::Auto))
+        .unwrap_err();
     assert_eq!(error.path(), None);
     assert_eq!(
         error.to_string(),
@@ -2236,8 +2429,13 @@ fn a_wide_star_raster_band_names_the_rightmost_node() {
     profile.protocol = Protocol::StarPrnt;
     profile.media.width_dots = Some(1200);
     let json = r#"{"schema":1,"root":{"type":"text","content":"x","style":{"align":"right"}}}"#;
-    let error = to_ops_with(&document(json), &profile, RenderMode::Auto, &Stub::new())
-        .expect_err("the band is wider than the StarPRNT raster command");
+    let error = to_ops_with(
+        &document(json),
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &Stub::new(),
+    )
+    .expect_err("the band is wider than the StarPRNT raster command");
     assert_eq!(error.path(), Some("root"));
     assert!(
         error_reason(&error).contains("a raster band is 1200 dots wide"),
@@ -2278,7 +2476,7 @@ fn a_star_band_at_the_width_limit_prints() {
     let result = to_ops_with(
         &document(&shaped(1024)),
         &profile,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &Stub::new(),
     );
     assert!(result.is_ok());
@@ -2290,7 +2488,7 @@ fn a_star_band_over_the_width_limit_names_the_node() {
     let error = to_ops_with(
         &document(&shaped(1025)),
         &profile,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &Stub::new(),
     )
     .unwrap_err();
@@ -2309,7 +2507,7 @@ fn a_wide_escpos_band_is_not_limited() {
     let result = to_ops_with(
         &document(&shaped(1200)),
         &profile,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &Stub::new(),
     );
     assert!(result.is_ok());
@@ -2320,8 +2518,13 @@ fn raster_mode_checks_the_target_protocol_not_the_drawing_profile() {
     let mut profile = star_cell_profile(1200);
     profile.fonts.clear();
     let json = r#"{"schema":1,"root":{"type":"divider","char":"-"}}"#;
-    let error =
-        to_ops_with(&document(json), &profile, RenderMode::Raster, &Stub::new()).unwrap_err();
+    let error = to_ops_with(
+        &document(json),
+        &profile,
+        &Options::default().mode(RenderMode::Raster),
+        &Stub::new(),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert!(error_reason(&error).contains("1024"), "{error:?}");
 }
@@ -2339,8 +2542,13 @@ fn a_nested_wide_star_band_names_the_rightmost_child() {
     profile.media.width_dots = Some(1200);
     let json = r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
         {"type":"text","content":"a"},{"type":"text","content":"b"}]}}"#;
-    let error = to_ops_with(&document(json), &profile, RenderMode::Auto, &Stub::new())
-        .expect_err("the band is wider than the StarPRNT raster command");
+    let error = to_ops_with(
+        &document(json),
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &Stub::new(),
+    )
+    .expect_err("the band is wider than the StarPRNT raster command");
     assert_eq!(error.path(), Some("root.children[1]"));
     assert!(error_reason(&error).contains("1024"), "{error:?}");
 }

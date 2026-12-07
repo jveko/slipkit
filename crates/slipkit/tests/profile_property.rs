@@ -46,10 +46,11 @@ fn every_profile_document_property() {
         // lowering reported the document unsupported.
         let attempt = |document: &Document, mode: slipkit::RenderMode| -> Result<bool, String> {
             let laid = slipkit_core::layout::layout(document, profile);
+            let options = slipkit_core::Options::default().mode(mode);
             let result = slipkit_core::to_ops_with(
                 document,
                 profile,
-                mode,
+                &options,
                 &slipkit_render::Rasterizer::new(&painter),
             );
             let Ok(ops) = result else {

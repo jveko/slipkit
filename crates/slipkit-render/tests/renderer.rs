@@ -9,7 +9,7 @@ use slipkit_core::profile::{Capabilities, Media, MediaKind, PrinterFont, Profile
 use slipkit_core::protocol::escpos;
 use slipkit_core::protocol::{Bitmap, Op};
 use slipkit_core::raster::{BandImage, RasterError, Rasterize};
-use slipkit_core::{Document, RenderMode, encode, profile, to_ops_with};
+use slipkit_core::{Document, Options, RenderMode, encode, profile, to_ops_with};
 use slipkit_render::{
     BarcodeSpec, Error, Painter, Point, Rasterizer, render, render_png, render_png_with,
     render_with,
@@ -609,7 +609,12 @@ const CODE_FREE_FIXTURE: &str = r#"{"schema":1,"root":{"type":"column","style":{
 fn preview_ops(json: &str, id: &str) -> Vec<Op> {
     let profile = profile_by_id(id);
     let document = Document::from_json(json).unwrap();
-    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let bytes = encode(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     escpos::decode(&bytes, &profile)
 }
 
@@ -736,7 +741,7 @@ fn a_qr_and_code_row_emits_raster() {
     let ops = to_ops_with(
         &document,
         &profile_by_id("POS-5890"),
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &counting,
     )
     .unwrap();

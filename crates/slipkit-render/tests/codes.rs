@@ -9,7 +9,7 @@ use slipkit_core::layout::layout;
 use slipkit_core::model::{Barcode, BarcodeKind, Container, Document, Ecc, Hri, Node, Qr, Style};
 use slipkit_core::profile::{Profile, by_id};
 use slipkit_core::protocol::{Bitmap, Op};
-use slipkit_core::{RenderMode, to_ops_with};
+use slipkit_core::{Options, RenderMode, to_ops_with};
 use slipkit_render::{BarcodeSpec, Error, Painter, Point, Rasterizer, Size};
 
 use crate::common::{art, scan_bitmap};
@@ -367,7 +367,7 @@ fn star_raster_uses_the_epson_wide_element() {
         let ops = to_ops_with(
             &document,
             &profile,
-            RenderMode::Raster,
+            &Options::default().mode(RenderMode::Raster),
             &Rasterizer::new(&painter),
         )
         .unwrap();

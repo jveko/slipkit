@@ -14,7 +14,7 @@ use slipkit_core::protocol::Bitmap;
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos;
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize};
-use slipkit_core::{Document, Error, Node, RenderMode, encode, to_ops, to_ops_with};
+use slipkit_core::{Document, Error, Node, Options, RenderMode, encode, to_ops, to_ops_with};
 
 fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
@@ -28,7 +28,12 @@ fn document(json: &str) -> Document {
 const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
 
 fn ops(json: &str) -> Vec<Op> {
-    to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap()
+    to_ops(
+        &document(json),
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap()
 }
 
 fn profile_with(
@@ -184,7 +189,12 @@ fn every_stream_resets_to_single_byte_usa_text() {
         r#"{"schema":1,"root":{"type":"column","children":[
         {"type":"text","content":"A"}]}}"#,
     );
-    let ops = to_ops(&document, &tm_t88v(), RenderMode::Auto).unwrap();
+    let ops = to_ops(
+        &document,
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert_eq!(&ops[..4], &setup()[..]);
 }
 
@@ -198,7 +208,12 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
         ]}}"#,
     );
     assert_eq!(
-        to_ops(&controls, &tm_t88v(), RenderMode::Auto).unwrap(),
+        to_ops(
+            &controls,
+            &tm_t88v(),
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         with_setup([
             Op::FeedDots(255),
             Op::FeedDots(255),
@@ -232,7 +247,12 @@ fn cut_mode_falls_back_to_what_the_profile_has() {
     let profile = profile_with(caps, Protocol::EscPos, Some(180), Vec::new());
     let requested = document(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
     assert_eq!(
-        to_ops(&requested, &profile, RenderMode::Auto).unwrap(),
+        to_ops(
+            &requested,
+            &profile,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         with_setup([Op::FeedLines(3), Op::Cut(CutMode::Partial),])
     );
 }
@@ -247,7 +267,7 @@ fn cut_without_a_cutter_only_feeds() {
     );
     let cut = document(r#"{"schema":1,"root":{"type":"cut"}}"#);
     assert_eq!(
-        to_ops(&cut, &profile, RenderMode::Auto).unwrap(),
+        to_ops(&cut, &profile, &Options::default().mode(RenderMode::Auto)).unwrap(),
         with_setup([Op::FeedLines(4)])
     );
 }
@@ -258,7 +278,12 @@ fn a_star_cut_does_not_feed_three_lines() {
     let mut expected = star_setup();
     expected.push(Op::Cut(CutMode::Partial));
     assert_eq!(
-        to_ops(&document, &star_profile(), RenderMode::Auto).unwrap(),
+        to_ops(
+            &document,
+            &star_profile(),
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         expected
     );
 }
@@ -273,7 +298,12 @@ fn a_star_cut_without_a_cutter_tears_off() {
     let mut expected = star_setup();
     expected.push(Op::TearOff);
     assert_eq!(
-        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        to_ops(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         expected
     );
 }
@@ -287,7 +317,12 @@ fn an_escpos_tear_bar_flag_still_feeds() {
     let profile = profile_with(caps, Protocol::EscPos, Some(180), Vec::new());
     let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
     assert_eq!(
-        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        to_ops(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         with_setup([Op::FeedLines(4)])
     );
 }
@@ -302,7 +337,12 @@ fn a_star_cut_without_a_tear_bar_only_feeds() {
     let mut expected = star_setup();
     expected.push(Op::FeedLines(4));
     assert_eq!(
-        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        to_ops(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         expected
     );
 }
@@ -317,7 +357,12 @@ fn drawer_without_pulse_is_skipped() {
     );
     let drawer = document(r#"{"schema":1,"root":{"type":"drawer","pin":2}}"#);
     assert_eq!(
-        to_ops(&drawer, &profile, RenderMode::Auto).unwrap(),
+        to_ops(
+            &drawer,
+            &profile,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         setup()
     );
 }
@@ -484,7 +529,7 @@ fn barcode_at_the_escaped_limit_lowers() {
             r#"{{"schema":1,"root":{{"type":"barcode","kind":"code128","data":"{fitting}"}}}}"#
         )),
         &wide,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
     )
     .expect("a payload on the limit lowers");
     assert!(
@@ -713,8 +758,12 @@ fn a_band_names_the_second_code_by_top_edge_not_document_order() {
 #[test]
 fn native_fallback_errors_name_the_culprit() {
     for (json, path) in FALLBACK_CASES {
-        let error = to_ops(&document(json), &tm_t88v(), RenderMode::Auto)
-            .expect_err("the fixture must need raster output");
+        let error = to_ops(
+            &document(json),
+            &tm_t88v(),
+            &Options::default().mode(RenderMode::Auto),
+        )
+        .expect_err("the fixture must need raster output");
         assert_eq!(error.path(), Some(*path), "{json}");
     }
 }
@@ -725,7 +774,12 @@ fn a_nested_image_names_the_image() {
         r#"{{"schema":1,"root":{{"type":"row","children":[
             {{"type":"text","content":"a"}},{{"type":"image","data":"{LOGO}"}}]}}}}"#
     );
-    let error = to_ops(&document(&json), &tm_t88v(), RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document(&json),
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(error_reason(&error), "an image needs raster output");
 }
@@ -743,7 +797,12 @@ fn a_size_over_the_profile_limit_names_the_text() {
     );
     let document =
         document(r#"{"schema":1,"root":{"type":"text","content":"a","style":{"size":[2,1]}}}"#);
-    let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -767,7 +826,12 @@ fn a_line_advance_over_255_names_the_band() {
         cell_height: Some(300),
     });
     let single = document(r#"{"schema":1,"root":{"type":"text","content":"a"}}"#);
-    let error = to_ops(&single, &profile, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &single,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -778,7 +842,7 @@ fn a_line_advance_over_255_names_the_band() {
         r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"text","content":"a"},{"type":"text","content":"b"}]}}"#,
     );
-    let error = to_ops(&row, &profile, RenderMode::Auto).unwrap_err();
+    let error = to_ops(&row, &profile, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert_eq!(error.path(), Some("root.children[0]"));
     assert_eq!(
         error_reason(&error),
@@ -796,7 +860,12 @@ fn a_code_page_failure_names_the_text() {
     );
     // profile_with has no code pages; slot 0 falls back to CP437, which has no U+263A mapping here.
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"☺"}}"#);
-    let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -814,7 +883,12 @@ fn a_code_page_failure_skips_an_empty_text() {
     );
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"text","content":""},{"type":"text","content":"a"}]}}"#;
-    let error = to_ops(&document(json), &profile, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document(json),
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
@@ -826,7 +900,12 @@ fn a_code_page_failure_skips_an_empty_text() {
 fn a_code_page_failure_names_the_first_bad_text() {
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"text","content":"☃"},{"type":"text","content":"☃"}]}}"#;
-    let error = to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document(json),
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[0]"));
 }
 
@@ -854,7 +933,12 @@ fn a_code_page_failure_names_the_band_when_no_page_covers_it() {
     ];
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"text","content":"€"},{"type":"text","content":"Привет"}]}}"#;
-    let error = to_ops(&document(json), &profile, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document(json),
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[0]"));
     assert_eq!(
         error_reason(&error),
@@ -874,7 +958,7 @@ fn code_fallback_errors_name_the_code() {
         Vec::new(),
     );
     let qr_doc = document(r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
-    let error = to_ops(&qr_doc, &qr_gap, RenderMode::Auto).unwrap_err();
+    let error = to_ops(&qr_doc, &qr_gap, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -883,7 +967,12 @@ fn code_fallback_errors_name_the_code() {
 
     let star = profile::by_id("TSP100IV").unwrap();
     let module_doc = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":10}}"#);
-    let error = to_ops(&module_doc, &star, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &module_doc,
+        &star,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -894,7 +983,12 @@ fn code_fallback_errors_name_the_code() {
     old_qr.caps.max_qr_version = 1;
     let version_doc =
         document(r#"{"schema":1,"root":{"type":"qr","data":"hello world hello world"}}"#);
-    let error = to_ops(&version_doc, &old_qr, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &version_doc,
+        &old_qr,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -912,7 +1006,12 @@ fn code_fallback_errors_name_the_code() {
     );
     let barcode_doc =
         document(r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC"}}"#);
-    let error = to_ops(&barcode_doc, &no_barcode, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &barcode_doc,
+        &no_barcode,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -922,7 +1021,7 @@ fn code_fallback_errors_name_the_code() {
     let hri_doc = document(
         r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","hri":"above"}}"#,
     );
-    let error = to_ops(&hri_doc, &star, RenderMode::Auto).unwrap_err();
+    let error = to_ops(&hri_doc, &star, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert_eq!(error.path(), Some("root"));
     assert_eq!(
         error_reason(&error),
@@ -948,7 +1047,7 @@ fn code_fallback_errors_name_a_nested_code() {
         )
     };
     let qr_doc = document(&row(r#"{"type":"qr","data":"hi"}"#));
-    let error = to_ops(&qr_doc, &qr_gap, RenderMode::Auto).unwrap_err();
+    let error = to_ops(&qr_doc, &qr_gap, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
@@ -957,7 +1056,12 @@ fn code_fallback_errors_name_a_nested_code() {
 
     let star = profile::by_id("TSP100IV").unwrap();
     let module_doc = document(&row(r#"{"type":"qr","data":"hi","module":10}"#));
-    let error = to_ops(&module_doc, &star, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &module_doc,
+        &star,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
@@ -967,7 +1071,12 @@ fn code_fallback_errors_name_a_nested_code() {
     let mut old_qr = star.clone();
     old_qr.caps.max_qr_version = 1;
     let version_doc = document(&row(r#"{"type":"qr","data":"hello world hello world"}"#));
-    let error = to_ops(&version_doc, &old_qr, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &version_doc,
+        &old_qr,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
@@ -984,7 +1093,12 @@ fn code_fallback_errors_name_a_nested_code() {
         Vec::new(),
     );
     let barcode_doc = document(&row(r#"{"type":"barcode","kind":"code128","data":"ABC"}"#));
-    let error = to_ops(&barcode_doc, &no_barcode, RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &barcode_doc,
+        &no_barcode,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
@@ -994,7 +1108,7 @@ fn code_fallback_errors_name_a_nested_code() {
     let hri_doc = document(&row(
         r#"{"type":"barcode","kind":"code128","data":"ABC","hri":"above"}"#,
     ));
-    let error = to_ops(&hri_doc, &star, RenderMode::Auto).unwrap_err();
+    let error = to_ops(&hri_doc, &star, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
@@ -1006,7 +1120,12 @@ fn code_fallback_errors_name_a_nested_code() {
 fn a_code_off_the_alignment_grid_names_the_code() {
     let json = r#"{"schema":1,"root":{"type":"column","style":{"padding":100},"children":[
         {"type":"qr","data":"hi"}]}}"#;
-    let error = to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document(json),
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert_eq!(error.path(), Some("root.children[0]"));
     assert_eq!(
         error_reason(&error),
@@ -1088,7 +1207,12 @@ fn text_around_a_code_band_repeats_only_size() {
 fn raster_mode_and_bad_dpi_are_unsupported() {
     let empty = document(r#"{"schema":1,"root":{"type":"column","children":[]}}"#);
 
-    let raster = to_ops(&empty, &tm_t88v(), RenderMode::Raster).unwrap_err();
+    let raster = to_ops(
+        &empty,
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Raster),
+    )
+    .unwrap_err();
     assert!(matches!(raster, Error::Unsupported { reason: message, .. }
             if message == "raster output needs a rasterizer"));
 
@@ -1098,7 +1222,8 @@ fn raster_mode_and_bad_dpi_are_unsupported() {
         Some(300),
         Vec::new(),
     );
-    let dpi_error = to_ops(&empty, &bad_dpi, RenderMode::Auto).unwrap_err();
+    let dpi_error =
+        to_ops(&empty, &bad_dpi, &Options::default().mode(RenderMode::Auto)).unwrap_err();
     assert!(
         matches!(dpi_error, Error::Unsupported { reason: message, .. }
             if message == "printer dpi does not fit the motion-unit command")
@@ -1109,7 +1234,12 @@ fn raster_mode_and_bad_dpi_are_unsupported() {
 fn star_text_lowers_to_star_ops() {
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
     assert_eq!(
-        to_ops(&document, &star_profile(), RenderMode::Auto).unwrap(),
+        to_ops(
+            &document,
+            &star_profile(),
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         vec![
             Op::Init,
             Op::KanjiMode(false),
@@ -1133,7 +1263,12 @@ fn star_profile_without_slot_zero_selects_a_listed_page() {
     profile.code_pages.retain(|page| page.slot != 0);
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
 
-    let printed = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let printed = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         printed.contains(&Op::CodePage(1)),
         "the listed CP437 page is selected: {printed:?}"
@@ -1144,7 +1279,13 @@ fn star_profile_without_slot_zero_selects_a_listed_page() {
     );
 
     profile.code_pages.clear();
-    match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+    match to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err()
+    {
         Error::Unsupported {
             path,
             reason: message,
@@ -1173,7 +1314,13 @@ fn star_size_over_the_profile_limit_falls_back() {
     ] {
         let document = document(json);
         let profile = star_profile();
-        match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+        match to_ops(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+        )
+        .unwrap_err()
+        {
             Error::Unsupported {
                 path,
                 reason: message,
@@ -1188,7 +1335,13 @@ fn star_size_over_the_profile_limit_falls_back() {
         }
 
         let marker = Marker::new();
-        let printed = to_ops_with(&document, &profile, RenderMode::Auto, &marker).unwrap();
+        let printed = to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+            &marker,
+        )
+        .unwrap();
         assert_eq!(marker.draws(), 1, "{size}");
         assert!(
             printed.iter().any(|op| matches!(op, Op::Raster(_))),
@@ -1201,7 +1354,7 @@ fn star_size_over_the_profile_limit_falls_back() {
 fn star_qr_module_over_eight_falls_back() {
     let big = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":9}}"#);
     let profile = star_profile();
-    match to_ops(&big, &profile, RenderMode::Auto).unwrap_err() {
+    match to_ops(&big, &profile, &Options::default().mode(RenderMode::Auto)).unwrap_err() {
         Error::Unsupported {
             path,
             reason: message,
@@ -1216,12 +1369,23 @@ fn star_qr_module_over_eight_falls_back() {
     }
 
     let marker = Marker::new();
-    let printed = to_ops_with(&big, &profile, RenderMode::Auto, &marker).unwrap();
+    let printed = to_ops_with(
+        &big,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &marker,
+    )
+    .unwrap();
     assert_eq!(marker.draws(), 1);
     assert!(printed.iter().any(|op| matches!(op, Op::Raster(_))));
 
     let native = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":8}}"#);
-    let printed = to_ops(&native, &profile, RenderMode::Auto).unwrap();
+    let printed = to_ops(
+        &native,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         printed
             .iter()
@@ -1242,7 +1406,12 @@ fn escpos_qr_module_sixteen_is_native() {
         Vec::new(),
     );
     let document = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":16}}"#);
-    let printed = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let printed = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         printed
             .iter()
@@ -1261,7 +1430,12 @@ fn star_sm_l200_qr_version_over_nine_falls_back() {
         r#"{{"schema":1,"root":{{"type":"qr","data":"{}","ecc":"l","module":1}}}}"#,
         "A".repeat(230)
     ));
-    let printed = to_ops(&native, &profile, RenderMode::Auto).unwrap();
+    let printed = to_ops(
+        &native,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         printed.iter().any(|op| matches!(op, Op::Qr { .. })),
         "version 9 prints natively: {printed:?}"
@@ -1273,7 +1447,13 @@ fn star_sm_l200_qr_version_over_nine_falls_back() {
         "A".repeat(231)
     );
     let document = document(&json);
-    match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+    match to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err()
+    {
         Error::Unsupported {
             path,
             reason: message,
@@ -1288,7 +1468,13 @@ fn star_sm_l200_qr_version_over_nine_falls_back() {
     }
 
     let marker = Marker::new();
-    let printed = to_ops_with(&document, &profile, RenderMode::Auto, &marker).unwrap();
+    let printed = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &marker,
+    )
+    .unwrap();
     assert_eq!(marker.draws(), 1);
     assert!(printed.iter().any(|op| matches!(op, Op::Raster(_))));
 }
@@ -1301,7 +1487,13 @@ fn star_barcode_text_above_the_bars_falls_back() {
         );
         let document = document(&json);
         let profile = star_profile();
-        match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
+        match to_ops(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+        )
+        .unwrap_err()
+        {
             Error::Unsupported {
                 path,
                 reason: message,
@@ -1316,7 +1508,13 @@ fn star_barcode_text_above_the_bars_falls_back() {
         }
 
         let marker = Marker::new();
-        let printed = to_ops_with(&document, &profile, RenderMode::Auto, &marker).unwrap();
+        let printed = to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+            &marker,
+        )
+        .unwrap();
         assert_eq!(marker.draws(), 1, "{hri}");
         assert!(
             printed.iter().any(|op| matches!(op, Op::Raster(_))),
@@ -1329,7 +1527,12 @@ fn star_barcode_text_above_the_bars_falls_back() {
 fn star_itf_prints_natively() {
     let document = document(r#"{"schema":1,"root":{"type":"barcode","kind":"itf","data":"1234"}}"#);
     assert_eq!(
-        to_ops(&document, &star_profile(), RenderMode::Auto).unwrap(),
+        to_ops(
+            &document,
+            &star_profile(),
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         vec![
             Op::Init,
             Op::KanjiMode(false),
@@ -1358,7 +1561,7 @@ fn zero_profile_limits_use_the_defaults() {
     // StarPRNT accepts at most 6x, so size 6 prints natively under the default.
     let sized =
         document(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[6,6]}}}"#);
-    let printed = to_ops(&sized, &profile, RenderMode::Auto).unwrap();
+    let printed = to_ops(&sized, &profile, &Options::default().mode(RenderMode::Auto)).unwrap();
     assert!(
         printed.iter().any(|op| matches!(
             op,
@@ -1376,7 +1579,12 @@ fn zero_profile_limits_use_the_defaults() {
         "A".repeat(231)
     );
     let document = document(&json);
-    let printed = to_ops(&document, &profile, RenderMode::Auto).unwrap();
+    let printed = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     assert!(
         printed.iter().any(|op| matches!(op, Op::Qr { .. })),
         "version 10 prints natively: {printed:?}"
@@ -1392,7 +1600,7 @@ fn star_magnification_is_capped_at_six() {
         let sized = document(
             r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[7,1]}}}"#,
         );
-        match to_ops(&sized, &profile, RenderMode::Auto).unwrap_err() {
+        match to_ops(&sized, &profile, &Options::default().mode(RenderMode::Auto)).unwrap_err() {
             Error::Unsupported {
                 reason: message, ..
             } => {
@@ -1405,7 +1613,13 @@ fn star_magnification_is_capped_at_six() {
         }
 
         let marker = Marker::new();
-        let printed = to_ops_with(&sized, &profile, RenderMode::Auto, &marker).unwrap();
+        let printed = to_ops_with(
+            &sized,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+            &marker,
+        )
+        .unwrap();
         assert_eq!(marker.draws(), 1, "limit {limit}");
         assert!(
             printed.iter().any(|op| matches!(op, Op::Raster(_))),
@@ -1423,7 +1637,12 @@ fn a_document_built_in_code_is_validated_before_lowering() {
             ..Style::default()
         },
     }));
-    let error = to_ops(&document, &tm_t88v(), RenderMode::Auto).unwrap_err();
+    let error = to_ops(
+        &document,
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
     assert!(matches!(error, Error::Invalid { .. }));
 }
 
@@ -1437,7 +1656,11 @@ fn error_reason(error: &Error) -> &str {
 
 /// Runs a document on `printer` and returns its unsupported error.
 fn unsupported_on(printer: &Profile, json: &str) -> Error {
-    match to_ops(&document(json), printer, RenderMode::Auto) {
+    match to_ops(
+        &document(json),
+        printer,
+        &Options::default().mode(RenderMode::Auto),
+    ) {
         Err(error @ Error::Unsupported { .. }) => error,
         other => panic!("expected an unsupported error, got {other:?}"),
     }
@@ -1543,7 +1766,7 @@ fn euro_selects_cp1252_and_esc_t_is_emitted() {
     let printed = to_ops(
         &document(r#"{"schema":1,"root":{"type":"text","content":"€"}}"#),
         &printer,
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
     )
     .unwrap();
     assert_eq!(printed[4], Op::CodePage(16));
@@ -1880,7 +2103,7 @@ fn a_page_too_wide_to_draw_names_the_rightmost_node() {
     let error = to_ops_with(
         &document(json),
         &profile,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Marker::new(),
     )
     .unwrap_err();
@@ -1903,7 +2126,7 @@ fn a_page_too_wide_to_draw_names_the_rightmost_child() {
     let error = to_ops_with(
         &document(json),
         &profile,
-        RenderMode::Raster,
+        &Options::default().mode(RenderMode::Raster),
         &Marker::new(),
     )
     .unwrap_err();
@@ -1942,7 +2165,7 @@ fn an_advance_above_255_motion_units_is_unsupported() {
     );
     let text =
         document(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[8,8]}}}"#);
-    match to_ops(&text, &printer, RenderMode::Auto) {
+    match to_ops(&text, &printer, &Options::default().mode(RenderMode::Auto)) {
         Err(Error::Unsupported {
             path,
             reason: message,
@@ -2157,12 +2380,22 @@ fn encode_is_to_ops_then_the_escpos_encoder() {
     let receipt = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
     let profile = tm_t88v();
     let expected = slipkit_core::protocol::escpos::encode(
-        &to_ops(&receipt, &profile, RenderMode::Auto).unwrap(),
+        &to_ops(
+            &receipt,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+        )
+        .unwrap(),
         &profile,
     )
     .unwrap();
     assert_eq!(
-        encode(&receipt, &profile, RenderMode::Auto).unwrap(),
+        encode(
+            &receipt,
+            &profile,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .unwrap(),
         expected
     );
     assert!(expected.windows(2).any(|pair| pair == [0x1B, 0x74]));
@@ -2179,7 +2412,11 @@ fn nfd_text_is_not_native() {
         let json = format!(
             r#"{{"schema":1,"root":{{"type":"text","content":"{content}","style":{{"align":"right"}}}}}}"#
         );
-        match to_ops(&document(&json), &profile, RenderMode::Auto) {
+        match to_ops(
+            &document(&json),
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+        ) {
             Err(Error::Unsupported {
                 path,
                 reason: message,
@@ -2228,7 +2465,7 @@ fn a_single_tall_leaf_lays_out_and_lowers_in_auto() {
     }));
     let laid = slipkit_core::layout::layout(&doc, &profile);
     assert_eq!(laid.height, 680_000);
-    let ops = to_ops(&doc, &profile, RenderMode::Auto).unwrap();
+    let ops = to_ops(&doc, &profile, &Options::default().mode(RenderMode::Auto)).unwrap();
     assert_eq!(
         ops.iter().filter(|op| matches!(op, Op::Text(_))).count(),
         20_000
@@ -2253,7 +2490,7 @@ fn a_layout_past_the_exact_height_limit_is_a_render_error() {
         children,
     }));
     let profile = profile::by_id("generic-80mm").unwrap();
-    match to_ops(&doc, &profile, RenderMode::Auto) {
+    match to_ops(&doc, &profile, &Options::default().mode(RenderMode::Auto)) {
         Err(Error::Render { reason, .. }) => {
             assert!(
                 reason.starts_with("the document is 16785698 dots tall"),
@@ -2275,8 +2512,18 @@ fn a_narrow_no_break_space_prints_as_a_space() {
     for id in ["TM-T88V", "TSP100IV"] {
         let profile = profile::by_id(id).unwrap();
         assert_eq!(
-            encode(&with_nnbsp, &profile, RenderMode::Auto).unwrap(),
-            encode(&with_space, &profile, RenderMode::Auto).unwrap(),
+            encode(
+                &with_nnbsp,
+                &profile,
+                &Options::default().mode(RenderMode::Auto)
+            )
+            .unwrap(),
+            encode(
+                &with_space,
+                &profile,
+                &Options::default().mode(RenderMode::Auto)
+            )
+            .unwrap(),
             "{id}"
         );
     }
@@ -2300,8 +2547,18 @@ fn every_substitutable_space_prints_as_a_space() {
         );
         let profile = profile::by_id("TM-T88V").unwrap();
         assert_eq!(
-            encode(&with_member, &profile, RenderMode::Auto).unwrap(),
-            encode(&with_space, &profile, RenderMode::Auto).unwrap(),
+            encode(
+                &with_member,
+                &profile,
+                &Options::default().mode(RenderMode::Auto)
+            )
+            .unwrap(),
+            encode(
+                &with_space,
+                &profile,
+                &Options::default().mode(RenderMode::Auto)
+            )
+            .unwrap(),
             "{member:?}"
         );
     }
@@ -2312,8 +2569,12 @@ fn a_no_break_space_keeps_its_real_byte() {
     let doc = document(
         r#"{"schema":1,"root":{"type":"text","content":"A\u00A0B","style":{"wrap":false}}}"#,
     );
-    let words =
-        slipkit_core::to_ops(&doc, &profile::by_id("TM-T88V").unwrap(), RenderMode::Auto).unwrap();
+    let words = slipkit_core::to_ops(
+        &doc,
+        &profile::by_id("TM-T88V").unwrap(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     let bytes =
         slipkit_core::protocol::encode(&words, &profile::by_id("TM-T88V").unwrap()).unwrap();
     assert!(bytes.contains(&0xFF), "CP437 holds U+00A0 at 0xFF");
@@ -2335,7 +2596,12 @@ fn right_aligned_price_rows_share_the_same_padding() {
         ]}}}}"#
     );
     let profile = profile::by_id("TM-T20III").unwrap();
-    let ops = to_ops(&document(&json), &profile, RenderMode::Auto).unwrap();
+    let ops = to_ops(
+        &document(&json),
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap();
     let mut paddings = Vec::new();
     for (index, op) in ops.iter().enumerate() {
         if op == &Op::Text("56.000".into()) {
@@ -2359,7 +2625,7 @@ fn error_on(id: &str, json: &str) -> Error {
     to_ops_with(
         &document(json),
         &profile::by_id(id).unwrap(),
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &marker,
     )
     .expect_err("the fixture must fail")
@@ -2377,13 +2643,20 @@ fn a_tsp600_code_and_qr_row_prints_with_a_rasterizer() {
     let ops = to_ops_with(
         &document(tsp600_row()),
         &profile::by_id("TSP600").unwrap(),
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
         &marker,
     )
     .unwrap();
     assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
     assert_eq!(marker.draws(), 1);
-    assert_eq!(modules_on("TSP600", tsp600_row(), RenderMode::Auto), [3]);
+    assert_eq!(
+        modules_on(
+            "TSP600",
+            tsp600_row(),
+            &Options::default().mode(RenderMode::Auto)
+        ),
+        [3]
+    );
 }
 
 #[test]
@@ -2427,7 +2700,15 @@ fn a_row_with_enough_room_keeps_its_margin() {
         16
     );
     let marker = Marker::new();
-    assert!(to_ops_with(&document, &profile, RenderMode::Auto, &marker).is_ok());
+    assert!(
+        to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+            &marker
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -2472,7 +2753,12 @@ fn pass_2_is_skipped_without_a_horizontal_margin() {
         marker: Marker::new(),
         measures: Cell::new(0),
     };
-    let _ = to_ops_with(&document, &profile, RenderMode::Auto, &counting);
+    let _ = to_ops_with(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &counting,
+    );
     assert_eq!(counting.measures.get(), n);
 }
 
@@ -2487,7 +2773,7 @@ fn a_code_whose_right_edge_meets_the_paper_prints() {
         to_ops_with(
             &document(json),
             &profile::by_id("TM-T20III").unwrap(),
-            RenderMode::Auto,
+            &Options::default().mode(RenderMode::Auto),
             &marker
         )
         .is_ok()
@@ -2503,7 +2789,7 @@ fn a_box_exactly_the_print_area_prints() {
         to_ops_with(
             &document(json),
             &profile::by_id("TM-T20III").unwrap(),
-            RenderMode::Auto,
+            &Options::default().mode(RenderMode::Auto),
             &marker
         )
         .is_ok()
@@ -2516,8 +2802,15 @@ fn a_box_exactly_the_grid_prints() {
     // it and the barcode keeps its 3-dot module.
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
         "data":"ABC-123","style":{"width":384}}}"#;
-    assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [3]);
-    assert!(succeeds_on("POS-5890", json, RenderMode::Auto));
+    assert_eq!(
+        modules_on("POS-5890", json, &Options::default().mode(RenderMode::Auto)),
+        [3]
+    );
+    assert!(succeeds_on(
+        "POS-5890",
+        json,
+        &Options::default().mode(RenderMode::Auto)
+    ));
 }
 
 #[test]
@@ -2582,10 +2875,10 @@ struct Records {
     measures: usize,
 }
 
-fn records_on(id: &str, json: &str, mode: RenderMode) -> Records {
+fn records_on(id: &str, json: &str, options: &Options) -> Records {
     let record = Record::new();
     let document = Document::from_json(json).unwrap();
-    let _ = to_ops_with(&document, &profile::by_id(id).unwrap(), mode, &record);
+    let _ = to_ops_with(&document, &profile::by_id(id).unwrap(), options, &record);
     Records {
         barcodes: record.parts.borrow().clone(),
         qrs: record.qrs.borrow().clone(),
@@ -2593,20 +2886,20 @@ fn records_on(id: &str, json: &str, mode: RenderMode) -> Records {
     }
 }
 
-fn modules_on(id: &str, json: &str, mode: RenderMode) -> Vec<u8> {
-    records_on(id, json, mode)
+fn modules_on(id: &str, json: &str, options: &Options) -> Vec<u8> {
+    records_on(id, json, options)
         .barcodes
         .into_iter()
         .map(|(m, _, _)| m)
         .collect()
 }
 
-fn succeeds_on(id: &str, json: &str, mode: RenderMode) -> bool {
+fn succeeds_on(id: &str, json: &str, options: &Options) -> bool {
     let document = Document::from_json(json).unwrap();
     to_ops_with(
         &document,
         &profile::by_id(id).unwrap(),
-        mode,
+        options,
         &Record::new(),
     )
     .is_ok()
@@ -2644,14 +2937,18 @@ fn receipt_row_shapes() -> [(&'static str, &'static str); 4] {
 
 fn native_module(id: &str, json: &str) -> u8 {
     let document = Document::from_json(json).unwrap();
-    to_ops(&document, &profile::by_id(id).unwrap(), RenderMode::Auto)
-        .unwrap()
-        .iter()
-        .find_map(|op| match op {
-            Op::Barcode { module, .. } => Some(*module),
-            _ => None,
-        })
-        .expect("a native barcode")
+    to_ops(
+        &document,
+        &profile::by_id(id).unwrap(),
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap()
+    .iter()
+    .find_map(|op| match op {
+        Op::Barcode { module, .. } => Some(*module),
+        _ => None,
+    })
+    .expect("a native barcode")
 }
 
 #[test]
@@ -2672,7 +2969,10 @@ fn a_thin_code_prints_natively_at_two() {
 fn ord_alone_drops_to_two() {
     let json = r#"{"schema":1,"root":{"type":"column","children":[
         {"type":"barcode","kind":"code128","data":"ORD000123"}]}}"#;
-    assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [2]);
+    assert_eq!(
+        modules_on("POS-5890", json, &Options::default().mode(RenderMode::Auto)),
+        [2]
+    );
 }
 
 #[test]
@@ -2778,9 +3078,17 @@ fn pass_3_is_skipped_without_an_affected_code() {
     let _ = slipkit_core::layout::layout_with(&document, &profile, &counter);
     let n = counter.measures.get();
     assert_eq!(n, 4);
-    let records = records_on("POS-5890", thai_fit_row(), RenderMode::Auto);
+    let records = records_on(
+        "POS-5890",
+        thai_fit_row(),
+        &Options::default().mode(RenderMode::Auto),
+    );
     assert_eq!(records.measures, 2 * n);
-    assert!(!succeeds_on("POS-5890", thai_fit_row(), RenderMode::Auto));
+    assert!(!succeeds_on(
+        "POS-5890",
+        thai_fit_row(),
+        &Options::default().mode(RenderMode::Auto)
+    ));
 }
 
 #[test]
@@ -2790,7 +3098,7 @@ fn a_qr_and_code_row_drops_the_code() {
         {"type":"barcode","kind":"code128","data":"ABC-123"}]}}"#;
     for id in ["POS-5890", "mPOP"] {
         for mode in [RenderMode::Auto, RenderMode::Raster] {
-            let records = records_on(id, json, mode);
+            let records = records_on(id, json, &Options::default().mode(mode));
             assert_eq!(records.barcodes, [(2, 134, 224)], "{id} {mode:?}");
             assert_eq!(records.qrs, [(0, 126)], "{id} {mode:?}");
         }
@@ -2802,7 +3110,7 @@ fn a_padded_code_drops() {
     let json = r#"{"schema":1,"root":{"type":"column","style":{"padding":16},"children":[
         {"type":"barcode","kind":"code128","data":"ABCDEFGH"}]}}"#;
     assert_eq!(
-        records_on("POS-5890", json, RenderMode::Auto).barcodes,
+        records_on("POS-5890", json, &Options::default().mode(RenderMode::Auto)).barcodes,
         [(2, 16, 246)]
     );
 }
@@ -2817,7 +3125,10 @@ fn a_code_before_or_after_an_overflowing_text_drops() {
             {"type":"text","content":"56.000"},
             {"type":"barcode","kind":"code128","data":"ABC-123"}]}}"#,
     ] {
-        assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [2]);
+        assert_eq!(
+            modules_on("POS-5890", json, &Options::default().mode(RenderMode::Auto)),
+            [2]
+        );
     }
 }
 
@@ -2840,12 +3151,26 @@ fn a_nested_shape_drops() {
         (126 + 24 + 30, 336)
     );
     assert_eq!(laid.leaves[1].barcode_module, Some(3));
-    assert_eq!(modules_on("POS-5890", forward, RenderMode::Auto), [2]);
+    assert_eq!(
+        modules_on(
+            "POS-5890",
+            forward,
+            &Options::default().mode(RenderMode::Auto)
+        ),
+        [2]
+    );
     let reverse_document = document(reverse);
     let laid = slipkit_core::layout::layout(&reverse_document, &pos);
     assert_eq!((laid.leaves[0].x, laid.leaves[0].width), (0, 336));
     assert_eq!(laid.leaves[1].x, 336 + 30 + 24);
-    assert_eq!(modules_on("POS-5890", reverse, RenderMode::Auto), [2]);
+    assert_eq!(
+        modules_on(
+            "POS-5890",
+            reverse,
+            &Options::default().mode(RenderMode::Auto)
+        ),
+        [2]
+    );
 }
 
 #[test]
@@ -2857,7 +3182,10 @@ fn a_code_in_an_inner_row_drops_for_a_sibling_of_the_outer_row() {
             {"type":"barcode","kind":"code128","data":"ABC-123"},
             {"type":"text","content":"x"}]},
         {"type":"text","content":"56.000"}]}}"#;
-    assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [2]);
+    assert_eq!(
+        modules_on("POS-5890", json, &Options::default().mode(RenderMode::Auto)),
+        [2]
+    );
 }
 
 #[test]
@@ -2868,7 +3196,7 @@ fn a_code_alignment_box_stays() {
     match to_ops(
         &document(json),
         &profile::by_id("TM-T20III").unwrap(),
-        RenderMode::Auto,
+        &Options::default().mode(RenderMode::Auto),
     ) {
         Err(Error::Unsupported {
             path,
@@ -2888,8 +3216,19 @@ fn a_code_alignment_box_stays() {
 fn a_code_ending_at_the_paper_prints() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
         "data":"1234567890123456789012345678901234567890123456"}}"#;
-    assert_eq!(modules_on("generic-80mm", json, RenderMode::Auto), [2]);
-    assert!(succeeds_on("generic-80mm", json, RenderMode::Auto));
+    assert_eq!(
+        modules_on(
+            "generic-80mm",
+            json,
+            &Options::default().mode(RenderMode::Auto)
+        ),
+        [2]
+    );
+    assert!(succeeds_on(
+        "generic-80mm",
+        json,
+        &Options::default().mode(RenderMode::Auto)
+    ));
 }
 
 #[test]
@@ -2899,8 +3238,11 @@ fn a_row_qr_barcode_tsp600_has_three() {
         {"type":"barcode","kind":"code128","data":"ORD000123","height":80,
          "hri":"below"}]}}"#;
     for id in ["TSP600", "P822D"] {
-        assert!(succeeds_on(id, json, RenderMode::Auto), "{id}");
-        let records = records_on(id, json, RenderMode::Auto);
+        assert!(
+            succeeds_on(id, json, &Options::default().mode(RenderMode::Auto)),
+            "{id}"
+        );
+        let records = records_on(id, json, &Options::default().mode(RenderMode::Auto));
         assert_eq!(records.barcodes, [(3, 158, 402)], "{id}");
         assert_eq!(records.qrs, [(0, 150)], "{id}");
     }
@@ -2912,30 +3254,56 @@ fn a_row_qr_barcode_tsp600_has_three() {
 #[test]
 fn receipt_row_shapes_print_at_their_native_widths() {
     let rows = receipt_row_shapes();
-    let records = records_on("POS-5890", rows[0].1, RenderMode::Auto);
+    let records = records_on(
+        "POS-5890",
+        rows[0].1,
+        &Options::default().mode(RenderMode::Auto),
+    );
     assert_eq!(records.qrs, [(0, 150)]);
     assert!(records.barcodes.is_empty());
-    assert!(succeeds_on("POS-5890", rows[0].1, RenderMode::Auto));
+    assert!(succeeds_on(
+        "POS-5890",
+        rows[0].1,
+        &Options::default().mode(RenderMode::Auto)
+    ));
     assert_eq!(
-        records_on("POS-5890", rows[2].1, RenderMode::Auto).barcodes,
+        records_on(
+            "POS-5890",
+            rows[2].1,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .barcodes,
         [(3, 0, 285)]
     );
     assert_eq!(
-        records_on("POS-5890", rows[3].1, RenderMode::Auto).barcodes,
+        records_on(
+            "POS-5890",
+            rows[3].1,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .barcodes,
         [(3, 24, 336)]
     );
     for id in ["TSP600", "P822D"] {
         for (name, json) in rows {
-            assert!(succeeds_on(id, json, RenderMode::Auto), "{id}: {name}");
+            assert!(
+                succeeds_on(id, json, &Options::default().mode(RenderMode::Auto)),
+                "{id}: {name}"
+            );
         }
         assert_eq!(
-            records_on(id, rows[1].1, RenderMode::Auto).barcodes,
+            records_on(id, rows[1].1, &Options::default().mode(RenderMode::Auto)).barcodes,
             [(3, 158, 402)],
             "{id}"
         );
     }
     assert_eq!(
-        records_on("TSP600", rows[3].1, RenderMode::Auto).barcodes,
+        records_on(
+            "TSP600",
+            rows[3].1,
+            &Options::default().mode(RenderMode::Auto)
+        )
+        .barcodes,
         [(3, 56, 336)]
     );
 }
@@ -2954,7 +3322,15 @@ fn a_shaped_row_prints_via_pass_three() {
     let n = counter.measures.get();
     assert_eq!(n, 4);
     let counter = Counter::new();
-    assert!(to_ops_with(&document, &profile, RenderMode::Auto, &counter).is_ok());
+    assert!(
+        to_ops_with(
+            &document,
+            &profile,
+            &Options::default().mode(RenderMode::Auto),
+            &counter
+        )
+        .is_ok()
+    );
     assert_eq!(counter.measures.get(), 3 * n);
 }
 
@@ -2972,9 +3348,13 @@ fn pass_3_ignores_a_column_overflow() {
     let _ = slipkit_core::layout::layout_with(&document, &profile, &counter);
     let n = counter.measures.get();
     assert_eq!(n, 4);
-    let records = records_on("POS-5890", json, RenderMode::Auto);
+    let records = records_on("POS-5890", json, &Options::default().mode(RenderMode::Auto));
     assert_eq!(records.measures, n);
-    assert!(!succeeds_on("POS-5890", json, RenderMode::Auto));
+    assert!(!succeeds_on(
+        "POS-5890",
+        json,
+        &Options::default().mode(RenderMode::Auto)
+    ));
 }
 
 #[test]
@@ -3000,4 +3380,65 @@ fn an_explicit_box_wider_than_the_grid_stays_an_error() {
         error_reason(&error),
         "a barcode box is 567 dots wide but the print area is 546 dots wide"
     );
+}
+
+#[test]
+fn default_options_are_auto() {
+    let options: Options = serde_json::from_str("{}").unwrap();
+    assert_eq!(options, Options::default());
+    assert_eq!(options.mode, RenderMode::Auto);
+}
+
+#[test]
+fn options_read_the_mode_and_reject_unknown_fields() {
+    let options: Options = serde_json::from_str(r#"{"mode":"native"}"#).unwrap();
+    assert_eq!(options.mode, RenderMode::Native);
+    assert!(serde_json::from_str::<Options>(r#"{"mode":"fast"}"#).is_err());
+    assert!(serde_json::from_str::<Options>(r#"{"modex":"auto"}"#).is_err());
+}
+
+#[test]
+fn options_round_trip_through_json() {
+    let options = Options::default().mode(RenderMode::Raster);
+    let json = serde_json::to_string(&options).unwrap();
+    assert_eq!(json, r#"{"mode":"raster"}"#);
+    assert_eq!(Options::from_json(&json).unwrap(), options);
+}
+
+#[test]
+fn from_json_accepts_only_an_object() {
+    for json in ["[]", r#"["native"]"#, r#""auto""#, "null", "1"] {
+        assert!(
+            matches!(Options::from_json(json), Err(Error::Json(_))),
+            "{json} must be rejected"
+        );
+    }
+    assert_eq!(Options::from_json("{}").unwrap(), Options::default());
+}
+
+#[test]
+fn native_mode_names_the_same_culprit_with_and_without_a_rasterizer() {
+    let marker = Marker::new();
+    for (json, expected) in FALLBACK_CASES {
+        let document = document(json);
+        let native = Options::default().mode(RenderMode::Native);
+        let with = to_ops_with(&document, &tm_t88v(), &native, &marker).unwrap_err();
+        let without = to_ops(&document, &tm_t88v(), &native).unwrap_err();
+        assert_eq!(with.path(), Some(*expected), "{json}");
+        assert_eq!(with.path(), without.path(), "{json}");
+        assert_eq!(with.to_string(), without.to_string(), "{json}");
+    }
+}
+
+#[test]
+fn native_mode_prints_a_native_document_like_auto() {
+    let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
+    let auto = to_ops(&document(json), &tm_t88v(), &Options::default()).unwrap();
+    let native = to_ops(
+        &document(json),
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Native),
+    )
+    .unwrap();
+    assert_eq!(auto, native);
 }

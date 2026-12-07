@@ -418,7 +418,11 @@ fn seventeen_levels_fail_lowering() {
     let doc = Document::new(nested(17));
     let profile = slipkit_core::profile::by_id("generic-80mm").unwrap();
     assert!(matches!(
-        slipkit_core::to_ops(&doc, &profile, slipkit_core::RenderMode::Auto),
+        slipkit_core::to_ops(
+            &doc,
+            &profile,
+            &slipkit_core::Options::default().mode(slipkit_core::RenderMode::Auto),
+        ),
         Err(Error::Invalid { .. })
     ));
 }
