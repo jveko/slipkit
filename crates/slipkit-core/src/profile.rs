@@ -26,6 +26,10 @@ pub struct Profile {
     /// Free-form remarks about the model.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// Other model names that resolve to this profile in `find`. Matching
+    /// ignores case, punctuation and spaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// Command language the printer speaks.
     pub protocol: Protocol,
     /// Paper the printer uses.
@@ -371,4 +375,150 @@ pub fn by_id(id: &str) -> Result<Profile, Error> {
         .into_iter()
         .find(|profile| profile.id == id)
         .ok_or_else(|| Error::UnknownProfile(String::from(id)))
+}
+
+/// Looks up a bundled profile by a model name.
+///
+/// The query is compared with the profile's id, name, aliases, and the vendor
+/// prefixed to each, after ignoring case, punctuation and spaces. Matching is
+/// exact on that normalized form.
+///
+/// # Errors
+///
+/// Returns [`Error::UnknownProfile`] when no profile matches or the query has
+/// no ASCII letter or digit. Returns [`Error::AmbiguousProfile`] when more
+/// than one profile matches.
+///
+/// # Examples
+///
+/// ```
+/// let profile = slipkit_core::profile::find("Epson TM-T88V").unwrap();
+/// assert_eq!(profile.id, "TM-T88V");
+/// ```
+#[cfg(feature = "builtin-profiles")]
+pub fn find(model: &str) -> Result<Profile, Error> {
+    find_in(model, &builtin()?)
+}
+
+/// Looks up a profile in `profiles` by a model name.
+#[cfg(feature = "builtin-profiles")]
+fn find_in(model: &str, profiles: &[Profile]) -> Result<Profile, Error> {
+    if !model.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return Err(Error::UnknownProfile(String::from(model)));
+    }
+    let mut matches = Vec::new();
+    for profile in profiles {
+        if profile_matches(model, profile) {
+            matches.push(profile);
+        }
+    }
+    match matches.len() {
+        0 => Err(Error::UnknownProfile(String::from(model))),
+        1 => Ok(matches[0].clone()),
+        _ => Err(Error::AmbiguousProfile {
+            model: String::from(model),
+            candidates: matches.iter().map(|profile| profile.id.clone()).collect(),
+        }),
+    }
+}
+
+/// Returns whether any key of `profile` equals the normalized query.
+///
+/// The keys are the id, the name, each alias, and the vendor followed by each
+/// of those.
+#[cfg(feature = "builtin-profiles")]
+fn profile_matches(model: &str, profile: &Profile) -> bool {
+    let keys = core::iter::once(&profile.id)
+        .chain(core::iter::once(&profile.name))
+        .chain(profile.aliases.iter());
+    for key in keys {
+        if normalized_eq(model, &[key]) || normalized_eq(model, &[&profile.vendor, key]) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns whether the normalized query equals the normalized concatenation
+/// of `parts`.
+///
+/// Comparison walks characters in step, so it allocates nothing.
+#[cfg(feature = "builtin-profiles")]
+fn normalized_eq(query: &str, parts: &[&str]) -> bool {
+    let mut query = query.chars().filter_map(normalized_char);
+    for part in parts {
+        for c in part.chars().filter_map(normalized_char) {
+            if query.next() != Some(c) {
+                return false;
+            }
+        }
+    }
+    query.next().is_none()
+}
+
+/// Returns the ASCII letter or digit `c`, lowercased, or `None`.
+#[cfg(feature = "builtin-profiles")]
+fn normalized_char(c: char) -> Option<char> {
+    c.is_ascii_alphanumeric().then(|| c.to_ascii_lowercase())
+}
+
+#[cfg(all(test, feature = "builtin-profiles"))]
+mod tests {
+    use super::{Profile, find_in};
+    use crate::Error;
+    use crate::profile::{Capabilities, Media, MediaKind, Protocol};
+    use alloc::string::String;
+    use alloc::string::ToString;
+    use alloc::vec::Vec;
+
+    fn profile(id: &str, name: &str, aliases: &[&str]) -> Profile {
+        Profile {
+            id: String::from(id),
+            name: String::from(name),
+            vendor: String::from("Vendor"),
+            notes: String::new(),
+            aliases: aliases.iter().map(|alias| String::from(*alias)).collect(),
+            protocol: Protocol::EscPos,
+            media: Media {
+                kind: MediaKind::Roll,
+                dpi: Some(203),
+                width_mm: None,
+                width_dots: Some(576),
+            },
+            fonts: Vec::new(),
+            code_pages: Vec::new(),
+            caps: Capabilities::default(),
+        }
+    }
+
+    #[test]
+    fn find_in_reports_a_synthetic_collision() {
+        let profiles = [
+            profile("alpha", "Alpha", &["Shared"]),
+            profile("beta", "Beta", &["Shared"]),
+        ];
+        match find_in("shared", &profiles) {
+            Err(Error::AmbiguousProfile { model, candidates }) => {
+                assert_eq!(model, "shared");
+                assert_eq!(candidates, [String::from("alpha"), String::from("beta")]);
+            }
+            other => panic!("expected ambiguity, got {other:?}"),
+        }
+        let error = find_in("shared", &profiles).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "printer model `shared` matches several profiles: alpha, beta"
+        );
+        assert_eq!(error.path(), None);
+        assert_eq!(find_in("alpha", &profiles).unwrap().id, "alpha");
+    }
+
+    #[test]
+    fn find_in_rejects_a_query_without_letters_or_digits() {
+        let profiles = [profile("---", "", &[])];
+        assert!(matches!(
+            find_in("!!!", &profiles),
+            Err(Error::UnknownProfile(_))
+        ));
+    }
 }

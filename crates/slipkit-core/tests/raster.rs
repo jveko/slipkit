@@ -57,6 +57,7 @@ fn bare(pages: &[(u8, &str)], caps: Capabilities) -> Profile {
         name: "test".into(),
         vendor: "test".into(),
         notes: String::new(),
+        aliases: Vec::new(),
         protocol: Protocol::EscPos,
         media: Media {
             kind: MediaKind::Roll,

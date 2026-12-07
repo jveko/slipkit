@@ -594,6 +594,7 @@ mod tests {
             name: String::from("test"),
             vendor: String::new(),
             notes: String::new(),
+            aliases: Vec::new(),
             protocol: Protocol::EscPos,
             media: Media {
                 kind: MediaKind::Roll,

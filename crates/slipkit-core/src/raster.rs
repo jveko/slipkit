@@ -253,6 +253,7 @@ pub(crate) fn drawing_profile(profile: &Profile) -> Profile {
         name: String::new(),
         vendor: String::new(),
         notes: String::new(),
+        aliases: Vec::new(),
         protocol: Protocol::EscPos,
         media: profile.media.clone(),
         fonts: Vec::new(),
@@ -1073,6 +1074,7 @@ mod tests {
             name: String::new(),
             vendor: String::new(),
             notes: String::new(),
+            aliases: Vec::new(),
             protocol: Protocol::EscPos,
             media: Media {
                 kind: MediaKind::Roll,
@@ -1110,6 +1112,7 @@ mod tests {
             name: String::new(),
             vendor: String::new(),
             notes: String::new(),
+            aliases: Vec::new(),
             protocol: Protocol::EscPos,
             media: Media {
                 kind: MediaKind::Roll,
@@ -1167,6 +1170,7 @@ mod tests {
             name: String::from("star"),
             vendor: String::new(),
             notes: String::new(),
+            aliases: Vec::new(),
             protocol: Protocol::StarPrnt,
             media: Media {
                 kind: MediaKind::Roll,

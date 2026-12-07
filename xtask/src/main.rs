@@ -16,6 +16,20 @@ const ESCPOS_DB_REPO: &str = "receipt-print-hq/escpos-printer-db";
 /// Upstream column counts for these models are wrong. Keep the default cell widths.
 const CELL_WIDTH_EXCEPTIONS: [&str; 2] = ["NT-80-V-UL", "TSP800"];
 
+/// Model names that resolve to another bundled profile.
+///
+/// Epson TM-T88VI Technical Reference Guide Rev. M and TM-T88VII Technical
+/// Reference Guide Rev. F, "Replacement of the TM-T88V > Compatibility" both
+/// state that printing and character specifications match the TM-T88V.
+///
+/// Epson TM-m30II Technical Reference Guide Rev. G lists 203 dpi, 576
+/// printable dots at 80 mm, 48/57/64 columns and ESC/POS, which match the
+/// bundled TM-m30III profile.
+const ALIASES: [(&str, &[&str]); 2] = [
+    ("TM-T88V", &["TM-T88VI", "TM-T88VII"]),
+    ("TM-m30III", &["TM-m30II"]),
+];
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> ExitCode {
@@ -174,6 +188,9 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
     let notes = text("notes");
     if !notes.is_empty() {
         profile["notes"] = json!(notes);
+    }
+    if let Some((_, aliases)) = ALIASES.iter().find(|(profile_id, _)| *profile_id == id) {
+        profile["aliases"] = json!(aliases);
     }
     Ok(profile)
 }

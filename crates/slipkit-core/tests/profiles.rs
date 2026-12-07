@@ -489,3 +489,112 @@ fn star_code_pages_are_listed_by_the_emulator() {
         }
     }
 }
+
+#[test]
+fn find_matches_case_spaces_punctuation_and_the_vendor() {
+    for name in [
+        "TM-T88V",
+        "tm-t88v",
+        "TM T88V",
+        "EPSON TM-T88V",
+        "Epson™ TM-T88V",
+    ] {
+        assert_eq!(profile::find(name).unwrap().id, "TM-T88V", "{name}");
+    }
+    for name in ["TM-T88VI", "tm-t88vii", "EPSON TM-T88VI"] {
+        assert_eq!(profile::find(name).unwrap().id, "TM-T88V", "{name}");
+    }
+    assert_eq!(profile::find("TM-m30II").unwrap().id, "TM-m30III");
+    assert_eq!(profile::find("TH230Plus").unwrap().id, "TH230Plus");
+}
+
+#[test]
+fn find_rejects_empty_prefix_and_longer_queries() {
+    for name in ["", "   ---", "tm-t88", "TM-T88VX", "XP-80C"] {
+        assert!(
+            matches!(profile::find(name), Err(Error::UnknownProfile(_))),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn find_reports_the_known_collisions() {
+    for name in ["RP-F10", "TH230", "TH230+"] {
+        match profile::find(name) {
+            Err(Error::AmbiguousProfile { candidates, .. }) => {
+                assert_eq!(candidates.len(), 2, "{name}: {candidates:?}");
+            }
+            other => panic!("{name}: expected ambiguity, got {other:?}"),
+        }
+    }
+    let error = profile::find("TH230").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "printer model `TH230` matches several profiles: TH230, TH230Plus"
+    );
+    assert_eq!(error.path(), None);
+    assert_eq!(profile::by_id("TH230").unwrap().id, "TH230");
+}
+
+/// The normalized form `find` compares against.
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+#[test]
+fn every_identity_resolves_and_only_known_keys_collide() {
+    use std::collections::{HashMap, HashSet};
+
+    let profiles = profile::builtin().unwrap();
+    let mut owners: HashMap<String, HashSet<&str>> = HashMap::new();
+    for profile in &profiles {
+        let mut keys = vec![profile.id.as_str(), profile.name.as_str()];
+        keys.extend(profile.aliases.iter().map(String::as_str));
+        for key in keys {
+            owners
+                .entry(normalized(key))
+                .or_default()
+                .insert(profile.id.as_str());
+        }
+    }
+
+    let mut ambiguous: Vec<&str> = profiles
+        .iter()
+        .flat_map(|profile| {
+            let mut keys = vec![profile.id.as_str(), profile.name.as_str()];
+            keys.extend(profile.aliases.iter().map(String::as_str));
+            keys
+        })
+        .filter(|key| owners[&normalized(key)].len() > 1)
+        .collect();
+    ambiguous.sort_unstable();
+    ambiguous.dedup();
+    assert_eq!(ambiguous, ["RP-F10", "TH230", "TH230+"]);
+
+    for profile in &profiles {
+        let mut keys = vec![profile.id.as_str(), profile.name.as_str()];
+        keys.extend(profile.aliases.iter().map(String::as_str));
+        for key in keys {
+            let expected = &owners[&normalized(key)];
+            match profile::find(key) {
+                Ok(found) if expected.len() == 1 => {
+                    assert_eq!(found.id, *expected.iter().next().unwrap(), "{key}");
+                }
+                Err(Error::AmbiguousProfile { candidates, .. }) if expected.len() > 1 => {
+                    let mut found = candidates;
+                    found.sort();
+                    let mut expected: Vec<&str> = expected.iter().copied().collect();
+                    expected.sort_unstable();
+                    assert_eq!(found, expected, "{key}");
+                }
+                other => panic!("{key}: expected {expected:?}, got {other:?}"),
+            }
+        }
+    }
+
+    assert_eq!(profile::find("TH230Plus").unwrap().id, "TH230Plus");
+}

@@ -27,6 +27,7 @@ fn escpos_80mm() -> Profile {
         name: "Test ESC/POS".into(),
         vendor: "Test".into(),
         notes: String::new(),
+        aliases: Vec::new(),
         protocol: Protocol::EscPos,
         media: Media {
             kind: MediaKind::Roll,

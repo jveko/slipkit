@@ -47,6 +47,7 @@ fn profile_with(
         name: "test".into(),
         vendor: "test".into(),
         notes: String::new(),
+        aliases: Vec::new(),
         protocol,
         media: Media {
             kind: MediaKind::Roll,

@@ -295,6 +295,7 @@ struct Run {
 ///     name: "Example".into(),
 ///     vendor: "Example".into(),
 ///     notes: String::new(),
+///     aliases: Vec::new(),
 ///     protocol: Protocol::EscPos,
 ///     media: Media {
 ///         kind: MediaKind::Roll,
@@ -382,6 +383,7 @@ pub fn to_ops(document: &Document, profile: &Profile, options: &Options) -> Resu
 ///     name: "Example".into(),
 ///     vendor: "Example".into(),
 ///     notes: String::new(),
+///     aliases: Vec::new(),
 ///     protocol: Protocol::EscPos,
 ///     media: Media {
 ///         kind: MediaKind::Roll,
@@ -473,6 +475,7 @@ pub struct Lowered {
 ///     name: "Example".into(),
 ///     vendor: "Example".into(),
 ///     notes: String::new(),
+///     aliases: Vec::new(),
 ///     protocol: Protocol::EscPos,
 ///     media: Media {
 ///         kind: MediaKind::Roll,
@@ -961,6 +964,7 @@ fn lower_layout(
 ///     name: "Example".into(),
 ///     vendor: "Example".into(),
 ///     notes: String::new(),
+///     aliases: Vec::new(),
 ///     protocol: Protocol::EscPos,
 ///     media: Media {
 ///         kind: MediaKind::Roll,
@@ -1707,6 +1711,7 @@ mod tests {
     use crate::protocol::Bitmap;
     use crate::raster::{BandImage, RasterError, Rasterize};
     use alloc::string::String;
+    use alloc::vec::Vec;
 
     #[test]
     fn half_row_offsets_round_up() {
@@ -1809,6 +1814,7 @@ mod tests {
             name: String::from("test"),
             vendor: String::new(),
             notes: String::new(),
+            aliases: Vec::new(),
             protocol: Protocol::EscPos,
             media: Media {
                 kind: MediaKind::Roll,

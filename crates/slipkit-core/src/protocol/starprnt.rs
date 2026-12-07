@@ -482,6 +482,7 @@ mod tests {
             name: String::from("Star test"),
             vendor: String::from("Star"),
             notes: String::new(),
+            aliases: Vec::new(),
             protocol: Protocol::StarPrnt,
             media: Media {
                 kind: MediaKind::Roll,

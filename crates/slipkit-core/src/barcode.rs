@@ -63,6 +63,7 @@ pub fn code128_set(data: &str) -> Code128Set {
 ///     name: String::from("Example"),
 ///     vendor: String::from("Example"),
 ///     notes: String::new(),
+///     aliases: Vec::new(),
 ///     protocol: Protocol::EscPos,
 ///     media: Media {
 ///         kind: MediaKind::Roll,

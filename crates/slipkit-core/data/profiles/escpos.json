@@ -5926,6 +5926,10 @@
       "vendor": "Epson"
     },
     {
+      "aliases": [
+        "TM-T88VI",
+        "TM-T88VII"
+      ],
       "caps": {
         "barcode_a": true,
         "barcode_b": true,
@@ -6206,6 +6210,9 @@
       "vendor": "Epson"
     },
     {
+      "aliases": [
+        "TM-m30II"
+      ],
       "caps": {
         "barcode_a": true,
         "barcode_b": true,

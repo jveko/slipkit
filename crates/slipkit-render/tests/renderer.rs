@@ -74,6 +74,7 @@ fn profile_with(width_dots: Option<u16>, columns: Option<u16>) -> Profile {
         name: String::from("test"),
         vendor: String::from("test"),
         notes: String::new(),
+        aliases: Vec::new(),
         protocol: Protocol::EscPos,
         media: Media {
             kind: MediaKind::Roll,

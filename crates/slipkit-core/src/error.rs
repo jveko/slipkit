@@ -1,4 +1,5 @@
 use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Errors produced while reading documents, looking up printer profiles, and
 /// producing printer output.
@@ -52,6 +53,15 @@ pub enum Error {
     /// No profile with this id exists.
     #[error("unknown printer profile `{0}`")]
     UnknownProfile(String),
+
+    /// A model name matches more than one bundled profile.
+    #[error("{}", ambiguous_message(.model, .candidates))]
+    AmbiguousProfile {
+        /// The model string as the caller wrote it.
+        model: String,
+        /// Profile ids it matches, in bundled order.
+        candidates: Vec<String>,
+    },
 }
 
 /// Formats an unsupported error, placing the node path before the kind.
@@ -60,6 +70,14 @@ fn unsupported_message(path: &Option<String>, reason: &str) -> String {
         Some(path) => alloc::format!("{path}: unsupported: {reason}"),
         None => alloc::format!("unsupported: {reason}"),
     }
+}
+
+/// Formats an ambiguous-profile error, listing every matching id.
+fn ambiguous_message(model: &str, candidates: &[String]) -> String {
+    alloc::format!(
+        "printer model `{model}` matches several profiles: {}",
+        candidates.join(", ")
+    )
 }
 
 /// Formats a render error, placing the node path before the kind.

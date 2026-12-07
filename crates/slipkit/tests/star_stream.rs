@@ -28,6 +28,7 @@ fn profile_with(compressed: bool, tear_bar: bool) -> Profile {
         name: "Star walker test".into(),
         vendor: "Star".into(),
         notes: String::new(),
+        aliases: Vec::new(),
         protocol: Protocol::StarPrnt,
         media: Media {
             kind: MediaKind::Roll,

@@ -217,6 +217,7 @@ pub struct PlacedLeaf<'a> {
     /// #     name: String::from("Demo"),
     /// #     vendor: String::new(),
     /// #     notes: String::new(),
+    /// #     aliases: Vec::new(),
     /// #     protocol: Protocol::EscPos,
     /// #     media: Media {
     /// #         kind: MediaKind::Roll,
@@ -441,6 +442,7 @@ enum Entry<'a> {
 /// #     name: String::from("Demo"),
 /// #     vendor: String::new(),
 /// #     notes: String::new(),
+/// #     aliases: Vec::new(),
 /// #     protocol: Protocol::EscPos,
 /// #     media: Media {
 /// #         kind: MediaKind::Roll,
@@ -512,6 +514,7 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
 /// #     name: String::from("Demo"),
 /// #     vendor: String::new(),
 /// #     notes: String::new(),
+/// #     aliases: Vec::new(),
 /// #     protocol: Protocol::EscPos,
 /// #     media: Media {
 /// #         kind: MediaKind::Roll,
