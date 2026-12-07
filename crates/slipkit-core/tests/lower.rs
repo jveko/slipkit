@@ -2166,6 +2166,18 @@ fn a_nested_shape_drops() {
 }
 
 #[test]
+fn a_code_in_an_inner_row_drops_for_a_sibling_of_the_outer_row() {
+    // The overflowing text is a child of the outer row, not the code's
+    // nearest row, so every row ancestor must be checked.
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
+        {"type":"row","children":[
+            {"type":"barcode","kind":"code128","data":"ABC-123"},
+            {"type":"text","content":"x"}]},
+        {"type":"text","content":"56.000"}]}}"#;
+    assert_eq!(modules_on("POS-5890", json, RenderMode::Auto), [2]);
+}
+
+#[test]
 fn a_code_alignment_box_stays() {
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"spacer","style":{"width":100}},

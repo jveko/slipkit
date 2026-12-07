@@ -131,6 +131,13 @@ fn a_foreign_c_pair_above_99_stops_expansion() {
 }
 
 #[test]
+fn a_foreign_c_code_word_at_99_expands_and_100_stops() {
+    let bytes = [0x1D, 0x6B, 73, 5, b'{', b'C', 0, 99, 100];
+    let ops = decode(&bytes, &tm_t88v());
+    assert!(matches!(&ops[..], [Op::Barcode { data, .. }] if data == "0099d"));
+}
+
+#[test]
 fn a_foreign_c_odd_trailing_code_word_expands() {
     let bytes = [0x1D, 0x6B, 73, 5, b'{', b'C', 12, 34, 5];
     let ops = decode(&bytes, &tm_t88v());
