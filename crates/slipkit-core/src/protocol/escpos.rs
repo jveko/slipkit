@@ -137,14 +137,18 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 module,
             } => barcode(&mut out, *kind, data, *height, *hri, *module, profile)?,
             Op::Cut(mode) => {
-                let (supported, code) = match mode {
-                    CutMode::Full => (profile.caps.cut_full, 0),
-                    CutMode::Partial => (profile.caps.cut_partial, 1),
+                let (supported, code, feed_code) = match mode {
+                    CutMode::Full => (profile.caps.cut_full, 0, 65),
+                    CutMode::Partial => (profile.caps.cut_partial, 1, 66),
                 };
                 if !supported {
                     return Err(unsupported(format!("{mode:?} cut on {}", profile.id)));
                 }
-                out.extend([GS, b'V', code]);
+                if profile.caps.cut_feeds_to_cutter {
+                    out.extend([GS, b'V', feed_code, 0]);
+                } else {
+                    out.extend([GS, b'V', code]);
+                }
             }
             Op::TearOff => {
                 return Err(unsupported(format!("tear bar feed on {}", profile.id)));
@@ -846,7 +850,10 @@ mod tests {
             bytes(&[Op::LineFeed, Op::FeedLines(3), Op::FeedDots(30)]),
             [0x0A, 0x1B, 0x64, 3, 0x1B, 0x4A, 30]
         );
-        assert_eq!(bytes(&[Op::Cut(CutMode::Partial)]), [0x1D, 0x56, 1]);
+        assert_eq!(
+            bytes(&[Op::Cut(CutMode::Partial)]),
+            [0x1D, 0x56, 0x42, 0x00]
+        );
         assert_eq!(
             bytes(&[Op::Drawer {
                 pin: 5,
@@ -854,6 +861,25 @@ mod tests {
                 off_ms: 500
             }]),
             [0x1B, 0x70, 1, 50, 250]
+        );
+    }
+
+    #[test]
+    fn a_cut_feeds_to_the_cutter_when_the_profile_says_so() {
+        let mut profile = tm_t88v();
+        profile.caps.cut_feeds_to_cutter = false;
+        assert_eq!(
+            encode(&[Op::Cut(CutMode::Partial)], &profile).unwrap(),
+            [0x1D, 0x56, 1]
+        );
+        profile.caps.cut_feeds_to_cutter = true;
+        assert_eq!(
+            encode(&[Op::Cut(CutMode::Full)], &profile).unwrap(),
+            [0x1D, 0x56, 0x41, 0x00]
+        );
+        assert_eq!(
+            encode(&[Op::Cut(CutMode::Partial)], &profile).unwrap(),
+            [0x1D, 0x56, 0x42, 0x00]
         );
     }
 

@@ -148,6 +148,10 @@ pub struct Capabilities {
     pub cut_full: bool,
     /// Partial paper cut.
     pub cut_partial: bool,
+    /// The cut command feeds the paper to the cutter before cutting (ESC/POS
+    /// `GS V` function B). Set only from a model-specific command reference.
+    #[serde(default)]
+    pub cut_feeds_to_cutter: bool,
     /// Cash drawer pulse via the standard command.
     pub pulse_standard: bool,
     /// Cash drawer pulse via the BEL character.
@@ -187,6 +191,7 @@ impl Default for Capabilities {
             pdf417: false,
             cut_full: false,
             cut_partial: false,
+            cut_feeds_to_cutter: false,
             pulse_standard: false,
             pulse_bel: false,
             star_commands: false,
@@ -353,15 +358,6 @@ impl Profile {
             Protocol::StarPrnt => matches!(hri, Hri::None | Hri::Below),
             Protocol::EscPos => true,
         }
-    }
-
-    /// Returns whether the protocol needs a feed before cutting.
-    ///
-    /// ESC/POS cuts at the current position, so lowering feeds three lines to
-    /// clear the last printed row. StarPRNT feeds to its cutting position in
-    /// the cut command.
-    pub(crate) fn cut_needs_feed_lines(&self) -> bool {
-        !matches!(self.protocol, Protocol::StarPrnt)
     }
 
     /// Returns the printer's default line advance in dots.

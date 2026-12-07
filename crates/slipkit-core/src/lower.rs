@@ -90,6 +90,15 @@ pub enum RenderMode {
 pub struct Options {
     /// How each band becomes printer commands.
     pub mode: RenderMode,
+    /// Blank lines printed before a cut.
+    ///
+    /// When unset, a profile whose cut command feeds to the cutter prints none,
+    /// and an ESC/POS profile whose cut command cuts at the current position
+    /// prints three. StarPRNT ignores this field because its cut command feeds
+    /// to the cutter itself. A set value always prints that many lines before a
+    /// cut that reaches a cutter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_feed_lines: Option<u8>,
 }
 
 impl Options {
@@ -554,7 +563,7 @@ pub fn lower(
         match lower_layout(
             document,
             profile,
-            mode,
+            options,
             rasterizer,
             draw_profile,
             (&run.layout, &paths),
@@ -727,7 +736,7 @@ fn collect_rows(
 fn lower_layout(
     document: &Document,
     profile: &Profile,
-    mode: RenderMode,
+    options: &Options,
     rasterizer: Option<&dyn Rasterize>,
     draw_profile: &Profile,
     layout_paths: (&layout::Layout<'_>, &BTreeMap<*const Node, String>),
@@ -757,7 +766,7 @@ fn lower_layout(
     // reported. A profile without raster graphics is rejected here, after the
     // height check, matching the per-band gate.
     if rasterizer.is_some() {
-        if mode == RenderMode::Raster
+        if options.mode == RenderMode::Raster
             && !profile.caps.bit_image_raster
             && laid.leaves.iter().any(|placed| is_content(placed.node))
         {
@@ -790,7 +799,7 @@ fn lower_layout(
             Emission::Band(band) => {
                 let bottom = band.bottom;
                 let (advance, drawn) = match rasterizer {
-                    Some(rasterizer) if mode == RenderMode::Raster => {
+                    Some(rasterizer) if options.mode == RenderMode::Raster => {
                         let drawn = crate::raster::emit_band(
                             &mut ops,
                             &crate::raster::BandJob {
@@ -827,7 +836,7 @@ fn lower_layout(
                             }
                             Err(NativeError::Fatal(error)) => return Err(error.into()),
                             Err(NativeError::Fallback { leaf, reason }) => match rasterizer {
-                                Some(rasterizer) if mode != RenderMode::Native => {
+                                Some(rasterizer) if options.mode != RenderMode::Native => {
                                     let drawn = crate::raster::emit_band(
                                         &mut ops,
                                         &crate::raster::BandJob {
@@ -850,7 +859,7 @@ fn lower_layout(
                                     // A native mode rejection is not layout
                                     // geometry, so reduced clear space cannot
                                     // turn it into printed output.
-                                    return Err(if mode == RenderMode::Native {
+                                    return Err(if options.mode == RenderMode::Native {
                                         PassError {
                                             error,
                                             retry: false,
@@ -900,9 +909,12 @@ fn lower_layout(
                     }
                     Node::Cut(node) => {
                         restore_spacing(&mut ops, &mut state);
-                        if let Some(kind) =
-                            cut(&mut ops, node.mode.unwrap_or(CutMode::Partial), profile)
-                        {
+                        if let Some(kind) = cut(
+                            &mut ops,
+                            node.mode.unwrap_or(CutMode::Partial),
+                            profile,
+                            options,
+                        ) {
                             report.substitutions.push(Substitution {
                                 node: recorded_path(paths, laid.leaves[index].node),
                                 kind,
@@ -1649,7 +1661,12 @@ fn feed_dots(ops: &mut Vec<Op>, mut dots: u32) {
 ///
 /// Returns the substitution when the printed cut differs from the requested
 /// one.
-fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) -> Option<SubstitutionKind> {
+fn cut(
+    ops: &mut Vec<Op>,
+    requested: CutMode,
+    profile: &Profile,
+    options: &Options,
+) -> Option<SubstitutionKind> {
     let supported = |mode: CutMode| match mode {
         CutMode::Full => profile.caps.cut_full,
         CutMode::Partial => profile.caps.cut_partial,
@@ -1666,8 +1683,14 @@ fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) -> Option<Subst
 
     match chosen {
         Some(mode) => {
-            if profile.cut_needs_feed_lines() {
-                ops.push(Op::FeedLines(3));
+            let feed = match profile.protocol {
+                Protocol::StarPrnt => None,
+                Protocol::EscPos => options
+                    .cut_feed_lines
+                    .or_else(|| (!profile.caps.cut_feeds_to_cutter).then_some(3)),
+            };
+            if let Some(lines) = feed.filter(|lines| *lines > 0) {
+                ops.push(Op::FeedLines(lines));
             }
             ops.push(Op::Cut(mode));
             (mode != requested).then_some(SubstitutionKind::CutMode {

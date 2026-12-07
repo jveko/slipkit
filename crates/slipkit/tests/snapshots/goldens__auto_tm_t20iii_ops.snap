@@ -36,5 +36,4 @@ FeedDots(32)
 Barcode { kind: Code128, data: "ABC", height: 80, hri: Below, module: 3 }
 LineSpacingDefault
 FeedLines(2)
-FeedLines(3)
 Cut(Partial)

@@ -202,6 +202,73 @@ fn builtin_capabilities_use_the_serde_defaults() {
     assert_eq!(caps.max_qr_version, 40);
     assert!(!caps.tear_bar);
     assert!(!caps.raster_compressed);
+    assert!(!caps.cut_feeds_to_cutter);
+}
+
+#[test]
+fn a_generic_profile_does_not_feed_to_the_cutter() {
+    assert!(
+        !profile::generic(576, Protocol::EscPos)
+            .unwrap()
+            .caps
+            .cut_feeds_to_cutter
+    );
+}
+
+#[test]
+fn only_the_sourced_profiles_feed_to_the_cutter() {
+    let expected: std::collections::BTreeSet<&str> = [
+        "TM-L90",
+        "TM-P80",
+        "TM-P80-42col",
+        "TM-T20II",
+        "TM-T20II-42col",
+        "TM-T20III",
+        "TM-T70",
+        "TM-T70-SA",
+        "TM-T70II",
+        "TM-T70II-CH",
+        "TM-T70II-CH-58mm",
+        "TM-T70II-SA",
+        "TM-T88II",
+        "TM-T88III",
+        "TM-T88IV",
+        "TM-T88IV-SA",
+        "TM-T88V",
+        "TM-U220B",
+        "TM-m30III",
+        "CT-S651",
+        "TSP600",
+        "TSP800",
+        "TUP500",
+        "RP-F10-58mm",
+        "RP-F10-80mm",
+        "T-1",
+        "TH230",
+        "TH230Plus",
+        "ITPP047",
+    ]
+    .into_iter()
+    .collect();
+    let actual: std::collections::BTreeSet<&str> = profile::builtin()
+        .unwrap()
+        .iter()
+        .filter(|p| p.caps.cut_feeds_to_cutter)
+        .map(|p| p.id.as_str())
+        .collect();
+    assert_eq!(actual, expected);
+    for id in [
+        "default",
+        "safe",
+        "generic-58mm",
+        "generic-80mm",
+        "SRP-S300",
+    ] {
+        assert!(
+            !profile::by_id(id).unwrap().caps.cut_feeds_to_cutter,
+            "{id}"
+        );
+    }
 }
 
 #[test]

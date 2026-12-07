@@ -324,7 +324,8 @@ impl<'a> Encoder<'a> {
     /// decoded back into operations, and the operations are drawn into a
     /// one-bit PNG. The configured mode decides the bytes and the painter
     /// decides both steps. Paper is white and printed dots are black. Nothing
-    /// is sent to a printer.
+    /// is sent to a printer. A function-B receipt's preview ends at the last
+    /// printed line; the printer's own feed to the cutter is not drawn.
     ///
     /// # Errors
     ///

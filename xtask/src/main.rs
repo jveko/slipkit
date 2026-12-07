@@ -19,6 +19,40 @@ const CELL_WIDTH_EXCEPTIONS: [&str; 2] = ["NT-80-V-UL", "TSP800"];
 /// Models with a partial cutter only. Upstream lists a full cut for them.
 const PARTIAL_ONLY: [&str; 3] = ["TM-T88II", "TM-T88III", "ITPP047"];
 
+/// Models whose cut command feeds the paper to the cutter (ESC/POS `GS V`
+/// function B), from a model-specific command reference.
+const FUNCTION_B: [&str; 29] = [
+    "TM-L90",
+    "TM-P80",
+    "TM-P80-42col",
+    "TM-T20II",
+    "TM-T20II-42col",
+    "TM-T20III",
+    "TM-T70",
+    "TM-T70-SA",
+    "TM-T70II",
+    "TM-T70II-CH",
+    "TM-T70II-CH-58mm",
+    "TM-T70II-SA",
+    "TM-T88II",
+    "TM-T88III",
+    "TM-T88IV",
+    "TM-T88IV-SA",
+    "TM-T88V",
+    "TM-U220B",
+    "TM-m30III",
+    "CT-S651",
+    "TSP600",
+    "TSP800",
+    "TUP500",
+    "RP-F10-58mm",
+    "RP-F10-80mm",
+    "T-1",
+    "TH230",
+    "TH230Plus",
+    "ITPP047",
+];
+
 /// Model names that resolve to another bundled profile.
 ///
 /// Epson TM-T88VI Technical Reference Guide Rev. M and TM-T88VII Technical
@@ -190,6 +224,9 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
     });
     if PARTIAL_ONLY.contains(&id) {
         profile["caps"]["cut_full"] = json!(false);
+    }
+    if FUNCTION_B.contains(&id) {
+        profile["caps"]["cut_feeds_to_cutter"] = json!(true);
     }
     let notes = text("notes");
     if !notes.is_empty() {

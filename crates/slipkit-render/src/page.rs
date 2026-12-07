@@ -15,6 +15,8 @@
 //!   space around them.
 //! - Human-readable barcode text uses font A at normal size.
 //! - A cut draws a dashed marker and advances eight dots, for both cut modes.
+//!   A function-B receipt's preview ends at the last printed line; the
+//!   printer's own feed to the cutter is not drawn.
 //! - Text pending before a graphic prints on its own line, then the graphic
 //!   starts below it.
 //! - Raster images honor the current alignment.

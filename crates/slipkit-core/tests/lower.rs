@@ -222,7 +222,6 @@ fn controls_are_emitted_once_and_gaps_are_chunked() {
             Op::FeedDots(255),
             Op::FeedDots(90),
             Op::FeedLines(2),
-            Op::FeedLines(3),
             Op::Cut(CutMode::Partial),
             Op::Drawer {
                 pin: 5,
@@ -363,6 +362,106 @@ fn a_star_cut_without_a_tear_bar_only_feeds() {
         )
         .unwrap(),
         expected
+    );
+}
+
+#[test]
+fn a_function_b_profile_prints_no_default_feed() {
+    let doc = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"Hi"},{"type":"cut","mode":"partial"}]}}"#,
+    );
+    let ops = to_ops(&doc, &tm_t88v(), &Options::default()).unwrap();
+    assert!(!ops.iter().any(|op| matches!(op, Op::FeedLines(3))));
+    assert!(ops.contains(&Op::Cut(CutMode::Partial)));
+}
+
+#[test]
+fn cut_feed_lines_adds_lines_on_a_function_b_profile() {
+    let doc = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let mut options = Options::default();
+    options.cut_feed_lines = Some(2);
+    let ops = to_ops(&doc, &tm_t88v(), &options).unwrap();
+    assert!(ops.contains(&Op::FeedLines(2)));
+}
+
+#[test]
+fn a_function_a_profile_keeps_three_lines_and_honours_the_option() {
+    let profile = profile_with(
+        Capabilities {
+            cut_partial: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let doc = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    assert!(
+        to_ops(&doc, &profile, &Options::default())
+            .unwrap()
+            .contains(&Op::FeedLines(3))
+    );
+    let mut options = Options::default();
+    options.cut_feed_lines = Some(1);
+    assert!(
+        to_ops(&doc, &profile, &options)
+            .unwrap()
+            .contains(&Op::FeedLines(1))
+    );
+    options.cut_feed_lines = Some(0);
+    assert!(
+        !to_ops(&doc, &profile, &options)
+            .unwrap()
+            .iter()
+            .any(|op| matches!(op, Op::FeedLines(_)))
+    );
+}
+
+#[test]
+fn star_ignores_the_cut_feed_option() {
+    let mut options = Options::default();
+    options.cut_feed_lines = Some(2);
+    let doc = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let ops = to_ops(&doc, &star_profile(), &options).unwrap();
+    assert!(!ops.iter().any(|op| matches!(op, Op::FeedLines(2))));
+    assert!(ops.contains(&Op::Cut(CutMode::Partial)));
+}
+
+#[test]
+fn a_tear_off_ignores_the_cut_feed_option() {
+    let mut profile = star_profile();
+    profile.caps.cut_full = false;
+    profile.caps.cut_partial = false;
+    profile.caps.tear_bar = true;
+    let mut options = Options::default();
+    options.cut_feed_lines = Some(2);
+    let doc = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let ops = to_ops(&doc, &profile, &options).unwrap();
+    assert!(ops.contains(&Op::TearOff));
+    assert!(!ops.iter().any(|op| matches!(op, Op::FeedLines(2))));
+}
+
+#[test]
+fn a_cutterless_profile_keeps_the_four_line_feed() {
+    let profile = profile_with(
+        Capabilities::default(),
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let mut options = Options::default();
+    options.cut_feed_lines = Some(2);
+    let doc = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let lowered = slipkit_core::lower(&doc, &profile, &options, None).unwrap();
+    assert!(lowered.ops.contains(&Op::FeedLines(4)));
+    assert!(!lowered.ops.contains(&Op::Cut(CutMode::Partial)));
+    assert!(
+        lowered
+            .report
+            .substitutions
+            .iter()
+            .any(|s| matches!(s.kind, SubstitutionKind::CutAsFeed { lines: 4 }))
     );
 }
 
@@ -2376,7 +2475,6 @@ fn receipt_fixture_lowers_to_the_hand_derived_operations() {
             },
             Op::LineSpacingDefault,
             Op::FeedLines(2),
-            Op::FeedLines(3),
             Op::Cut(CutMode::Partial),
             Op::Drawer {
                 pin: 2,

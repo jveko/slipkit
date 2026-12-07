@@ -142,7 +142,8 @@ pub enum Op {
     /// Cuts the paper.
     ///
     /// StarPRNT feeds the paper to the printer's cutting position first.
-    /// ESC/POS cuts at the current position.
+    /// An ESC/POS profile whose cut command feeds to the cutter cuts after
+    /// that feed; the other ESC/POS profiles cut at the current position.
     ///
     /// The encoder returns [`Error::Unsupported`] when the profile does not
     /// report the requested mode. Lowering falls back to the other reported
