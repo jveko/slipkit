@@ -3417,6 +3417,16 @@ fn from_json_accepts_only_an_object() {
 }
 
 #[test]
+fn a_non_object_options_input_names_the_expected_object() {
+    let error = Options::from_json("[]").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "invalid JSON: invalid type: a value that is not a JSON object, \
+         expected a JSON object of options"
+    );
+}
+
+#[test]
 fn native_mode_names_the_same_culprit_with_and_without_a_rasterizer() {
     let marker = Marker::new();
     for (json, expected) in FALLBACK_CASES {
