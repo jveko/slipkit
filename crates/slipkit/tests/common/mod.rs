@@ -349,7 +349,7 @@ fn star_ranges(bytes: &[u8]) -> Vec<(usize, usize, Vec<u8>)> {
     const COMPRESSED: [u8; 3] = [0x1B, 0x1D, b'X'];
     let mut ranges = Vec::new();
     let mut at = 0;
-    while at + 4 <= bytes.len() {
+    while at + 3 <= bytes.len() {
         let header_len = if bytes[at..at + 3] == RAW {
             9
         } else if bytes[at..at + 3] == COMPRESSED {
