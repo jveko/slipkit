@@ -241,6 +241,7 @@ fn walker_rejects_invalid_streams() {
         ("bad drawer device", vec![0x1b, 0x07, 1, 1, 0x20]),
         ("ESC i over the cap", vec![0x1b, b'i', 6, 0]),
         ("ESC R outside the defined set", vec![0x1b, b'R', 15]),
+        ("out-of-profile code page", vec![0x1b, 0x1d, b't', 9]),
         (
             "ESC GS y S 0 model 1",
             vec![0x1b, 0x1d, b'y', b'S', b'0', 1],
@@ -269,11 +270,77 @@ fn walker_rejects_invalid_streams() {
         ),
         (
             "compressed raster length mismatch",
-            vec![0x1b, 0x1d, b'X', 1, 1, 0, 4, 0, 2, 0, 0, 0, 0, 0xfd],
+            vec![0x1b, 0x1d, b'X', 1, 1, 0, 4, 0, 2, 0, 0, 0, 0, 0x00, 0x00],
         ),
+        ("ESC d above the defined set", vec![0x1b, b'd', 4]),
+        ("ESC BEL n1 below one", vec![0x1b, 0x07, 0, 1, 0x07]),
+        ("ESC a above 127", vec![0x1b, b'a', 0x80]),
+        ("ESC GS S x above 128", {
+            let mut b = vec![0x1b, 0x1d, b'S', 1, 129, 0, 1, 0, 0];
+            b.extend(std::iter::repeat_n(0u8, 129));
+            b
+        }),
+        ("ESC GS X y above 800", {
+            let mut packed = Vec::new();
+            for _ in 0..6 {
+                packed.extend([0x81, 0x00]);
+            }
+            packed.push(32);
+            packed.extend(std::iter::repeat_n(0u8, 33));
+            let mut b = vec![0x1b, 0x1d, b'X', 1, 1, 0, 0x21, 0x03];
+            b.extend((packed.len() as u32).to_le_bytes());
+            b.push(0);
+            b.extend(packed);
+            b
+        }),
+        ("QR print after ESC @", {
+            let mut b = vec![0x1b, 0x1d, b'y', b'S', b'1', 1];
+            b.extend([0x1b, 0x1d, b'y', b'S', b'2', 3]);
+            b.extend([0x1b, 0x1d, b'y', b'D', b'2', 1, 3, 1, 0]);
+            b.push(b'A');
+            b.extend([0x1b, b'@']);
+            b.extend([0x1b, 0x1d, b'y', b'P']);
+            b
+        }),
         ("stray DEL", vec![0x7f]),
     ];
     for (name, bytes) in bad {
         assert!(walk(&bytes, &profile).is_err(), "{name} must be rejected");
     }
+    let mut sml = profile.clone();
+    sml.id = "SM-L200".into();
+    let mut tall = vec![0x1b, 0x1d, b'S', 1, 1, 0, 0x81, 0x0c, 0];
+    tall.extend(std::iter::repeat_n(0u8, 3201));
+    assert!(
+        walk(&tall, &sml).is_err(),
+        "the SM-L200 3200-row limit must reject 3201 rows"
+    );
+}
+
+#[test]
+fn walker_enforces_the_qr_profile_limits() {
+    let profile = profile_with(false, false);
+    let bytes = encode(
+        &[Op::Qr {
+            data: "ABCDEFGHIJKLMNOPQRST".into(),
+            module: 6,
+            ecc: Ecc::M,
+        }],
+        &profile,
+    )
+    .expect("a version 2 symbol encodes");
+    let mut capped = profile.clone();
+    capped.caps.max_qr_version = 1;
+    assert!(
+        walk(&bytes, &capped).is_err(),
+        "a version 2 symbol must exceed the version cap"
+    );
+
+    let mut oversized = vec![0x1b, 0x1d, b'y', b'D', b'2', 1, 3, 0xb1, 0x1b];
+    oversized.extend(std::iter::repeat_n(b'A', 7089));
+    oversized.extend([0x1b, 0x1d, b'y', b'P']);
+    assert!(
+        walk(&oversized, &profile).is_err(),
+        "7089 bytes must exceed every capacity"
+    );
 }
