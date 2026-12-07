@@ -7,8 +7,9 @@ use rxing::BarcodeFormat;
 use slipkit_core::layout::layout;
 use slipkit_core::model::{Barcode, BarcodeKind, Container, Document, Ecc, Hri, Node, Qr, Style};
 use slipkit_core::profile::{Profile, by_id};
-use slipkit_core::protocol::Bitmap;
-use slipkit_render::{BarcodeSpec, Error, Painter, Point, Size};
+use slipkit_core::protocol::{Bitmap, Op};
+use slipkit_core::{RenderMode, to_ops_with};
+use slipkit_render::{BarcodeSpec, Error, Painter, Point, Rasterizer, Size};
 
 use crate::common::{art, scan_bitmap};
 
@@ -30,6 +31,7 @@ fn qr_bitmap(painter: &Painter, data: &str, module: u8, ecc: Ecc) -> (Bitmap, Si
 
 fn barcode_bitmap(
     painter: &Painter,
+    profile: &Profile,
     kind: BarcodeKind,
     data: &str,
     hri: Hri,
@@ -41,7 +43,7 @@ fn barcode_bitmap(
         hri,
     };
     let mut bitmap = Bitmap::new(640, 260).unwrap();
-    let size = painter.draw_barcode(&mut bitmap, &spec, &profile(), Point { x: 32, y: 32 })?;
+    let size = painter.draw_barcode(&mut bitmap, &spec, profile, Point { x: 32, y: 32 })?;
     Ok((bitmap, size))
 }
 
@@ -58,7 +60,7 @@ fn barcode_format(kind: BarcodeKind) -> BarcodeFormat {
 }
 
 /// The width that layout gives a barcode node.
-fn layout_width(kind: BarcodeKind, data: &str) -> u32 {
+fn layout_width(profile: &Profile, kind: BarcodeKind, data: &str) -> u32 {
     let document = Document::new(Node::Column(Container {
         style: Style::default(),
         children: vec![Node::Barcode(Barcode {
@@ -69,7 +71,24 @@ fn layout_width(kind: BarcodeKind, data: &str) -> u32 {
             style: Style::default(),
         })],
     }));
-    u32::from(layout(&document, &profile()).leaves[0].width)
+    u32::from(layout(&document, profile).leaves[0].width)
+}
+
+/// The ink width of the raster bitmaps in an op list.
+fn raster_ink_width(ops: &[Op]) -> u16 {
+    let mut first = u16::MAX;
+    let mut last = 0u16;
+    for op in ops {
+        let Op::Raster(bitmap) = op else { continue };
+        for x in 0..bitmap.width() {
+            if (0..bitmap.height()).any(|y| bitmap.get(x, y)) {
+                first = first.min(x);
+                last = last.max(x);
+            }
+        }
+    }
+    assert_ne!(first, u16::MAX, "the raster holds ink");
+    last + 1 - first
 }
 
 /// The side that layout gives a QR node.
@@ -147,7 +166,7 @@ fn every_symbology_scans_back() {
         (BarcodeKind::Itf, "123456"),
     ];
     for (kind, data) in cases {
-        let (bitmap, size) = barcode_bitmap(&painter, kind, data, Hri::None).unwrap();
+        let (bitmap, size) = barcode_bitmap(&painter, &profile(), kind, data, Hri::None).unwrap();
         assert_eq!(size.height, 80);
         if data == "12345678" {
             assert_eq!(size.width, 237);
@@ -173,12 +192,113 @@ fn drawn_width_equals_the_layout_box() {
         (BarcodeKind::Itf, "123456"),
     ];
     for (kind, data) in cases {
-        let (_, size) = barcode_bitmap(&painter, kind, data, Hri::None).unwrap();
-        assert_eq!(size.width, layout_width(kind, data), "{kind:?} {data}");
+        let (_, size) = barcode_bitmap(&painter, &profile(), kind, data, Hri::None).unwrap();
+        assert_eq!(
+            size.width,
+            layout_width(&profile(), kind, data),
+            "{kind:?} {data}"
+        );
         if data == "12345678" {
             assert_eq!(size.width / 3, 79);
         }
     }
+}
+
+#[test]
+fn code39_and_itf_draw_the_protocol_wide_element() {
+    let painter = painter();
+    let cases = [
+        ("TM-T20III", 177u32, 126u32, 176u32),
+        ("TSP600", 189, 135, 189),
+        ("TSP100IV", 189, 135, 189),
+    ];
+    for (id, code39_width, itf_width, long_itf_width) in cases {
+        let profile = by_id(id).unwrap();
+        for (kind, data, width) in [
+            (BarcodeKind::Code39, "AB", code39_width),
+            (BarcodeKind::Itf, "1234", itf_width),
+        ] {
+            let (_, size) = barcode_bitmap(&painter, &profile, kind, data, Hri::None).unwrap();
+            assert_eq!(size.width, width, "{id} {kind:?} drawn width");
+            assert_eq!(
+                size.width,
+                layout_width(&profile, kind, data),
+                "{id} {kind:?} layout width"
+            );
+        }
+
+        let (code39, code39_size) =
+            barcode_bitmap(&painter, &profile, BarcodeKind::Code39, "AB", Hri::None).unwrap();
+        assert_eq!(
+            scan_bitmap(&code39, &[BarcodeFormat::CODE_39]).unwrap(),
+            "AB",
+            "{id} Code39"
+        );
+        assert_eq!(code39_size.width, code39_width, "{id} Code39");
+
+        // The ITF reader accepts six digits by default, so this case scans.
+        let (itf, itf_size) =
+            barcode_bitmap(&painter, &profile, BarcodeKind::Itf, "123456", Hri::None).unwrap();
+        assert_eq!(
+            scan_bitmap(&itf, &[BarcodeFormat::ITF]).unwrap(),
+            "123456",
+            "{id} Itf"
+        );
+        assert_eq!(itf_size.width, long_itf_width, "{id} Itf");
+    }
+}
+
+#[test]
+fn star_raster_uses_the_epson_wide_element() {
+    let painter = painter();
+    let profile = by_id("TSP600").unwrap();
+    let cases = [
+        ("code39", "AB", BarcodeKind::Code39, 177u16, 189u32),
+        ("itf", "1234", BarcodeKind::Itf, 126, 135),
+    ];
+    for (name, data, kind, raster_width, native_width) in cases {
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"barcode","kind":"{name}","data":"{data}","hri":"none"}}}}"#
+        );
+        let document = Document::from_json(&json).unwrap();
+        let ops = to_ops_with(
+            &document,
+            &profile,
+            RenderMode::Raster,
+            &Rasterizer::new(&painter),
+        )
+        .unwrap();
+        assert_eq!(raster_ink_width(&ops), raster_width, "{kind:?} raster");
+        assert_eq!(
+            layout_width(&profile, kind, data),
+            native_width,
+            "{kind:?} native"
+        );
+    }
+}
+
+#[test]
+fn a_centered_code39_page_uses_its_printed_width() {
+    use slipkit_core::model::TextAlign;
+    use slipkit_render::render;
+
+    let profile = by_id("TM-T20III").unwrap();
+    let ops = [
+        Op::Init,
+        Op::Align(TextAlign::Center),
+        Op::Barcode {
+            kind: BarcodeKind::Code39,
+            data: String::from("AB"),
+            height: 80,
+            hri: Hri::None,
+        },
+        Op::LineFeed,
+    ];
+    let page = render(&ops, &profile).unwrap();
+    let first = (0..page.width())
+        .find(|&x| (0..page.height()).any(|y| page.get(x, y)))
+        .unwrap();
+    assert_eq!(first, (576 - 177) / 2);
 }
 
 #[test]
@@ -187,17 +307,23 @@ fn code39_rejects_outside_its_alphabet() {
     for data in ["abc", "a{b}", "*", "*ABC", "", "**"] {
         assert!(
             matches!(
-                barcode_bitmap(&painter, BarcodeKind::Code39, data, Hri::None),
+                barcode_bitmap(&painter, &profile(), BarcodeKind::Code39, data, Hri::None),
                 Err(Error::Symbol(_))
             ),
             "{data:?}"
         );
     }
 
-    let (delimited, delimited_size) =
-        barcode_bitmap(&painter, BarcodeKind::Code39, "*ABC*", Hri::None).unwrap();
+    let (delimited, delimited_size) = barcode_bitmap(
+        &painter,
+        &profile(),
+        BarcodeKind::Code39,
+        "*ABC*",
+        Hri::None,
+    )
+    .unwrap();
     let (plain, plain_size) =
-        barcode_bitmap(&painter, BarcodeKind::Code39, "ABC", Hri::None).unwrap();
+        barcode_bitmap(&painter, &profile(), BarcodeKind::Code39, "ABC", Hri::None).unwrap();
     assert_eq!(delimited_size, plain_size);
     assert_eq!(art(&delimited), art(&plain));
 }
@@ -206,7 +332,7 @@ fn code39_rejects_outside_its_alphabet() {
 fn hri_rows_add_height() {
     let painter = painter();
     let heights = [Hri::None, Hri::Below, Hri::Both].map(|hri| {
-        barcode_bitmap(&painter, BarcodeKind::Code128, "ABC-123", hri)
+        barcode_bitmap(&painter, &profile(), BarcodeKind::Code128, "ABC-123", hri)
             .unwrap()
             .1
             .height
@@ -223,6 +349,8 @@ fn bad_payloads_and_heights_are_errors() {
     for (kind, data) in [
         (BarcodeKind::Ean13, "5901234123450"),
         (BarcodeKind::Itf, "12345"),
+        (BarcodeKind::Itf, "12x4"),
+        (BarcodeKind::Itf, ""),
         (BarcodeKind::Code128, "é"),
     ] {
         let spec = BarcodeSpec {

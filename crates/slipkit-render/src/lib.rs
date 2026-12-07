@@ -18,14 +18,15 @@
 //!
 //! # Preview fidelity
 //!
-//! The page renderer produces a print, not a screenshot. It draws barcode
-//! modules three dots wide, puts no quiet zone around symbols, and sets
-//! human-readable barcode text in font A. A cut becomes a dashed marker
-//! followed by eight dots of paper. Text pending before a graphic prints on
-//! its own line, and raster images honor the current alignment. A line feeds
-//! at least the tallest character height, so taller characters keep their full
-//! height, and mixed sizes on one line share a baseline. Text still pending
-//! when the operations end is dropped.
+//! The page renderer produces a print, not a screenshot. It draws EAN, UPC and
+//! Code 128 modules three dots wide, draws Code 39 and ITF with a three-dot
+//! narrow element and the profile's wide element, puts no quiet zone around
+//! symbols, and sets human-readable barcode text in font A. A cut becomes a
+//! dashed marker followed by eight dots of paper. Text pending before a
+//! graphic prints on its own line, and raster images honor the current
+//! alignment. A line feeds at least the tallest character height, so taller
+//! characters keep their full height, and mixed sizes on one line share a
+//! baseline. Text still pending when the operations end is dropped.
 //!
 //! Several foreign-stream limitations remain: a Code 128 stream that switches
 //! sets with `{A` draws the switch as literal set B data; a foreign `{B`

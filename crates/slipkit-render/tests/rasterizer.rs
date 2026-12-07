@@ -1361,6 +1361,35 @@ fn every_barcode_symbology_scans_back() {
 }
 
 #[test]
+fn a_code39_part_is_177_dots_wide() {
+    let painter = painter();
+    let profile = profile();
+    let parts = [BandPart::Barcode {
+        kind: BarcodeKind::Code39,
+        data: "AB",
+        bar_height: 80,
+        hri: Hri::None,
+        x: 8,
+        y: 8,
+        width: 177,
+        height: 80,
+    }];
+    let band = BandImage::new(256, 96, &parts);
+    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+    let first = first_ink_column(&bitmap).unwrap();
+    let last = (0..bitmap.width())
+        .rev()
+        .find(|&x| (0..bitmap.height()).any(|y| bitmap.get(x, y)))
+        .unwrap();
+    assert_eq!((first, last), (8, 8 + 177 - 1));
+    let symbol = crop(&bitmap, 8, 8, 177, 80);
+    assert_eq!(
+        scan_bitmap(&symbol, &[BarcodeFormat::CODE_39]).unwrap(),
+        "AB"
+    );
+}
+
+#[test]
 fn a_barcode_part_equals_a_direct_draw_at_its_origin() {
     let painter = painter();
     let profile = profile();

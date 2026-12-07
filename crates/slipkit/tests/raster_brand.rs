@@ -225,6 +225,18 @@ fn documents() -> Vec<String> {
 }
 
 #[test]
+fn raster_code39_and_itf_match_between_the_brands() {
+    let painter = Painter::new().expect("the bundled font loads");
+    for json in [
+        r#"{"schema":1,"root":{"type":"barcode","kind":"code39","data":"AB"}}"#,
+        r#"{"schema":1,"root":{"type":"barcode","kind":"itf","data":"1234"}}"#,
+    ] {
+        let document = document(json);
+        assert_same_raster(&document, &painter, &tm_t20iii(), &tsp600());
+    }
+}
+
+#[test]
 fn raster_mode_matches_on_the_document_table() {
     let painter = fallback_painter();
     let pairs = [(tm_t20iii(), tsp600()), (tm_t20iii(), tm_p80())];

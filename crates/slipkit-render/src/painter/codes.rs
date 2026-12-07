@@ -2,7 +2,7 @@
 
 use rxing::common::BitMatrix;
 use rxing::{BarcodeFormat, EncodeHintValue, EncodeHints, MultiFormatWriter, Writer};
-use slipkit_core::barcode::{Code128Set, code128_set};
+use slipkit_core::barcode::{Code128Set, code128_set, wide_element};
 use slipkit_core::layout::TextStyle;
 use slipkit_core::model::{BarcodeKind, Ecc, Font, Hri};
 use slipkit_core::profile::Profile;
@@ -14,7 +14,7 @@ use crate::geometry::{Point, Size, fill_rect};
 use super::{Painter, dot};
 
 /// The width of one barcode module in dots, the firmware default.
-const MODULE_WIDTH: u32 = 3;
+const MODULE_WIDTH: u8 = 3;
 
 /// The QR module sizes a printer accepts.
 const QR_MODULES: std::ops::RangeInclusive<u8> = 1..=16;
@@ -35,6 +35,13 @@ const CODE39_ENCODINGS: [u32; 43] = [
 
 /// The Code 39 start and stop pattern.
 const CODE39_ASTERISK: u32 = 0x094;
+
+/// The 10 interleaved 2 of 5 digit patterns, one bit per element.
+///
+/// The most significant of five bits is the first element. A set bit is a wide
+/// element, a clear bit a narrow one. One pattern carries the bars of a digit
+/// and the other the spaces of the next digit.
+const ITF_PATTERNS: [u8; 10] = [0x06, 0x11, 0x09, 0x18, 0x05, 0x14, 0x0C, 0x03, 0x12, 0x0A];
 
 /// A barcode to draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +142,9 @@ impl Painter {
 
     /// Draws a barcode symbol and its human-readable text.
     ///
-    /// Every module is three dots wide. The human-readable text uses font A at
+    /// EAN, UPC and Code 128 use modules three dots wide. Code 39 and ITF use
+    /// a narrow element of three dots and the wide element the profile's
+    /// protocol and vendor call for. The human-readable text uses font A at
     /// normal size and is centered on the symbol. For EAN-13, EAN-8 and UPC-A
     /// given without a check digit, the text includes the computed digit.
     ///
@@ -174,8 +183,8 @@ impl Painter {
         profile: &Profile,
         at: Point,
     ) -> Result<Size, Error> {
-        let matrix = barcode_matrix(spec)?;
-        let bars_width = matrix.width() * MODULE_WIDTH;
+        let (matrix, scale) = barcode_matrix(spec, profile)?;
+        let bars_width = matrix.width() * scale;
         let bars_height = u32::from(spec.height);
         let cell_height = u32::from(profile.cell(Font::A).height);
         let text = hri_text(spec.kind, spec.data);
@@ -198,11 +207,11 @@ impl Painter {
         for x in 0..matrix.width() {
             if matrix.get(x, 0) {
                 let origin = Point {
-                    x: dot(i64::from(at.x) + i64::from(x * MODULE_WIDTH)),
+                    x: dot(i64::from(at.x) + i64::from(x * scale)),
                     y: dot(bars_y),
                 };
                 let bar = Size {
-                    width: MODULE_WIDTH,
+                    width: scale,
                     height: bars_height,
                 };
                 fill_rect(target, origin, bar);
@@ -219,22 +228,29 @@ impl Painter {
     }
 }
 
-/// Encodes a barcode and returns its module matrix.
-pub(crate) fn barcode_matrix(spec: &BarcodeSpec<'_>) -> Result<BitMatrix, Error> {
+/// Encodes a barcode into a matrix and the dot size of one matrix cell.
+///
+/// Code 39 and ITF produce one cell per printed dot, so their scale is 1. EAN,
+/// UPC and Code 128 produce one cell per module, so their scale is the module
+/// width.
+pub(crate) fn barcode_matrix(
+    spec: &BarcodeSpec<'_>,
+    profile: &Profile,
+) -> Result<(BitMatrix, u32), Error> {
     if spec.height == 0 {
         return Err(Error::Symbol(String::from(
             "barcode height must be from 1 to 255",
         )));
     }
     match spec.kind {
-        BarcodeKind::Code39 => code39_matrix(spec.data),
+        BarcodeKind::Code39 => Ok((code39_matrix(spec.data, MODULE_WIDTH, profile)?, 1)),
+        BarcodeKind::Itf => Ok((itf_matrix(spec.data, MODULE_WIDTH, profile)?, 1)),
         kind => {
             let format = match kind {
                 BarcodeKind::Code128 => BarcodeFormat::CODE_128,
                 BarcodeKind::Ean13 => BarcodeFormat::EAN_13,
                 BarcodeKind::Ean8 => BarcodeFormat::EAN_8,
                 BarcodeKind::Upca => BarcodeFormat::UPC_A,
-                BarcodeKind::Itf => BarcodeFormat::ITF,
                 _ => {
                     return Err(Error::Symbol(format!("unsupported barcode kind: {kind:?}")));
                 }
@@ -247,9 +263,10 @@ pub(crate) fn barcode_matrix(spec: &BarcodeSpec<'_>) -> Result<BitMatrix, Error>
                 };
                 hints = hints.with(EncodeHintValue::ForceCodeSet(String::from(set)));
             }
-            MultiFormatWriter
+            let matrix = MultiFormatWriter
                 .encode_with_hints(spec.data, &format, 0, 1, &hints)
-                .map_err(|error| Error::Symbol(error.to_string()))
+                .map_err(|error| Error::Symbol(error.to_string()))?;
+            Ok((matrix, u32::from(MODULE_WIDTH)))
         }
     }
 }
@@ -261,14 +278,19 @@ fn code39_data(data: &str) -> &str {
         .unwrap_or(data)
 }
 
-/// Encodes a Code 39 payload as a one-row module matrix.
-fn code39_matrix(data: &str) -> Result<BitMatrix, Error> {
+/// Encodes a Code 39 payload as a one-row dot matrix.
+fn code39_matrix(data: &str, module: u8, profile: &Profile) -> Result<BitMatrix, Error> {
     let data = code39_data(data);
     if data.is_empty() {
         return Err(Error::Symbol(String::from(
             "code 39 needs at least one character",
         )));
     }
+    let narrow = u32::from(MODULE_WIDTH);
+    let wide =
+        u32::from(wide_element(module, profile).ok_or_else(|| {
+            Error::Symbol(format!("code 39 has no wide element at module {module}"))
+        })?);
     let mut modules = Vec::with_capacity(16 * (data.chars().count() + 2));
     let mut symbols = Vec::with_capacity(data.chars().count() + 2);
     symbols.push(CODE39_ASTERISK);
@@ -279,16 +301,66 @@ fn code39_matrix(data: &str) -> Result<BitMatrix, Error> {
     for (index, encoding) in symbols.into_iter().enumerate() {
         if index > 0 {
             // One narrow gap between characters.
-            modules.push(false);
+            let start = modules.len();
+            modules.resize(start + narrow as usize, false);
         }
         for element in 0..9 {
-            let wide = encoding & (1 << (8 - element)) != 0;
+            let is_wide = encoding & (1 << (8 - element)) != 0;
             let bar = element % 2 == 0;
-            for _ in 0..if wide { 3 } else { 1 } {
-                modules.push(bar);
-            }
+            let width = if is_wide { wide } else { narrow };
+            let start = modules.len();
+            modules.resize(start + width as usize, bar);
         }
     }
+    dot_matrix(&modules)
+}
+
+/// Encodes an ITF payload as a one-row dot matrix.
+fn itf_matrix(data: &str, module: u8, profile: &Profile) -> Result<BitMatrix, Error> {
+    let digits = data.as_bytes();
+    if digits.len() < 2 || !digits.len().is_multiple_of(2) || !digits.iter().all(u8::is_ascii_digit)
+    {
+        return Err(Error::Symbol(String::from(
+            "interleaved 2 of 5 needs an even number of digits",
+        )));
+    }
+    let narrow = u32::from(MODULE_WIDTH);
+    let wide = u32::from(wide_element(module, profile).ok_or_else(|| {
+        Error::Symbol(format!(
+            "interleaved 2 of 5 has no wide element at module {module}"
+        ))
+    })?);
+    let mut modules = Vec::with_capacity(digits.len() * 32 + 16);
+    // START: four narrow elements, bar and space alternating.
+    for element in 0..4 {
+        let start = modules.len();
+        modules.resize(start + narrow as usize, element % 2 == 0);
+    }
+    for pair in digits.as_chunks::<2>().0 {
+        let bars = ITF_PATTERNS[usize::from(pair[0] - b'0')];
+        let spaces = ITF_PATTERNS[usize::from(pair[1] - b'0')];
+        for element in 0..5 {
+            let bit = 1 << (4 - element);
+            let bar_width = if bars & bit != 0 { wide } else { narrow };
+            let start = modules.len();
+            modules.resize(start + bar_width as usize, true);
+            let space_width = if spaces & bit != 0 { wide } else { narrow };
+            let start = modules.len();
+            modules.resize(start + space_width as usize, false);
+        }
+    }
+    // END: one wide bar and two narrow elements.
+    let start = modules.len();
+    modules.resize(start + wide as usize, true);
+    let start = modules.len();
+    modules.resize(start + narrow as usize, false);
+    let start = modules.len();
+    modules.resize(start + narrow as usize, true);
+    dot_matrix(&modules)
+}
+
+/// Builds a one-row matrix from one flag per printed dot.
+fn dot_matrix(modules: &[bool]) -> Result<BitMatrix, Error> {
     let mut matrix = BitMatrix::new(u32::try_from(modules.len()).unwrap_or(u32::MAX), 1)
         .map_err(|error| Error::Symbol(error.to_string()))?;
     for (x, black) in modules.iter().enumerate() {
@@ -342,6 +414,17 @@ fn check_digit(digits: &str) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_module_without_a_wide_element_is_an_error() {
+        let profile = slipkit_core::profile::by_id("TM-T20III").unwrap();
+        for result in [
+            code39_matrix("AB", 1, &profile),
+            itf_matrix("1234", 1, &profile),
+        ] {
+            assert!(matches!(result, Err(Error::Symbol(_))));
+        }
+    }
 
     #[test]
     fn check_digit_matches_gs1_examples() {

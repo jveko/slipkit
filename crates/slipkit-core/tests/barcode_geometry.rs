@@ -1,11 +1,15 @@
 //! Barcode symbol geometry and the Code 128 code-set plan.
 #![cfg(feature = "builtin-profiles")]
-use slipkit_core::barcode::{Code128Set, barcode_width, code128_set};
+use slipkit_core::barcode::{Code128Set, barcode_width, code128_set, wide_element};
 use slipkit_core::model::BarcodeKind;
 use slipkit_core::profile::{Profile, by_id};
 
 fn epson() -> Profile {
     by_id("TM-T20III").unwrap()
+}
+
+fn star() -> Profile {
+    by_id("TSP600").unwrap()
 }
 
 #[test]
@@ -112,4 +116,77 @@ fn code128_boundaries_on_80_mm() {
             "{data}"
         );
     }
+}
+
+#[test]
+fn wide_element_matches_the_printed_wide_bar() {
+    let e = epson();
+    let s = star();
+    let spr = by_id("TSP100IV").unwrap();
+    for (module, e_w, s_w, spr_w) in [
+        (2u8, Some(5u8), Some(5u8), Some(6u8)),
+        (3, Some(8), Some(9), Some(9)),
+        (4, Some(10), Some(11), Some(12)),
+        (5, Some(13), Some(14), None),
+        (6, Some(16), Some(18), None),
+    ] {
+        assert_eq!(wide_element(module, &e), e_w, "epson {module}");
+        assert_eq!(wide_element(module, &s), s_w, "star {module}");
+        assert_eq!(wide_element(module, &spr), spr_w, "starprnt {module}");
+    }
+    assert_eq!(wide_element(1, &e), None);
+    assert_eq!(wide_element(7, &e), None);
+    assert_eq!(wide_element(3, &by_id("SP2000").unwrap()), Some(8));
+    let mut missing = by_id("TUP500").unwrap();
+    missing.media.dpi = None;
+    assert_eq!(wide_element(3, &missing), Some(9));
+}
+
+#[test]
+fn code39_and_itf_use_the_vendor_wide_element() {
+    let e = epson();
+    let s = star();
+    let spr = by_id("TSP100IV").unwrap();
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 3, &e), 177);
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 3, &s), 189);
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 3, &spr), 189);
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 2, &e), 114);
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 2, &s), 114);
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 2, &spr), 126);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 3, &e), 126);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 3, &s), 135);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 3, &spr), 135);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 2, &e), 81);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 2, &s), 81);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 2, &spr), 90);
+    assert_eq!(barcode_width(BarcodeKind::Code39, "AB", 1, &e), 0);
+    assert_eq!(barcode_width(BarcodeKind::Itf, "1234", 7, &s), 0);
+}
+
+#[test]
+fn ean_and_upc_widths() {
+    assert_eq!(
+        barcode_width(BarcodeKind::Ean13, "5901234123457", 3, &epson()),
+        285
+    );
+    assert_eq!(
+        barcode_width(BarcodeKind::Ean8, "96385074", 3, &epson()),
+        201
+    );
+    assert_eq!(
+        barcode_width(BarcodeKind::Upca, "123456789012", 3, &epson()),
+        285
+    );
+    assert_eq!(
+        barcode_width(BarcodeKind::Ean13, "5901234123457", 2, &epson()),
+        190
+    );
+    assert_eq!(
+        barcode_width(BarcodeKind::Ean8, "96385074", 2, &epson()),
+        134
+    );
+    assert_eq!(
+        barcode_width(BarcodeKind::Upca, "123456789012", 2, &epson()),
+        190
+    );
 }

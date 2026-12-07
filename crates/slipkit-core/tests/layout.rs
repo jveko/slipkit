@@ -451,8 +451,8 @@ fn barcode_width_estimates() {
         layout(&doc, &tm_t88v()).leaves[0].width
     };
     assert_eq!(width(BarcodeKind::Code128, "AB"), 171);
-    assert_eq!(width(BarcodeKind::Code39, "AB"), 189);
-    assert_eq!(width(BarcodeKind::Itf, "1234"), 135);
+    assert_eq!(width(BarcodeKind::Code39, "AB"), 177);
+    assert_eq!(width(BarcodeKind::Itf, "1234"), 126);
     assert_eq!(width(BarcodeKind::Ean8, "1234567"), 201);
 }
 

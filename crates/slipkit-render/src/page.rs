@@ -9,7 +9,8 @@
 //! The result is a print, not a screenshot. These choices approximate what the
 //! printer does:
 //!
-//! - Barcode modules are three dots wide, the printer's default.
+//! - Barcode modules are three dots wide, the printer's default. Code 39 and
+//!   ITF also use a wide element that depends on the protocol and the vendor.
 //! - QR and barcode symbols carry no quiet zone. The layout supplies the white
 //!   space around them.
 //! - Human-readable barcode text uses font A at normal size.
@@ -357,8 +358,8 @@ impl<'a> Machine<'a> {
                     let rows = hri_rows(*hri);
                     let total =
                         u32::from(spec.height) + rows.saturating_mul(u32::from(cell.height));
-                    let width = match barcode_matrix(&spec) {
-                        Ok(matrix) => matrix.width().saturating_mul(3),
+                    let width = match barcode_matrix(&spec, self.profile) {
+                        Ok((matrix, scale)) => matrix.width().saturating_mul(scale),
                         Err(Error::Symbol(_)) => self.paper.min(300),
                         Err(error) => return Err(error),
                     };
