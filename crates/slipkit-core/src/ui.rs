@@ -14,6 +14,12 @@
 //! fails [`Document::validate`] with the node path. This keeps the builders
 //! infallible and keeps every range rule in one place.
 //!
+//! Image data and raw bytes are base64 strings in the JSON document.
+//! [`image_bytes`] takes bytes and encodes them once, and so do [`raw`]'s
+//! `escpos` and `starprnt` setters, while [`image_base64`] stores a string the
+//! caller already has. A raw payload that is already base64 goes through the
+//! JSON document, because the raw builder takes bytes.
+//!
 //! The JSON document is the contract. A built document and the same JSON parse
 //! to the same value, so a receipt can be written in Rust, stored as JSON and
 //! printed by any binding.
@@ -30,6 +36,18 @@
 //!
 //! assert_eq!(receipt.document().schema, 1);
 //! ```
+//!
+//! [`Node`] comes from this module too, so builders and model nodes share one
+//! array. The element type is spelled out because `.into()` alone leaves it
+//! open:
+//!
+//! ```
+//! use slipkit_core::ui::*;
+//!
+//! let children: [Node; 2] = [text("Kopi").into(), divider().into()];
+//! let receipt = Receipt::new().children(children);
+//! assert_eq!(receipt.to_json().unwrap().matches("\"type\":\"text\"").count(), 1);
+//! ```
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -38,10 +56,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
 pub use crate::model::{
-    AlignItems, BarcodeKind, CutMode, Dither, Ecc, Font, Hri, Justify, Length, Overflow, TextAlign,
+    AlignItems, BarcodeKind, CutMode, Dither, Ecc, Font, Hri, Justify, Length, Node, Overflow,
+    TextAlign,
 };
 use crate::model::{
-    Barcode, Container, Cut, Divider, Drawer, Feed, Image, Node, Qr, Spacer, Style, Text,
+    Barcode, Container, Cut, Divider, Drawer, Feed, Image, Qr, Raw, Spacer, Style, Text,
 };
 use crate::{Document, Error};
 
@@ -477,6 +496,55 @@ impl DrawerBuilder {
     }
 }
 
+/// Builds a raw command node.
+///
+/// A raw node sends bytes to the active printer protocol unchanged. The
+/// setters take the bytes and encode them as standard padded base64, which is
+/// the JSON form of the `escpos` and `starprnt` fields.
+///
+/// At least one protocol needs bytes. The node takes no layout space and
+/// cannot be inside a row. Keep each payload a complete command, because an
+/// incomplete command makes the printer read the bytes slipkit sends next as
+/// its parameters.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::ui::*;
+/// use slipkit_core::Node;
+///
+/// let node: Node = raw().escpos(&[0x1B, 0x40]).starprnt(&[0x1B, 0x40]).into();
+/// assert!(matches!(node, Node::Raw(_)));
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RawBuilder {
+    escpos: Option<Vec<u8>>,
+    starprnt: Option<Vec<u8>>,
+}
+
+impl RawBuilder {
+    /// Sends `bytes` to an ESC/POS printer.
+    #[must_use]
+    pub fn escpos(mut self, bytes: &[u8]) -> Self {
+        self.escpos = Some(bytes.to_vec());
+        self
+    }
+
+    /// Sends `bytes` to a StarPRNT printer.
+    #[must_use]
+    pub fn starprnt(mut self, bytes: &[u8]) -> Self {
+        self.starprnt = Some(bytes.to_vec());
+        self
+    }
+
+    fn into_node(self) -> Node {
+        Node::Raw(Raw {
+            escpos: self.escpos.map(|bytes| STANDARD.encode(bytes)),
+            starprnt: self.starprnt.map(|bytes| STANDARD.encode(bytes)),
+        })
+    }
+}
+
 /// Builds a row node: children side by side.
 ///
 /// # Examples
@@ -553,6 +621,7 @@ impl_into_node!(
     FeedBuilder,
     CutBuilder,
     DrawerBuilder,
+    RawBuilder,
     RowBuilder,
     ColumnBuilder,
 );
@@ -576,8 +645,8 @@ pub fn column() -> ColumnBuilder {
 
 /// Starts a row: children side by side.
 ///
-/// A row holds content only. Feed, cut and drawer nodes act on the whole line
-/// and fail validation inside a row.
+/// A row holds content only. Feed, cut, drawer and raw nodes act on the whole
+/// line and fail validation inside a row.
 ///
 /// # Examples
 ///
@@ -694,6 +763,24 @@ pub fn drawer() -> DrawerBuilder {
     DrawerBuilder { pin: None }
 }
 
+/// Starts a raw command for the bytes of each printer protocol.
+///
+/// The bytes go to the printer unchanged. slipkit does not validate what they
+/// do. Raw bytes are protocol-specific, so a document with a raw node is not
+/// brand-independent by construction.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::ui::*;
+///
+/// let receipt = Receipt::new().child(raw().escpos(&[0x1B, 0x40]));
+/// assert!(receipt.to_json().unwrap().contains("\"type\":\"raw\""));
+/// ```
+pub fn raw() -> RawBuilder {
+    RawBuilder::default()
+}
+
 /// Builds a column of rows whose cells share the given column widths.
 ///
 /// `widths[i]` becomes the style width of every cell in column `i`, so the
@@ -740,7 +827,7 @@ fn set_width(mut node: Node, width: Length) -> Node {
         Node::Image(image) => &mut image.style,
         Node::Qr(qr) => &mut qr.style,
         Node::Barcode(barcode) => &mut barcode.style,
-        _ => return node,
+        Node::Feed(_) | Node::Cut(_) | Node::Drawer(_) | Node::Raw(_) => return node,
     };
     style.width = Some(width);
     node
@@ -777,7 +864,7 @@ impl Receipt {
 
     /// Creates a receipt around any root node.
     ///
-    /// A root other than a column stays in place until a child is added; see
+    /// A root other than a column stays in place until a child is added. See
     /// [`child`](Receipt::child).
     #[must_use]
     pub fn root(root: impl Into<Node>) -> Self {

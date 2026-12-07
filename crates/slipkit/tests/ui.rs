@@ -28,3 +28,8 @@ fn a_receipt_from_json_is_a_receipt() {
         r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#
     );
 }
+
+#[test]
+fn the_raw_builder_is_exported() {
+    let _: slipkit::Node = slipkit::ui::raw().escpos(&[1]).into();
+}

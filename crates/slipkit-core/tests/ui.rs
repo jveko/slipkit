@@ -93,6 +93,24 @@ fn invalid_base64_fails_validation_at_the_data_path() {
 }
 
 #[test]
+fn raw_builder_serializes_base64_per_protocol() {
+    let node: Node = raw().escpos(&[1, 2, 3]).starprnt(&[4, 5, 6]).into();
+    assert_eq!(
+        Document::new(node).to_json().unwrap(),
+        r#"{"schema":1,"root":{"type":"raw","escpos":"AQID","starprnt":"BAUG"}}"#
+    );
+}
+
+#[test]
+fn an_empty_raw_builder_fails_validation() {
+    let document = Document::new(raw().into());
+    match document.validate() {
+        Err(Error::Invalid { path, .. }) => assert_eq!(path, "root"),
+        other => panic!("expected an invalid raw error, got {other:?}"),
+    }
+}
+
+#[test]
 fn table_sets_each_column_width_in_order() {
     let table = table(
         [Length::Chars(6), Length::Chars(12)],
@@ -287,6 +305,10 @@ enum Spec {
     Feed(u8),
     Cut(Option<slipkit_core::model::CutMode>),
     Drawer(Option<u8>),
+    Raw {
+        escpos: Option<Vec<u8>>,
+        starprnt: Option<Vec<u8>>,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -312,7 +334,7 @@ struct StyleSpec {
 /// Builds the payload structs directly, the way a caller writes JSON by hand.
 fn expected_node(spec: &Spec) -> Node {
     use slipkit_core::model::{
-        Barcode, Container, Cut, Divider, Drawer, Feed, Image, Qr, Spacer, Text,
+        Barcode, Container, Cut, Divider, Drawer, Feed, Image, Qr, Raw, Spacer, Text,
     };
     match spec {
         Spec::Text { content, style } => Node::Text(Text {
@@ -372,6 +394,12 @@ fn expected_node(spec: &Spec) -> Node {
         Spec::Feed(lines) => Node::Feed(Feed { lines: *lines }),
         Spec::Cut(mode) => Node::Cut(Cut { mode: *mode }),
         Spec::Drawer(pin) => Node::Drawer(Drawer { pin: *pin }),
+        Spec::Raw { escpos, starprnt } => {
+            let mut raw = Raw::default();
+            raw.escpos = escpos.as_ref().map(|bytes| STANDARD.encode(bytes));
+            raw.starprnt = starprnt.as_ref().map(|bytes| STANDARD.encode(bytes));
+            Node::Raw(raw)
+        }
     }
 }
 
@@ -571,6 +599,18 @@ fn builder_node(spec: &Spec) -> Node {
             let builder = drawer();
             let builder = match pin {
                 Some(pin) => builder.pin(*pin),
+                None => builder,
+            };
+            builder.into()
+        }
+        Spec::Raw { escpos, starprnt } => {
+            let builder = raw();
+            let builder = match escpos {
+                Some(bytes) => builder.escpos(bytes),
+                None => builder,
+            };
+            let builder = match starprnt {
+                Some(bytes) => builder.starprnt(bytes),
                 None => builder,
             };
             builder.into()
@@ -820,6 +860,20 @@ fn drawer_strategy() -> impl Strategy<Value = Spec> {
     option::of(prop_oneof![Just(2u8), Just(5u8)]).prop_map(Spec::Drawer)
 }
 
+fn raw_strategy() -> impl Strategy<Value = Spec> {
+    let payload = || prop::collection::vec(any::<u8>(), 1..=16);
+    prop_oneof![
+        (payload(), option::of(payload())).prop_map(|(escpos, starprnt)| Spec::Raw {
+            escpos: Some(escpos),
+            starprnt,
+        }),
+        (option::of(payload()), payload()).prop_map(|(escpos, starprnt)| Spec::Raw {
+            escpos,
+            starprnt: Some(starprnt)
+        }),
+    ]
+}
+
 fn leaf_strategy() -> BoxedStrategy<Spec> {
     Union::new(vec![
         text_strategy().boxed(),
@@ -831,17 +885,18 @@ fn leaf_strategy() -> BoxedStrategy<Spec> {
         feed_strategy().boxed(),
         cut_strategy().boxed(),
         drawer_strategy().boxed(),
+        raw_strategy().boxed(),
     ])
     .boxed()
 }
 
 /// Removes every control node below a row, at any depth, because validation
-/// rejects feed, cut and drawer nodes anywhere inside a row.
+/// rejects feed, cut, drawer and raw nodes anywhere inside a row.
 fn row_children(children: Vec<Spec>) -> Vec<Spec> {
     children
         .into_iter()
         .filter_map(|child| match child {
-            Spec::Feed(_) | Spec::Cut(_) | Spec::Drawer(_) => None,
+            Spec::Feed(_) | Spec::Cut(_) | Spec::Drawer(_) | Spec::Raw { .. } => None,
             Spec::Column { style, children } => Some(Spec::Column {
                 style,
                 children: row_children(children),
