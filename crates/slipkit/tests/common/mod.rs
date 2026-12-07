@@ -11,6 +11,9 @@ use slipkit::Painter;
 use slipkit_core::protocol::Bitmap;
 use slipkit_core::protocol::Op;
 
+pub mod advance;
+pub mod star_walker;
+
 /// The Arabic subset checked in by `slipkit-render`.
 pub fn naskh_data() -> Vec<u8> {
     std::fs::read(concat!(
