@@ -192,6 +192,12 @@ pub enum Length {
     Chars(u16),
 }
 
+impl From<u16> for Length {
+    fn from(dots: u16) -> Self {
+        Self::Dots(dots)
+    }
+}
+
 impl Serialize for Length {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match *self {

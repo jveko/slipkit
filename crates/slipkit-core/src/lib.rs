@@ -27,6 +27,7 @@ mod qr;
 pub mod raster;
 mod report;
 mod text;
+pub mod ui;
 
 pub use error::Error;
 pub use lower::{Lowered, Options, RenderMode, encode, lower, to_ops, to_ops_with};
