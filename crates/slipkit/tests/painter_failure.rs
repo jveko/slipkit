@@ -95,3 +95,23 @@ fn an_encoder_raster_mode_fails_before_lowering_without_a_font() {
         other => panic!("raster mode needs the painter, got {other:?}"),
     }
 }
+
+#[cfg(feature = "preview")]
+#[test]
+fn an_encoder_preview_without_a_font_is_a_render_error() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let document = Document::from_json(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#)
+        .expect("the test document is valid");
+    // The text prints natively, so encoding never touches the painter. The
+    // preview then needs it to draw, and the mapping reports the load error.
+    match slipkit::Encoder::new(&profile).preview(&document) {
+        Err(Error::Render { path, reason }) => {
+            assert_eq!(path, None);
+            assert!(
+                reason.contains("no bundled font"),
+                "the reason names the missing font: {reason}"
+            );
+        }
+        other => panic!("the preview needs the painter, got {other:?}"),
+    }
+}
