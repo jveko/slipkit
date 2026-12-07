@@ -11,7 +11,7 @@ pub const CHECKER_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAAAAADVHS
 
 /// One node of the generated document tree.
 #[derive(Debug, Clone)]
-pub enum Spec {
+pub enum DocNode {
     /// A text leaf.
     Text { content: String, style: Style },
     /// A QR code leaf.
@@ -36,9 +36,15 @@ pub enum Spec {
     /// Flexible empty space.
     Spacer(Style),
     /// A vertical container.
-    Column { style: Style, children: Vec<Spec> },
+    Column {
+        style: Style,
+        children: Vec<DocNode>,
+    },
     /// A horizontal container.
-    Row { style: Style, children: Vec<Spec> },
+    Row {
+        style: Style,
+        children: Vec<DocNode>,
+    },
     /// A paper advance.
     Feed(u8),
     /// A paper cut.
@@ -47,15 +53,15 @@ pub enum Spec {
     Drawer(u8),
 }
 
-impl Spec {
+impl DocNode {
     /// Builds the document node this spec describes.
     pub fn node(&self) -> Node {
         match self {
-            Spec::Text { content, style } => Node::Text(Text {
+            DocNode::Text { content, style } => Node::Text(Text {
                 content: content.clone(),
                 style: style.clone(),
             }),
-            Spec::Qr {
+            DocNode::Qr {
                 data,
                 module,
                 ecc,
@@ -66,7 +72,7 @@ impl Spec {
                 ecc: Some(*ecc),
                 style: style.clone(),
             }),
-            Spec::Barcode {
+            DocNode::Barcode {
                 kind,
                 data,
                 height,
@@ -79,30 +85,30 @@ impl Spec {
                 hri: Some(*hri),
                 style: style.clone(),
             }),
-            Spec::Image(style) => Node::Image(Image {
+            DocNode::Image(style) => Node::Image(Image {
                 data: CHECKER_PNG_BASE64.into(),
                 width: None,
                 dither: None,
                 style: style.clone(),
             }),
-            Spec::Divider { fill, style } => Node::Divider(Divider {
+            DocNode::Divider { fill, style } => Node::Divider(Divider {
                 fill: Some(*fill),
                 style: style.clone(),
             }),
-            Spec::Spacer(style) => Node::Spacer(Spacer {
+            DocNode::Spacer(style) => Node::Spacer(Spacer {
                 style: style.clone(),
             }),
-            Spec::Column { style, children } => Node::Column(Container {
+            DocNode::Column { style, children } => Node::Column(Container {
                 style: style.clone(),
-                children: children.iter().map(Spec::node).collect(),
+                children: children.iter().map(DocNode::node).collect(),
             }),
-            Spec::Row { style, children } => Node::Row(Container {
+            DocNode::Row { style, children } => Node::Row(Container {
                 style: style.clone(),
-                children: children.iter().map(Spec::node).collect(),
+                children: children.iter().map(DocNode::node).collect(),
             }),
-            Spec::Feed(lines) => Node::Feed(Feed { lines: *lines }),
-            Spec::Cut(mode) => Node::Cut(Cut { mode: Some(*mode) }),
-            Spec::Drawer(pin) => Node::Drawer(Drawer { pin: Some(*pin) }),
+            DocNode::Feed(lines) => Node::Feed(Feed { lines: *lines }),
+            DocNode::Cut(mode) => Node::Cut(Cut { mode: Some(*mode) }),
+            DocNode::Drawer(pin) => Node::Drawer(Drawer { pin: Some(*pin) }),
         }
     }
 }

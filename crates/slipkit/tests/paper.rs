@@ -9,7 +9,7 @@ mod common;
 
 use common::advance::{CUT_FEED_DOTS, STAR_LINE_DOTS, esc_pos_line_dots};
 use common::cases;
-use common::docgen::{CHECKER_PNG_BASE64, Spec};
+use common::docgen::{CHECKER_PNG_BASE64, DocNode};
 use common::star_walker::walk;
 use proptest::prelude::*;
 use slipkit::{Document, Node};
@@ -372,14 +372,14 @@ fn paper_document(_profile: &Profile) -> impl Strategy<Value = Document> {
             .prop_map(|d| (BarcodeKind::Code128, d)),
     ];
     let leaf = prop_oneof![
-        (printable(18), pstyle()).prop_map(|(content, style)| Spec::Text { content, style }),
+        (printable(18), pstyle()).prop_map(|(content, style)| DocNode::Text { content, style }),
         (
             printable(18),
             1u8..=4,
             prop_oneof![Just(Ecc::L), Just(Ecc::M), Just(Ecc::Q), Just(Ecc::H)],
             pstyle()
         )
-            .prop_map(|(data, module, ecc, style)| Spec::Qr {
+            .prop_map(|(data, module, ecc, style)| DocNode::Qr {
                 data,
                 module,
                 ecc,
@@ -391,27 +391,27 @@ fn paper_document(_profile: &Profile) -> impl Strategy<Value = Document> {
             prop_oneof![Just(Hri::None), Just(Hri::Below)],
             pstyle()
         )
-            .prop_map(|((kind, data), height, hri, style)| Spec::Barcode {
+            .prop_map(|((kind, data), height, hri, style)| DocNode::Barcode {
                 kind,
                 data,
                 height,
                 hri,
                 style
             }),
-        pstyle().prop_map(Spec::Image),
+        pstyle().prop_map(DocNode::Image),
         (prop_oneof![Just('-'), Just('=')], pstyle())
-            .prop_map(|(fill, style)| Spec::Divider { fill, style }),
-        Just(Spec::Spacer(Style::default())),
-        (1u8..=2).prop_map(Spec::Feed),
+            .prop_map(|(fill, style)| DocNode::Divider { fill, style }),
+        Just(DocNode::Spacer(Style::default())),
+        (1u8..=2).prop_map(DocNode::Feed),
     ];
     proptest::collection::vec(leaf, 0..=4).prop_map(|further| {
-        let mut children = vec![Spec::Text {
+        let mut children = vec![DocNode::Text {
             content: String::from("lead"),
             style: Style::default(),
         }];
         children.extend(further);
         Document::new(
-            Spec::Column {
+            DocNode::Column {
                 style: Style::default(),
                 children,
             }

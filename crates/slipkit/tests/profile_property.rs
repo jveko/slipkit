@@ -10,7 +10,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::cases;
-use common::docgen::Spec;
+use common::docgen::DocNode;
 use common::star_walker::walk;
 use proptest::prelude::*;
 use slipkit::{Document, Node};
@@ -301,14 +301,14 @@ fn document_strategy() -> impl Strategy<Value = Document> {
             .prop_map(|body| (BarcodeKind::Code128, body)),
     ];
     let content = prop_oneof![
-        (printable(18), style()).prop_map(|(content, style)| Spec::Text { content, style }),
+        (printable(18), style()).prop_map(|(content, style)| DocNode::Text { content, style }),
         (
             printable(18),
             1u8..=4,
             prop_oneof![Just(Ecc::L), Just(Ecc::M), Just(Ecc::Q), Just(Ecc::H)],
             style()
         )
-            .prop_map(|(data, module, ecc, style)| Spec::Qr {
+            .prop_map(|(data, module, ecc, style)| DocNode::Qr {
                 data,
                 module,
                 ecc,
@@ -325,30 +325,30 @@ fn document_strategy() -> impl Strategy<Value = Document> {
             ],
             style()
         )
-            .prop_map(|((kind, data), height, hri, style)| Spec::Barcode {
+            .prop_map(|((kind, data), height, hri, style)| DocNode::Barcode {
                 kind,
                 data,
                 height,
                 hri,
                 style
             }),
-        style().prop_map(Spec::Image),
+        style().prop_map(DocNode::Image),
         (prop_oneof![Just('-'), Just('=')], style())
-            .prop_map(|(fill, style)| Spec::Divider { fill, style }),
-        style().prop_map(Spec::Spacer),
+            .prop_map(|(fill, style)| DocNode::Divider { fill, style }),
+        style().prop_map(DocNode::Spacer),
     ]
     .boxed();
     let control = prop_oneof![
-        (1u8..=3).prop_map(Spec::Feed),
-        prop_oneof![Just(CutMode::Full), Just(CutMode::Partial)].prop_map(Spec::Cut),
-        prop_oneof![Just(2u8), Just(5u8)].prop_map(Spec::Drawer),
+        (1u8..=3).prop_map(DocNode::Feed),
+        prop_oneof![Just(CutMode::Full), Just(CutMode::Partial)].prop_map(DocNode::Cut),
+        prop_oneof![Just(2u8), Just(5u8)].prop_map(DocNode::Drawer),
     ];
     let row = (style(), proptest::collection::vec(content.clone(), 1..4))
-        .prop_map(|(style, children)| Spec::Row { style, children });
+        .prop_map(|(style, children)| DocNode::Row { style, children });
     let item = prop_oneof![4 => content, 1 => row, 1 => control];
     proptest::collection::vec(item, 1..6).prop_map(|children| {
         Document::new(
-            Spec::Column {
+            DocNode::Column {
                 style: Style::default(),
                 children,
             }

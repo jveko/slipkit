@@ -19,7 +19,7 @@ use slipkit_core::protocol::{Op, encode};
 use slipkit_core::{Document, Node};
 
 use common::cases;
-use common::docgen::Spec;
+use common::docgen::DocNode;
 use common::star_walker::{EMULATOR_COMMANDS, EXTENSIONS, WALKER_COMMANDS, walk};
 
 fn profile_with(compressed: bool, tear_bar: bool) -> Profile {
@@ -821,16 +821,16 @@ fn style() -> BoxedStrategy<Style> {
         .boxed()
 }
 
-fn strip_controls(children: Vec<Spec>) -> Vec<Spec> {
+fn strip_controls(children: Vec<DocNode>) -> Vec<DocNode> {
     children
         .into_iter()
         .filter_map(|child| match child {
-            Spec::Feed(_) | Spec::Cut(_) | Spec::Drawer(_) => None,
-            Spec::Column { style, children } => Some(Spec::Column {
+            DocNode::Feed(_) | DocNode::Cut(_) | DocNode::Drawer(_) => None,
+            DocNode::Column { style, children } => Some(DocNode::Column {
                 style,
                 children: strip_controls(children),
             }),
-            Spec::Row { style, children } => Some(Spec::Row {
+            DocNode::Row { style, children } => Some(DocNode::Row {
                 style,
                 children: strip_controls(children),
             }),
@@ -839,16 +839,16 @@ fn strip_controls(children: Vec<Spec>) -> Vec<Spec> {
         .collect()
 }
 
-fn row_children(children: Vec<Spec>) -> Vec<Spec> {
+fn row_children(children: Vec<DocNode>) -> Vec<DocNode> {
     strip_controls(children)
         .into_iter()
         .filter_map(|child| match child {
-            Spec::Qr { .. } | Spec::Barcode { .. } => None,
-            Spec::Column { style, children } => Some(Spec::Column {
+            DocNode::Qr { .. } | DocNode::Barcode { .. } => None,
+            DocNode::Column { style, children } => Some(DocNode::Column {
                 style,
                 children: row_children(children),
             }),
-            Spec::Row { style, children } => Some(Spec::Row {
+            DocNode::Row { style, children } => Some(DocNode::Row {
                 style,
                 children: row_children(children),
             }),
@@ -858,12 +858,12 @@ fn row_children(children: Vec<Spec>) -> Vec<Spec> {
 }
 
 fn document_strategy(profile: &Profile) -> impl Strategy<Value = Document> {
-    let mut leaves: Vec<BoxedStrategy<Spec>> = vec![
+    let mut leaves: Vec<BoxedStrategy<DocNode>> = vec![
         (printable(18), style())
-            .prop_map(|(content, style)| Spec::Text { content, style })
+            .prop_map(|(content, style)| DocNode::Text { content, style })
             .boxed(),
         (printable(18), 1u8..=4, ecc(), style())
-            .prop_map(|(data, module, ecc, style)| Spec::Qr {
+            .prop_map(|(data, module, ecc, style)| DocNode::Qr {
                 data,
                 module,
                 ecc,
@@ -876,7 +876,7 @@ fn document_strategy(profile: &Profile) -> impl Strategy<Value = Document> {
             prop_oneof![Just(Hri::None), Just(Hri::Below)],
             style(),
         )
-            .prop_map(|((kind, data), height, hri, style)| Spec::Barcode {
+            .prop_map(|((kind, data), height, hri, style)| DocNode::Barcode {
                 kind,
                 data,
                 height,
@@ -884,12 +884,12 @@ fn document_strategy(profile: &Profile) -> impl Strategy<Value = Document> {
                 style,
             })
             .boxed(),
-        style().prop_map(Spec::Image).boxed(),
+        style().prop_map(DocNode::Image).boxed(),
         (prop_oneof![Just('-'), Just('='), Just('*')], style())
-            .prop_map(|(fill, style)| Spec::Divider { fill, style })
+            .prop_map(|(fill, style)| DocNode::Divider { fill, style })
             .boxed(),
-        style().prop_map(Spec::Spacer).boxed(),
-        (1u8..=3).prop_map(Spec::Feed).boxed(),
+        style().prop_map(DocNode::Spacer).boxed(),
+        (1u8..=3).prop_map(DocNode::Feed).boxed(),
     ];
     let mut cuts = Vec::new();
     if profile.caps.cut_full {
@@ -899,12 +899,16 @@ fn document_strategy(profile: &Profile) -> impl Strategy<Value = Document> {
         cuts.push(CutMode::Partial);
     }
     if !cuts.is_empty() {
-        leaves.push(proptest::sample::select(cuts).prop_map(Spec::Cut).boxed());
+        leaves.push(
+            proptest::sample::select(cuts)
+                .prop_map(DocNode::Cut)
+                .boxed(),
+        );
     }
     if profile.caps.pulse_standard {
         leaves.push(
             prop_oneof![Just(2u8), Just(5u8)]
-                .prop_map(Spec::Drawer)
+                .prop_map(DocNode::Drawer)
                 .boxed(),
         );
     }
@@ -912,9 +916,9 @@ fn document_strategy(profile: &Profile) -> impl Strategy<Value = Document> {
     let container = leaf.prop_recursive(2, 12, 5, |inner| {
         prop_oneof![
             (style(), proptest::collection::vec(inner.clone(), 1..5))
-                .prop_map(|(style, children)| Spec::Column { style, children }),
+                .prop_map(|(style, children)| DocNode::Column { style, children }),
             (style(), proptest::collection::vec(inner, 1..5)).prop_map(|(style, children)| {
-                Spec::Row {
+                DocNode::Row {
                     style,
                     children: row_children(children),
                 }
@@ -922,7 +926,7 @@ fn document_strategy(profile: &Profile) -> impl Strategy<Value = Document> {
         ]
     });
     (style(), proptest::collection::vec(container, 1..6))
-        .prop_map(|(style, children)| Document::new(Spec::Column { style, children }.node()))
+        .prop_map(|(style, children)| Document::new(DocNode::Column { style, children }.node()))
         .boxed()
 }
 
