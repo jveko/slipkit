@@ -2050,14 +2050,12 @@ fn a_right_aligned_box_that_would_cross_its_left_edge_is_a_grid_error() {
         {"type":"text","content":"1234567","style":{"width":64,"align":"right"}}
     ]}}"#;
     let profile = profile::by_id("generic-58mm").unwrap();
-    match error_of(json, &profile) {
-        Error::Unsupported {
-            reason: message, ..
-        } => {
-            assert_eq!(message, "a text line is wider than the print grid");
-        }
-        other => panic!("expected the grid error, got {other:?}"),
-    }
+    let error = error_of(json, &profile);
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
+        "a text line is wider than the print grid"
+    );
 }
 
 #[test]
@@ -2147,12 +2145,10 @@ fn a_right_aligned_line_wider_than_the_grid_is_a_grid_error() {
     let json = format!(
         r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":720,"align":"right","wrap":false}}}}}}"#
     );
-    match error_of(&json, &tm_t20iii()) {
-        Error::Unsupported {
-            reason: message, ..
-        } => {
-            assert_eq!(message, "a text line is wider than the print grid");
-        }
-        other => panic!("expected the grid error, got {other:?}"),
-    }
+    let error = error_of(&json, &tm_t20iii());
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "a text line is wider than the print grid"
+    );
 }

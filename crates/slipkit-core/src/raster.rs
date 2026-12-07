@@ -1016,6 +1016,42 @@ mod tests {
     }
 
     #[test]
+    fn an_image_wider_than_the_grid_names_the_image() {
+        use crate::Node;
+        use crate::layout::PlacedLeaf;
+        use crate::model::Image;
+
+        let node = Node::Image(Image {
+            data: String::new(),
+            width: Some(600),
+            dither: None,
+            style: Default::default(),
+        });
+        let document = crate::Document::new(node.clone());
+        let placed = PlacedLeaf {
+            node: &document.root,
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 10,
+            style: Default::default(),
+            lines: alloc::vec::Vec::new(),
+            line_height: 0,
+            line_box: 0,
+            barcode_module: None,
+        };
+        let error = super::check_geometry(&document, &placed, &profile_without_media(), 576)
+            .expect_err("an over-wide image box must fail");
+        assert_eq!(error.path(), Some("root"));
+        match error {
+            Error::Unsupported { reason, .. } => {
+                assert_eq!(reason, "an image is wider than the print grid");
+            }
+            other => panic!("expected an unsupported error, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn the_drawing_profile_uses_the_escpos_line_base() {
         let profile = Profile {
             id: String::from("star"),

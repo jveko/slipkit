@@ -1376,6 +1376,48 @@ mod tests {
         assert!(check_height(1, [16_777_217].into_iter()).is_err());
         assert!(check_height(u32::MAX, [].into_iter()).is_err());
         assert!(check_height(0, [u64::from(u32::MAX) + u64::from(u32::MAX)].into_iter()).is_err());
+        // The document as a whole has no node path.
+        match check_height(16_777_217, [].into_iter()) {
+            Err(crate::Error::Render { path, .. }) => assert_eq!(path, None),
+            other => panic!("expected a render error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_code_box_wider_than_the_grid_names_the_code() {
+        use super::{CODE_ALIGNMENT, NativeError, code_alignment};
+        use crate::layout::PlacedLeaf;
+        use crate::model::Qr;
+
+        let node = crate::Node::Qr(Qr {
+            data: String::from("hi"),
+            module: None,
+            ecc: None,
+            style: Default::default(),
+        });
+        let placed = PlacedLeaf {
+            node: &node,
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 0,
+            style: TextStyle::default(),
+            lines: alloc::vec::Vec::new(),
+            line_height: 0,
+            line_box: 0,
+            barcode_module: None,
+        };
+        let Err(NativeError::Fatal(error)) = code_alignment(&placed, 576, 6, "root.children[0]")
+        else {
+            panic!("expected a fatal alignment error");
+        };
+        match error {
+            crate::Error::Unsupported { path, reason } => {
+                assert_eq!(path.as_deref(), Some("root.children[0]"));
+                assert_eq!(reason, CODE_ALIGNMENT);
+            }
+            other => panic!("expected an unsupported error, got {other:?}"),
+        }
     }
 
     struct Marker;
