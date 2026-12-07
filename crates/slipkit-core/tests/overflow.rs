@@ -255,3 +255,78 @@ fn a_narrow_ellipsis_row_keeps_the_marker_as_min_content() {
     assert_eq!(laid.leaves[0].width, 36);
     assert_eq!(laid.leaves[0].lines, ["..."]);
 }
+
+#[test]
+fn a_clip_box_narrower_than_one_magnified_cell_prints_empty() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"text","content":"Kopi Senja",
+        "style":{"overflow":"clip","size":[2,2],"width":20}}}"#,
+    )
+    .unwrap();
+    let laid = layout(&doc, &tm());
+    assert_eq!(laid.leaves[0].lines, [""]);
+    assert!(laid.leaves[0].truncated);
+    let lowered =
+        slipkit_core::lower(&doc, &tm(), &slipkit_core::Options::default(), None).unwrap();
+    assert!(matches!(
+        lowered.report.substitutions[0].kind,
+        slipkit_core::SubstitutionKind::TextClipped
+    ));
+}
+
+#[test]
+fn a_narrow_magnified_box_prints_empty_on_a_58mm_profile() {
+    for id in ["generic-58mm", "POS-5890"] {
+        let doc = Document::from_json(
+            r#"{"schema":1,"root":{"type":"text","content":"Kopi Senja",
+            "style":{"overflow":"ellipsis","size":[2,2],"width":"5%"}}}"#,
+        )
+        .unwrap();
+        let profile = profile::by_id(id).unwrap();
+        let laid = layout(&doc, &profile);
+        assert_eq!(laid.leaves[0].lines, [""], "{id}");
+        assert!(laid.leaves[0].truncated, "{id}");
+        let lowered =
+            slipkit_core::lower(&doc, &profile, &slipkit_core::Options::default(), None).unwrap();
+        assert!(matches!(
+            lowered.report.substitutions[0].kind,
+            slipkit_core::SubstitutionKind::TextEllipsized
+        ));
+    }
+}
+
+#[test]
+fn a_zero_width_clip_box_prints_empty() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"text","content":"Kopi",
+        "style":{"width":"0ch","overflow":"clip"}}}"#,
+    )
+    .unwrap();
+    let laid = layout(&doc, &tm());
+    assert_eq!(laid.leaves[0].lines, [""]);
+    assert!(laid.leaves[0].truncated);
+    let lowered =
+        slipkit_core::lower(&doc, &tm(), &slipkit_core::Options::default(), None).unwrap();
+    assert!(matches!(
+        lowered.report.substitutions[0].kind,
+        slipkit_core::SubstitutionKind::TextClipped
+    ));
+}
+
+#[test]
+fn a_cut_first_line_and_a_fitting_second_line_report_the_clip() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"text","content":"Kopi Senja Special\nok",
+        "style":{"width":"12ch","overflow":"clip"}}}"#,
+    )
+    .unwrap();
+    let laid = layout(&doc, &tm());
+    assert_eq!(laid.leaves[0].lines, ["Kopi Senja S", "ok"]);
+    assert!(laid.leaves[0].truncated);
+    let lowered =
+        slipkit_core::lower(&doc, &tm(), &slipkit_core::Options::default(), None).unwrap();
+    assert!(matches!(
+        lowered.report.substitutions[0].kind,
+        slipkit_core::SubstitutionKind::TextClipped
+    ));
+}

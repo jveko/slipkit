@@ -386,7 +386,7 @@ fn cut_feed_lines_adds_lines_on_a_function_b_profile() {
 }
 
 #[test]
-fn a_function_a_profile_keeps_three_lines_and_honours_the_option() {
+fn a_function_a_profile_keeps_three_lines_and_honors_the_option() {
     let profile = profile_with(
         Capabilities {
             cut_partial: true,
@@ -603,6 +603,32 @@ fn a_drawer_error_does_not_retry_the_layout() {
     let error = to_ops_with(&doc, &profile, &options, &counter).unwrap_err();
     assert_eq!(error.path(), Some("options.drawer_on_ms"));
     assert_eq!(counter.measures.get(), once);
+}
+
+#[test]
+fn a_drawer_error_does_not_thin_a_barcode() {
+    // The barcode fits at the 3-dot module, but its row is wider than the
+    // paper, so the thinning plan names it. The drawer setting fails the pass
+    // without a retry, so the layout must not run again for the barcode.
+    let drawer = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"drawer","pin":2}]}}"#;
+    let with_code = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"drawer","pin":2},
+        {"type":"row","children":[
+            {"type":"barcode","kind":"code128","data":"ABC"},
+            {"type":"text","content":"A","style":{"width":600,"flex_shrink":0}}]}]}}"#;
+    let profile = tm_t88v();
+    let mut options = Options::default();
+    options.drawer_on_ms = 101;
+    let count = |json: &str| {
+        let counter = Counter::new();
+        let error = to_ops_with(&document(json), &profile, &options, &counter).unwrap_err();
+        assert_eq!(error.path(), Some("options.drawer_on_ms"), "{json}");
+        counter.measures.get()
+    };
+    assert_eq!(count(with_code), count(drawer));
 }
 
 #[test]

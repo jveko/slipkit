@@ -1881,7 +1881,9 @@ fn a_shaped_ellipsis_falls_back_to_a_shorter_marker() {
     }
 }
 
-struct NonMonotonic;
+struct NonMonotonic {
+    measured: std::cell::RefCell<Vec<String>>,
+}
 
 impl TextMeasure for NonMonotonic {
     fn measure_shaped(
@@ -1891,9 +1893,12 @@ impl TextMeasure for NonMonotonic {
         _profile: &Profile,
         _fit: TextFit,
     ) -> MeasuredText {
+        self.measured.borrow_mut().push(text.to_owned());
         let width = match text {
-            "مرح" => 50,
-            "مرحبا" => 30,
+            // Three characters measure wider than five, so the widths are not
+            // monotonic in prefix length.
+            "مرح" => 30,
+            "مرحبا" => 10,
             _ => 10 * u16::try_from(text.chars().count()).unwrap_or(u16::MAX),
         };
         MeasuredText {
@@ -1906,11 +1911,20 @@ impl TextMeasure for NonMonotonic {
 
 #[test]
 fn a_non_monotonic_measurer_still_yields_a_line_that_fits() {
-    let doc = shaped_box_overflow("مرحباX", 35, Overflow::Ellipsis);
-    let laid = layout_with(&doc, &tm_t20iii(), &NonMonotonic);
+    let measurer = NonMonotonic {
+        measured: std::cell::RefCell::new(Vec::new()),
+    };
+    let doc = shaped_box_overflow("مرحباX", 35, Overflow::Clip);
+    let laid = layout_with(&doc, &tm_t20iii(), &measurer);
     let line = &laid.leaves[0].lines[0];
+    assert_eq!(line, "مرحبا");
+    {
+        let measured = measurer.measured.borrow();
+        assert!(measured.iter().any(|text| text == "مرح"));
+        assert!(measured.iter().any(|text| text == "مرحبا"));
+    }
     assert!(
-        NonMonotonic
+        measurer
             .measure_shaped(
                 line,
                 &TextStyle::default(),
@@ -1918,8 +1932,34 @@ fn a_non_monotonic_measurer_still_yields_a_line_that_fits() {
                 TextFit::MaxContent
             )
             .width
-            <= 40
+            <= 35
     );
+}
+
+#[test]
+fn a_shaped_line_that_fits_exactly_is_kept_whole() {
+    for overflow in [Overflow::Clip, Overflow::Ellipsis] {
+        let doc = shaped_box_overflow("مرحبا", 50, overflow);
+        let stub = StubMeasurer {
+            line_height: 26,
+            ..Default::default()
+        };
+        let laid = layout_with(&doc, &tm_t20iii(), &stub);
+        assert_eq!(laid.leaves[0].lines, ["مرحبا"], "{overflow:?}");
+        assert!(!laid.leaves[0].truncated, "{overflow:?}");
+    }
+}
+
+#[test]
+fn a_shaped_ellipsis_trims_the_space_before_the_marker_at_95_dots() {
+    let doc = shaped_box_overflow("مرحبا بالعالم", 95, Overflow::Ellipsis);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].lines, ["مرحبا..."]);
+    assert!(laid.leaves[0].truncated);
 }
 
 #[test]
