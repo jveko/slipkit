@@ -175,6 +175,32 @@ fn a_drawer_on_sm_l200_is_skipped_and_on_tsp100iv_is_emitted() {
 }
 
 #[test]
+fn the_added_star_profiles_pin_their_cut_and_drawer_bytes() {
+    for id in ["mC-Print2", "TSP100IV-58", "mC-Print3-58", "BSC10II"] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(
+            protocol::encode(&[Op::Cut(CutMode::Partial)], &profile).unwrap(),
+            [0x1B, 0x64, 0x03],
+            "{id}"
+        );
+    }
+    let bsc = profile::by_id("BSC10II").unwrap();
+    assert_eq!(
+        protocol::encode(
+            &[Op::Drawer {
+                pin: 2,
+                on_ms: 100,
+                off_ms: 500
+            }],
+            &bsc
+        )
+        .unwrap(),
+        [0x1B, 0x07, 0x0A, 0x32, 0x07],
+        "BSC10II"
+    );
+}
+
+#[test]
 fn an_invalid_barcode_is_rejected_before_encoding() {
     let error = Document::from_json(
         r#"{"schema":1,"root":{"type":"barcode","kind":"ean13","data":"5901234123456"}}"#,

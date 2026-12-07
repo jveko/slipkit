@@ -1,5 +1,5 @@
 {
-  "source": "StarPRNT Command Specifications Rev 4.01, https://www.starasia.com/Download/Manual/starprnt_cm_en.pdf; Rev 2.25, https://starmicronics.com/support/Mannualfolder/StarPRNT_cm_en.pdf; TSP100IV Rev 2.20, https://www.starasia.com/Download/Manual/tsp100iv_spc_en.pdf; mC-Print3 2nd Generation Rev 1.70, https://www.starasia.com/Download/Manual/mc-print3-2_spc_en.pdf; mPOP Rev 5.40, https://www.starasia.com/Download/Manual/mpop_spc_en.pdf; SM-L200 Hardware Manual Rev 2.6, https://starmicronics.com/support/Mannualfolder/sm-l200_hm_en.pdf; SM-L300 Hardware Manual Rev 1.2, https://www.starasia.com/Download/Manual/sm-l300_hm_en.pdf. Factual parameters only. Page-table identity is assumed from the Star page names.",
+  "source": "StarPRNT Command Specifications Rev 4.01, https://www.starasia.com/Download/Manual/starprnt_cm_en.pdf; Rev 2.25, https://starmicronics.com/support/Mannualfolder/StarPRNT_cm_en.pdf; TSP100IV Rev 2.20, https://www.starasia.com/Download/Manual/tsp100iv_spc_en.pdf; mC-Print3 2nd Generation Rev 1.70, https://www.starasia.com/Download/Manual/mc-print3-2_spc_en.pdf; mPOP Rev 5.40, https://www.starasia.com/Download/Manual/mpop_spc_en.pdf; SM-L200 Hardware Manual Rev 2.6, https://starmicronics.com/support/Mannualfolder/sm-l200_hm_en.pdf; SM-L300 Hardware Manual Rev 1.2, https://www.starasia.com/Download/Manual/sm-l300_hm_en.pdf; mC-Print2 Spec Sheet, https://media.starmicronics.com/hubfs/Spec%20Sheets/mC-Print2%20Spec%20Sheet-02-16-2022.pdf; BSC10II Spec Sheet, https://media.starmicronics.com/hubfs/Spec%20Sheets/BSC10II%20UE%20Spec%20Sheet.pdf; StarPRNT Command Specifications Rev 4.20 (model command tables), https://www.starasia.com/Download/Manual/starprnt_cm_en.pdf. Factual parameters only. Page-table identity is assumed from the Star page names.",
   "profiles": [
     {
       "id": "TSP100IV",
@@ -11,6 +11,102 @@
       "fonts": [
         { "index": 0, "name": "Font A", "columns": 48, "cell_width": 12, "cell_height": 24 },
         { "index": 1, "name": "Font B", "columns": 64, "cell_width": 9, "cell_height": 24 }
+      ],
+      "code_pages": [
+        { "slot": 0, "name": "Normal" },
+        { "slot": 1, "name": "CP437" },
+        { "slot": 5, "name": "CP852" },
+        { "slot": 6, "name": "CP860" },
+        { "slot": 7, "name": "CP861" },
+        { "slot": 8, "name": "CP863" },
+        { "slot": 9, "name": "CP865" },
+        { "slot": 10, "name": "CP866" },
+        { "slot": 11, "name": "CP855" },
+        { "slot": 12, "name": "CP857" },
+        { "slot": 13, "name": "CP862" },
+        { "slot": 14, "name": "CP864" },
+        { "slot": 15, "name": "CP737" },
+        { "slot": 17, "name": "CP869" },
+        { "slot": 32, "name": "CP1252" },
+        { "slot": 33, "name": "CP1250" },
+        { "slot": 34, "name": "CP1251" }
+      ],
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": true,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "graphics": false,
+        "high_density": false,
+        "qr": true,
+        "pdf417": false,
+        "cut_full": false,
+        "cut_partial": true,
+        "pulse_standard": true,
+        "pulse_bel": false,
+        "star_commands": false,
+        "max_magnification": 6,
+        "max_qr_version": 40
+      }
+    },
+    {
+      "id": "TSP100IV-58",
+      "name": "TSP100IV-58",
+      "vendor": "Star Micronics",
+      "notes": "Assumes the single-byte (SBCS) memory-switch setting. Assumes the 58 mm roll paper guide and the 48 mm / 384-dot print width (MSW4 = 48 mm).",
+      "protocol": "starprnt",
+      "media": { "kind": "roll", "dpi": 203, "width_mm": 48.0, "width_dots": 384 },
+      "fonts": [
+        { "index": 0, "name": "Font A", "columns": 32, "cell_width": 12, "cell_height": 24 },
+        { "index": 1, "name": "Font B", "columns": 42, "cell_width": 9, "cell_height": 24 }
+      ],
+      "code_pages": [
+        { "slot": 0, "name": "Normal" },
+        { "slot": 1, "name": "CP437" },
+        { "slot": 5, "name": "CP852" },
+        { "slot": 6, "name": "CP860" },
+        { "slot": 7, "name": "CP861" },
+        { "slot": 8, "name": "CP863" },
+        { "slot": 9, "name": "CP865" },
+        { "slot": 10, "name": "CP866" },
+        { "slot": 11, "name": "CP855" },
+        { "slot": 12, "name": "CP857" },
+        { "slot": 13, "name": "CP862" },
+        { "slot": 14, "name": "CP864" },
+        { "slot": 15, "name": "CP737" },
+        { "slot": 17, "name": "CP869" },
+        { "slot": 32, "name": "CP1252" },
+        { "slot": 33, "name": "CP1250" },
+        { "slot": 34, "name": "CP1251" }
+      ],
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": true,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "graphics": false,
+        "high_density": false,
+        "qr": true,
+        "pdf417": false,
+        "cut_full": false,
+        "cut_partial": true,
+        "pulse_standard": true,
+        "pulse_bel": false,
+        "star_commands": false,
+        "max_magnification": 6,
+        "max_qr_version": 40
+      }
+    },
+    {
+      "id": "mC-Print2",
+      "name": "mC-Print2",
+      "vendor": "Star Micronics",
+      "notes": "Assumes the single-byte (SBCS) memory-switch setting. Assumes the factory 48 mm / 384-dot print region (58 mm paper, MSW4 = 0).",
+      "protocol": "starprnt",
+      "media": { "kind": "roll", "dpi": 203, "width_mm": 48.0, "width_dots": 384 },
+      "fonts": [
+        { "index": 0, "name": "Font A", "columns": 32, "cell_width": 12, "cell_height": 24 },
+        { "index": 1, "name": "Font B", "columns": 42, "cell_width": 9, "cell_height": 24 }
       ],
       "code_pages": [
         { "slot": 0, "name": "Normal" },
@@ -98,6 +194,54 @@
       }
     },
     {
+      "id": "mC-Print3-58",
+      "name": "mC-Print3-58",
+      "vendor": "Star Micronics",
+      "notes": "Assumes the single-byte (SBCS) memory-switch setting. Assumes the optional 58 mm roll paper guide and the 48 mm / 384-dot print width (MSW4 = 48 mm).",
+      "protocol": "starprnt",
+      "media": { "kind": "roll", "dpi": 203, "width_mm": 48.0, "width_dots": 384 },
+      "fonts": [
+        { "index": 0, "name": "Font A", "columns": 32, "cell_width": 12, "cell_height": 24 },
+        { "index": 1, "name": "Font B", "columns": 42, "cell_width": 9, "cell_height": 24 }
+      ],
+      "code_pages": [
+        { "slot": 0, "name": "Normal" },
+        { "slot": 1, "name": "CP437" },
+        { "slot": 5, "name": "CP852" },
+        { "slot": 6, "name": "CP860" },
+        { "slot": 7, "name": "CP861" },
+        { "slot": 8, "name": "CP863" },
+        { "slot": 9, "name": "CP865" },
+        { "slot": 10, "name": "CP866" },
+        { "slot": 11, "name": "CP855" },
+        { "slot": 12, "name": "CP857" },
+        { "slot": 13, "name": "CP862" },
+        { "slot": 14, "name": "CP864" },
+        { "slot": 15, "name": "CP737" },
+        { "slot": 17, "name": "CP869" },
+        { "slot": 32, "name": "CP1252" },
+        { "slot": 33, "name": "CP1250" },
+        { "slot": 34, "name": "CP1251" }
+      ],
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": true,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "graphics": false,
+        "high_density": false,
+        "qr": true,
+        "pdf417": false,
+        "cut_full": false,
+        "cut_partial": true,
+        "pulse_standard": true,
+        "pulse_bel": false,
+        "star_commands": false,
+        "max_magnification": 6,
+        "max_qr_version": 40
+      }
+    },
+    {
       "id": "mPOP",
       "name": "mPOP",
       "vendor": "Star Micronics",
@@ -137,6 +281,54 @@
         "qr": true,
         "pdf417": false,
         "cut_full": true,
+        "cut_partial": true,
+        "pulse_standard": true,
+        "pulse_bel": false,
+        "star_commands": false,
+        "max_magnification": 6,
+        "max_qr_version": 40
+      }
+    },
+    {
+      "id": "BSC10II",
+      "name": "BSC10II",
+      "vendor": "Star Micronics",
+      "notes": "Assumes the single-byte (SBCS) memory-switch setting. Assumes StarPRNT emulation and the default 72 mm / 576-dot print width (80 mm paper). The BSC10IIU ships with ESC/POS emulation as the default; this profile needs StarPRNT selected.",
+      "protocol": "starprnt",
+      "media": { "kind": "roll", "dpi": 203, "width_mm": 72.0, "width_dots": 576 },
+      "fonts": [
+        { "index": 0, "name": "Font A", "columns": 48, "cell_width": 12, "cell_height": 24 },
+        { "index": 1, "name": "Font B", "columns": 64, "cell_width": 9, "cell_height": 24 }
+      ],
+      "code_pages": [
+        { "slot": 0, "name": "Normal" },
+        { "slot": 1, "name": "CP437" },
+        { "slot": 5, "name": "CP852" },
+        { "slot": 6, "name": "CP860" },
+        { "slot": 7, "name": "CP861" },
+        { "slot": 8, "name": "CP863" },
+        { "slot": 9, "name": "CP865" },
+        { "slot": 10, "name": "CP866" },
+        { "slot": 11, "name": "CP855" },
+        { "slot": 12, "name": "CP857" },
+        { "slot": 13, "name": "CP862" },
+        { "slot": 14, "name": "CP864" },
+        { "slot": 15, "name": "CP737" },
+        { "slot": 17, "name": "CP869" },
+        { "slot": 32, "name": "CP1252" },
+        { "slot": 33, "name": "CP1250" },
+        { "slot": 34, "name": "CP1251" }
+      ],
+      "caps": {
+        "barcode_a": false,
+        "barcode_b": true,
+        "bit_image_column": false,
+        "bit_image_raster": true,
+        "graphics": false,
+        "high_density": false,
+        "qr": true,
+        "pdf417": false,
+        "cut_full": false,
         "cut_partial": true,
         "pulse_standard": true,
         "pulse_bel": false,

@@ -203,9 +203,21 @@ fn every_builtin_dpi_fits_motion_units() {
 
 #[test]
 fn star_profiles_are_starprnt() {
-    for (id, width, width_mm, a, b, cut_full, cut_partial, tear_bar, drawer, max, qr_version) in [
+    for (
+        id,
+        width,
+        width_mm,
+        a,
+        b,
+        cut_full,
+        cut_partial,
+        pulse_standard,
+        max_magnification,
+        max_qr_version,
+        tear_bar,
+    ) in [
         (
-            "TSP100IV", 576, 72.0, 48, 64, false, true, false, true, 6, 40,
+            "TSP100IV", 576, 72.0, 48, 64, false, true, true, 6, 40, false,
         ),
         (
             "mC-Print3",
@@ -215,17 +227,59 @@ fn star_profiles_are_starprnt() {
             64,
             false,
             true,
-            false,
             true,
             6,
             40,
+            false,
         ),
-        ("mPOP", 384, 48.0, 32, 42, true, true, false, true, 6, 40),
+        ("mPOP", 384, 48.0, 32, 42, true, true, true, 6, 40, false),
         (
-            "SM-L200", 384, 48.0, 32, 42, false, false, true, false, 3, 9,
+            "SM-L200", 384, 48.0, 32, 42, false, false, false, 3, 9, true,
         ),
         (
-            "SM-L300", 576, 72.0, 48, 64, false, false, true, false, 6, 40,
+            "SM-L300", 576, 72.0, 48, 64, false, false, false, 6, 40, true,
+        ),
+        (
+            "mC-Print2",
+            384,
+            48.0,
+            32,
+            42,
+            false,
+            true,
+            true,
+            6,
+            40,
+            false,
+        ),
+        (
+            "TSP100IV-58",
+            384,
+            48.0,
+            32,
+            42,
+            false,
+            true,
+            true,
+            6,
+            40,
+            false,
+        ),
+        (
+            "mC-Print3-58",
+            384,
+            48.0,
+            32,
+            42,
+            false,
+            true,
+            true,
+            6,
+            40,
+            false,
+        ),
+        (
+            "BSC10II", 576, 72.0, 48, 64, false, true, true, 6, 40, false,
         ),
     ] {
         let profile = profile::by_id(id).unwrap();
@@ -261,9 +315,9 @@ fn star_profiles_are_starprnt() {
             cut_full,
             cut_partial,
             tear_bar,
-            pulse_standard: drawer,
-            max_magnification: max,
-            max_qr_version: qr_version,
+            pulse_standard,
+            max_magnification,
+            max_qr_version,
             ..Capabilities::default()
         };
         assert_eq!(profile.caps, expected, "{id}");
@@ -321,6 +375,22 @@ fn star_profile_notes_record_the_assumptions() {
             "SM-L300",
             "Assumes the 72 mm / 576-dot print width (80 mm paper).",
         ),
+        (
+            "mC-Print2",
+            "Assumes the factory 48 mm / 384-dot print region (58 mm paper, MSW4 = 0).",
+        ),
+        (
+            "TSP100IV-58",
+            "Assumes the 58 mm roll paper guide and the 48 mm / 384-dot print width (MSW4 = 48 mm).",
+        ),
+        (
+            "mC-Print3-58",
+            "Assumes the optional 58 mm roll paper guide and the 48 mm / 384-dot print width (MSW4 = 48 mm).",
+        ),
+        (
+            "BSC10II",
+            "Assumes StarPRNT emulation and the default 72 mm / 576-dot print width (80 mm paper).",
+        ),
     ] {
         let profile = profile::by_id(id).unwrap();
         assert!(
@@ -330,6 +400,25 @@ fn star_profile_notes_record_the_assumptions() {
             "{id}"
         );
         assert!(profile.notes.contains(width), "{id}");
+        if id == "BSC10II" {
+            assert!(
+                profile.notes.contains(
+                    "The BSC10IIU ships with ESC/POS emulation as the default; this profile needs StarPRNT selected."
+                ),
+                "{id}"
+            );
+        }
+    }
+}
+
+#[test]
+fn added_star_profiles_display_their_names() {
+    for id in ["mC-Print2", "TSP100IV-58", "mC-Print3-58", "BSC10II"] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(profile.name, id, "{id}");
+        assert_eq!(profile.vendor, "Star Micronics", "{id}");
+        assert_eq!(profile.fonts[0].name, "Font A", "{id}");
+        assert_eq!(profile.fonts[1].name, "Font B", "{id}");
     }
 }
 
@@ -348,6 +437,9 @@ fn star_profile_source_lists_the_documents() {
         "mpop_spc_en.pdf",
         "sm-l200_hm_en.pdf",
         "sm-l300_hm_en.pdf",
+        "mC-Print2%20Spec%20Sheet-02-16-2022.pdf",
+        "BSC10II%20UE%20Spec%20Sheet.pdf",
+        "Rev 4.20 (model command tables)",
     ] {
         assert!(json.contains(url), "source lacks {url}");
     }

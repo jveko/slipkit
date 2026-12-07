@@ -22,9 +22,9 @@ a printer.
   A raster mode draws the whole receipt, so printers with the same paper width and dpi print it the
   same way whatever their brand.
 - **Printer profiles.** A profile describes the paper width, dpi, fonts, code pages and native
-  features of one model. Built-in profiles cover 50 ESC/POS models, 5 Star models (TSP100IV,
-  mC-Print3, mPOP, SM-L200 and SM-L300) and two generic profiles, `generic-58mm` and
-  `generic-80mm`.
+  features of one model. Built-in profiles cover 50 ESC/POS models, 9 Star models (TSP100IV,
+  TSP100IV-58, mC-Print2, mC-Print3, mC-Print3-58, mPOP, BSC10II, SM-L200 and SM-L300) and two
+  generic profiles, `generic-58mm` and `generic-80mm`.
 - **Preview.** `preview` renders the bytes for an ESC/POS profile back into a PNG image.
 - **Small core.** `slipkit-core` builds without the standard library, so it can run on embedded
   targets.
