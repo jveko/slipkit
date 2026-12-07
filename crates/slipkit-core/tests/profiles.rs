@@ -453,3 +453,39 @@ fn star_profile_source_lists_the_documents() {
         assert!(json.contains(url), "source lacks {url}");
     }
 }
+
+/// Code page numbers the SMCS Command Emulator lists for `ESC GS t`.
+///
+/// Command Emulator on SMCS Information, Jun 18, 2018, section 2, note to
+/// `ESC GS t`: "CodePage 437, 932, 858, 852, 860, 861, 863, 865, 866, 855,
+/// 857, 862, 864, 737, 869, 874, 1252, 1250 and 1251 are supported."
+const EMULATOR_CODE_PAGES: &[u16] = &[
+    437, 932, 858, 852, 860, 861, 863, 865, 866, 855, 857, 862, 864, 737, 869, 874, 1252, 1250,
+    1251,
+];
+
+#[test]
+fn star_code_pages_are_listed_by_the_emulator() {
+    for profile in slipkit_core::profile::builtin()
+        .unwrap()
+        .into_iter()
+        .filter(|profile| profile.protocol == Protocol::StarPrnt)
+    {
+        assert_eq!(profile.code_pages[0].slot, 0, "{}", profile.id);
+        assert_eq!(profile.code_pages[0].name, "Normal", "{}", profile.id);
+        for page in &profile.code_pages[1..] {
+            let number: u16 = page
+                .name
+                .strip_prefix("CP")
+                .expect("CP prefix")
+                .parse()
+                .expect("digits");
+            assert!(
+                EMULATOR_CODE_PAGES.contains(&number),
+                "{}: {}",
+                profile.id,
+                page.name
+            );
+        }
+    }
+}
