@@ -1,8 +1,8 @@
 # Roadmap
 
-Phases build on each other. Nothing after Phase 1 starts until real users ask for it — this document is a direction, not a backlog.
+Phases build on each other. Nothing after Phase 1 starts until real users ask for it. This document is a direction, not a backlog.
 
-## Phase 0 — Foundation (v0.1)
+## Phase 0: Foundation (v0.1)
 
 - Rust core: document model (versioned JSON), Taffy flexbox layout, printer profiles
 - ESC/POS and StarPRNT encoders, each paired with a decoder
@@ -11,7 +11,7 @@ Phases build on each other. Nothing after Phase 1 starts until real users ask fo
 - TCP transport
 - Flutter binding
 
-## Phase 1 — Zero-config and reliability (v0.2–v0.3)
+## Phase 1: Zero-config and reliability (v0.2 to v0.3)
 
 - Discovery on LAN, USB and BLE, with model auto-detection (ESC/POS `GS I`, Star identification)
 - Job queue with real-time status (paper out, cover open, offline), retries, optional on-disk persistence
@@ -20,7 +20,7 @@ Phases build on each other. Nothing after Phase 1 starts until real users ask fo
 - Star Line mode encoder
 - JS/WASM binding, including WebUSB / WebSerial / WebBluetooth printing from the browser
 
-## Phase 2 — Ecosystem (v0.4–v1.0)
+## Phase 2: Ecosystem (v0.4 to v1.0)
 
 - UniFFI bindings: Kotlin, Swift, Python, C#
 - Visual designer in the browser, running the real core through WASM
@@ -30,7 +30,7 @@ Phases build on each other. Nothing after Phase 1 starts until real users ask fo
 - Standalone conformance test suite other printer libraries can use
 - Community compatibility database of tested printers
 
-## Phase 3 — Platform (post-v1)
+## Phase 3: Platform (post-v1)
 
 - Label printers: ZPL and TSPL encoders
 - Protocol translation proxy (ESC/POS ⇄ StarPRNT) built on decode + encode
@@ -39,7 +39,7 @@ Phases build on each other. Nothing after Phase 1 starts until real users ask fo
 - MCP server so AI agents can discover printers and print
 - `no_std` embedded build (e.g. ESP32 Wi-Fi/BLE print adapter)
 
-## Phase 4 — Moonshots
+## Phase 4: Moonshots
 
 - Full POS peripheral layer: cash drawers, customer displays, scales, scanners
 - Fleet management (hosted): printer health across stores, remote configuration
