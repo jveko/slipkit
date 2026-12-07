@@ -144,6 +144,27 @@ fn derived_cell_widths_and_exceptions_are_pinned() {
 }
 
 #[test]
+fn partial_only_profiles_have_no_full_cut() {
+    for id in ["TM-T88II", "TM-T88III", "ITPP047"] {
+        let profile = profile::by_id(id).unwrap();
+        assert!(!profile.caps.cut_full, "{id}");
+        assert!(profile.caps.cut_partial, "{id}");
+    }
+    for (id, full, partial) in [
+        ("P822D", true, true),
+        ("RP326", true, true),
+        ("RP332", true, false),
+    ] {
+        let profile = profile::by_id(id).unwrap();
+        assert_eq!(
+            (profile.caps.cut_full, profile.caps.cut_partial),
+            (full, partial),
+            "{id}"
+        );
+    }
+}
+
+#[test]
 fn line_advance_and_dpi_use_the_profile() {
     let tm = profile::by_id("TM-T88V").unwrap();
     assert_eq!(tm.dpi(), 180);

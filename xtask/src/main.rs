@@ -16,6 +16,9 @@ const ESCPOS_DB_REPO: &str = "receipt-print-hq/escpos-printer-db";
 /// Upstream column counts for these models are wrong. Keep the default cell widths.
 const CELL_WIDTH_EXCEPTIONS: [&str; 2] = ["NT-80-V-UL", "TSP800"];
 
+/// Models with a partial cutter only. Upstream lists a full cut for them.
+const PARTIAL_ONLY: [&str; 3] = ["TM-T88II", "TM-T88III", "ITPP047"];
+
 /// Model names that resolve to another bundled profile.
 ///
 /// Epson TM-T88VI Technical Reference Guide Rev. M and TM-T88VII Technical
@@ -185,6 +188,9 @@ fn convert_profile(id: &str, source: &Value) -> Result<Value> {
             "star_commands": feature("starCommands")?,
         },
     });
+    if PARTIAL_ONLY.contains(&id) {
+        profile["caps"]["cut_full"] = json!(false);
+    }
     let notes = text("notes");
     if !notes.is_empty() {
         profile["notes"] = json!(notes);

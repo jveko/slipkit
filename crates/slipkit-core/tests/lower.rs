@@ -14,7 +14,9 @@ use slipkit_core::protocol::Bitmap;
 use slipkit_core::protocol::Op;
 use slipkit_core::protocol::escpos;
 use slipkit_core::raster::{BandImage, BandPart, RasterError, Rasterize};
-use slipkit_core::{Document, Error, Node, Options, RenderMode, encode, to_ops, to_ops_with};
+use slipkit_core::{
+    Document, Error, Node, Options, RenderMode, SubstitutionKind, encode, to_ops, to_ops_with,
+};
 
 fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
@@ -256,6 +258,22 @@ fn cut_mode_falls_back_to_what_the_profile_has() {
         .unwrap(),
         with_setup([Op::FeedLines(3), Op::Cut(CutMode::Partial),])
     );
+}
+
+#[test]
+fn a_full_cut_on_a_partial_only_printer_prints_partial_and_reports() {
+    let doc = document(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
+    let profile = profile::by_id("TM-T88III").unwrap();
+    let lowered = slipkit_core::lower(&doc, &profile, &Options::default(), None).unwrap();
+    assert!(lowered.ops.contains(&Op::Cut(CutMode::Partial)));
+    assert!(!lowered.ops.contains(&Op::Cut(CutMode::Full)));
+    assert!(lowered.report.substitutions.iter().any(|s| matches!(
+        s.kind,
+        SubstitutionKind::CutMode {
+            requested: CutMode::Full,
+            printed: CutMode::Partial
+        }
+    )));
 }
 
 #[test]
