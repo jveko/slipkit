@@ -3,7 +3,7 @@ use std::cell::RefCell;
 
 use base64::Engine as _;
 use libfuzzer_sys::fuzz_target;
-use slipkit::{Document, Painter, RenderMode, encode, profile};
+use slipkit::{Document, Encoder, Painter, RenderMode, profile};
 use slipkit_core::model::Dither;
 use slipkit_core::protocol::Bitmap;
 use slipkit_render::{Point, Size};
@@ -47,7 +47,13 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(document) = Document::from_json(&json)
         && let Ok(printer) = profile::by_id("generic-80mm")
     {
-        let _ = encode(&document, &printer, RenderMode::Raster);
-        let _ = encode(&document, &printer, RenderMode::Auto);
+        let _ = Encoder::new(&printer)
+            .mode(RenderMode::Raster)
+            .encode(&document)
+            .map(|output| output.bytes);
+        let _ = Encoder::new(&printer)
+            .mode(RenderMode::Auto)
+            .encode(&document)
+            .map(|output| output.bytes);
     }
 });

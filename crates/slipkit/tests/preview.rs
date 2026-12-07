@@ -6,7 +6,7 @@
     feature = "bundled-font"
 ))]
 
-use slipkit::{Document, Error, RenderMode, encode, profile};
+use slipkit::{Document, Encoder, Error, profile};
 
 fn document(json: &str) -> Document {
     Document::from_json(json).expect("test document is valid")
@@ -22,17 +22,17 @@ fn preview_is_render_of_the_encoded_bytes() {
             {"type":"cut"}
         ]}}"#,
     );
-    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let bytes = Encoder::new(&profile).encode(&document).unwrap().bytes;
     let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
     let expected = slipkit_render::render_png(&ops, &profile).unwrap();
-    assert_eq!(slipkit::preview(&document, &profile).unwrap(), expected);
+    assert_eq!(Encoder::new(&profile).preview(&document).unwrap(), expected);
 }
 
 #[test]
 fn preview_has_the_paper_width() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
-    let png = slipkit::preview(&document, &profile).unwrap();
+    let png = Encoder::new(&profile).preview(&document).unwrap();
     let page = image::load_from_memory(&png).unwrap();
     assert_eq!(page.width(), 512);
     assert!(page.height() > 0);
@@ -42,8 +42,8 @@ fn preview_has_the_paper_width() {
 fn an_image_document_fails_like_encode() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"image","data":"AAAA","width":8}}"#);
-    let encode_error = encode(&document, &profile, RenderMode::Auto).unwrap_err();
-    let preview_error = slipkit::preview(&document, &profile).unwrap_err();
+    let encode_error = Encoder::new(&profile).encode(&document).unwrap_err();
+    let preview_error = Encoder::new(&profile).preview(&document).unwrap_err();
     match (encode_error, preview_error) {
         (
             Error::Invalid {
@@ -72,7 +72,7 @@ fn a_page_too_tall_is_a_render_error() {
         r#"{{"schema":1,"root":{{"type":"column","children":[{feeds}]}}}}"#
     ));
     let profile = profile::by_id("TM-T88V").unwrap();
-    let error = slipkit::preview(&document, &profile).unwrap_err();
+    let error = Encoder::new(&profile).preview(&document).unwrap_err();
     match error {
         Error::Render { path, reason } => {
             assert_eq!(path, None);
@@ -87,7 +87,7 @@ fn star_preview_needs_an_escpos_profile() {
     let profile = profile::by_id("TSP100IV").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
     let expected = "preview needs an ESC/POS profile";
-    match slipkit::preview(&document, &profile) {
+    match Encoder::new(&profile).preview(&document) {
         Err(Error::Unsupported { path, reason }) => {
             assert_eq!(path, None);
             assert_eq!(reason, expected);
@@ -95,12 +95,12 @@ fn star_preview_needs_an_escpos_profile() {
         other => panic!("expected Unsupported from preview, got {other:?}"),
     }
     let painter = slipkit::Painter::new().expect("the bundled font loads");
-    match slipkit::preview_with(&document, &profile, &painter) {
+    match Encoder::new(&profile).painter(&painter).preview(&document) {
         Err(Error::Unsupported { path, reason }) => {
             assert_eq!(path, None);
             assert_eq!(reason, expected);
         }
-        other => panic!("expected Unsupported from preview_with, got {other:?}"),
+        other => panic!("expected Unsupported from the caller painter, got {other:?}"),
     }
 }
 
@@ -109,7 +109,7 @@ fn a_star_document_error_comes_before_the_preview_guard() {
     let profile = profile::by_id("TSP100IV").unwrap();
     let painter = slipkit::Painter::new().expect("the bundled font loads");
     let document = document(r#"{"schema":1,"root":{"type":"image","data":"AAAA","width":8}}"#);
-    match slipkit::preview_with(&document, &profile, &painter) {
+    match Encoder::new(&profile).painter(&painter).preview(&document) {
         Err(Error::Invalid { path, .. }) => assert!(path.ends_with(".data")),
         other => panic!("expected Invalid, got {other:?}"),
     }

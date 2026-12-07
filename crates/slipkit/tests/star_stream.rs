@@ -523,8 +523,12 @@ fn star_documents_walk_cleanly() {
                 for mode in [slipkit::RenderMode::Auto, slipkit::RenderMode::Raster] {
                     per_profile_all.set(per_profile_all.get() + 1);
                     total.set(total.get() + 1);
-                    if let Ok(bytes) = slipkit::encode_with(&document, profile, mode, &painter) {
-                        walk(&bytes, profile)
+                    if let Ok(output) = slipkit::Encoder::new(profile)
+                        .painter(&painter)
+                        .mode(mode)
+                        .encode(&document)
+                    {
+                        walk(&output.bytes, profile)
                             .map_err(proptest::test_runner::TestCaseError::fail)?;
                         per_profile_ok.set(per_profile_ok.get() + 1);
                         total_ok.set(total_ok.get() + 1);

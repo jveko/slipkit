@@ -16,7 +16,7 @@ use common::{
     crop_rows, elided_hexdump, elided_hexdump_with_header, fallback_painter, ops_summary, rasters,
     star_hexdump,
 };
-use slipkit::{Document, Painter, Profile, RenderMode, encode_with, profile};
+use slipkit::{Document, Encoder, Painter, Profile, RenderMode, profile};
 use slipkit_core::protocol::{Bitmap, escpos};
 use slipkit_core::{Options, to_ops_with};
 use slipkit_render::Rasterizer;
@@ -77,8 +77,18 @@ fn raster_golden_is_shared_by_the_equal_media_brands() {
     let document = document(&fixture());
     let t20 = tm_t20iii();
     let tsp = tsp600();
-    let bytes = encode_with(&document, &t20, RenderMode::Raster, &painter).unwrap();
-    let tsp_bytes = encode_with(&document, &tsp, RenderMode::Raster, &painter).unwrap();
+    let bytes = Encoder::new(&t20)
+        .painter(&painter)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap()
+        .bytes;
+    let tsp_bytes = Encoder::new(&tsp)
+        .painter(&painter)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     assert_eq!(bytes, tsp_bytes, "equal media print the same bytes");
 
     let ops = escpos::decode(&bytes, &t20);
@@ -96,8 +106,18 @@ fn raster_page_grid_is_one_inked_row() {
     let document = document(&page_fixture());
     let t20 = tm_t20iii();
     let tsp = tsp600();
-    let bytes = encode_with(&document, &t20, RenderMode::Raster, &painter).unwrap();
-    let tsp_bytes = encode_with(&document, &tsp, RenderMode::Raster, &painter).unwrap();
+    let bytes = Encoder::new(&t20)
+        .painter(&painter)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap()
+        .bytes;
+    let tsp_bytes = Encoder::new(&tsp)
+        .painter(&painter)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     assert_eq!(bytes, tsp_bytes, "equal media print the same bytes");
 
     let ops = escpos::decode(&bytes, &t20);
@@ -117,8 +137,18 @@ fn auto_goldens_are_taken_per_brand() {
     let document = document(&fixture());
     let t20 = tm_t20iii();
     let tsp = tsp600();
-    let t20_bytes = encode_with(&document, &t20, RenderMode::Auto, &painter).unwrap();
-    let tsp_bytes = encode_with(&document, &tsp, RenderMode::Auto, &painter).unwrap();
+    let t20_bytes = Encoder::new(&t20)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
+    let tsp_bytes = Encoder::new(&tsp)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     assert_ne!(t20_bytes, tsp_bytes, "the native grid differs");
 
     let t20_ops = escpos::decode(&t20_bytes, &t20);
@@ -206,7 +236,12 @@ fn star_auto_goldens() {
         &Rasterizer::new(&painter),
     )
     .unwrap();
-    let bytes = encode_with(&document, &tsp, RenderMode::Auto, &painter).unwrap();
+    let bytes = Encoder::new(&tsp)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
 
     insta::assert_snapshot!("star_auto_tsp100iv_ops", ops_summary(&ops));
     insta::assert_snapshot!(
@@ -227,7 +262,12 @@ fn star_raster_golden() {
         &Rasterizer::new(&painter),
     )
     .unwrap();
-    let bytes = encode_with(&document, &tsp, RenderMode::Raster, &painter).unwrap();
+    let bytes = Encoder::new(&tsp)
+        .painter(&painter)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap()
+        .bytes;
 
     insta::assert_snapshot!("star_raster_tsp100iv_ops", ops_summary(&ops));
     insta::assert_snapshot!(
@@ -248,7 +288,12 @@ fn star_sm_l200_fallback_golden() {
         &Rasterizer::new(&painter),
     )
     .unwrap();
-    let bytes = encode_with(&document, &sm, RenderMode::Auto, &painter).unwrap();
+    let bytes = Encoder::new(&sm)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
 
     insta::assert_snapshot!("star_sm_l200_fallback_ops", ops_summary(&ops));
     insta::assert_snapshot!(

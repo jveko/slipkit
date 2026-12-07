@@ -269,8 +269,12 @@ fn a_tall_document_keeps_every_line() {
     }));
     for id in ["generic-80mm", "TSP100IV"] {
         let profile = slipkit::profile::by_id(id).unwrap();
-        let auto = slipkit::encode_with(&document, &profile, slipkit::RenderMode::Auto, &painter)
-            .expect("auto output is below MAX_DOTS");
+        let auto = slipkit::Encoder::new(&profile)
+            .painter(&painter)
+            .mode(slipkit::RenderMode::Auto)
+            .encode(&document)
+            .expect("auto output is below MAX_DOTS")
+            .bytes;
         let options = slipkit::Options::default().mode(slipkit::RenderMode::Auto);
         let ops = slipkit_core::to_ops_with(
             &document,
@@ -309,7 +313,11 @@ fn a_tall_document_keeps_every_line() {
             }
             _ => {}
         }
-        match slipkit::encode_with(&document, &profile, slipkit::RenderMode::Raster, &painter) {
+        match slipkit::Encoder::new(&profile)
+            .painter(&painter)
+            .mode(slipkit::RenderMode::Raster)
+            .encode(&document)
+        {
             Err(slipkit::Error::Render { path, reason }) => {
                 assert_eq!(path.as_deref(), Some("root"));
                 assert_eq!(reason, "the page is too tall to draw");

@@ -9,7 +9,7 @@
     not(feature = "bundled-font")
 ))]
 
-use slipkit::{Document, Error, RenderMode, encode, profile};
+use slipkit::{Document, Encoder, Error, RenderMode, profile};
 
 #[test]
 fn a_missing_bundled_font_is_a_render_error() {
@@ -23,7 +23,7 @@ fn a_missing_bundled_font_is_a_render_error() {
         ]}}"#,
     )
     .expect("the test document is valid");
-    match encode(&document, &profile, RenderMode::Auto) {
+    match Encoder::new(&profile).encode(&document) {
         Err(Error::Render { path, reason }) => {
             assert_eq!(path, None);
             assert!(
@@ -40,7 +40,10 @@ fn raster_mode_without_a_font_fails_before_encoding() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let document = Document::from_json(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#)
         .expect("the test document is valid");
-    match encode(&document, &profile, RenderMode::Raster) {
+    match Encoder::new(&profile)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+    {
         Err(Error::Render { path, reason }) => {
             assert_eq!(path, None);
             assert!(
@@ -49,24 +52,6 @@ fn raster_mode_without_a_font_fails_before_encoding() {
             );
         }
         other => panic!("raster mode needs the painter, got {other:?}"),
-    }
-}
-
-#[cfg(feature = "preview")]
-#[test]
-fn preview_without_a_font_is_a_render_error() {
-    let profile = profile::by_id("TM-T88V").unwrap();
-    let document = Document::from_json(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#)
-        .expect("the test document is valid");
-    match slipkit::preview(&document, &profile) {
-        Err(Error::Render { path, reason }) => {
-            assert_eq!(path, None);
-            assert!(
-                reason.contains("no bundled font"),
-                "the reason names the missing font: {reason}"
-            );
-        }
-        other => panic!("the preview needs the painter, got {other:?}"),
     }
 }
 

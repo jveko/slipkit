@@ -25,7 +25,7 @@ a printer.
   features of one model. Built-in profiles cover 50 ESC/POS models, 9 Star models (TSP100IV,
   TSP100IV-58, mC-Print2, mC-Print3, mC-Print3-58, mPOP, BSC10II, SM-L200 and SM-L300) and two
   generic profiles, `generic-58mm` and `generic-80mm`.
-- **Preview.** `preview` renders the bytes for an ESC/POS profile back into a PNG image.
+- **Preview.** `Encoder::preview` renders the bytes for an ESC/POS profile back into a PNG image.
 - **Small core.** `slipkit-core` builds without the standard library, so it can run on embedded
   targets.
 
@@ -44,16 +44,16 @@ fn main() -> Result<(), slipkit::Error> {
     }"#)?;
 
     let profile = slipkit::profile::by_id("TM-T88V")?;
-    let bytes = slipkit::encode(&document, &profile, slipkit::RenderMode::Auto)?;
-    let png = slipkit::preview(&document, &profile)?;
-    std::fs::write("receipt.bin", bytes).expect("write bytes");
+    let output = slipkit::Encoder::new(&profile).encode(&document)?;
+    let png = slipkit::Encoder::new(&profile).preview(&document)?;
+    std::fs::write("receipt.bin", output.bytes).expect("write bytes");
     std::fs::write("receipt.png", png).expect("write preview");
     Ok(())
 }
 ```
 
-Send `bytes` to the printer over any connection you already have, such as TCP port 9100. Use
-`encode_with` and `preview_with` to supply your own fonts for drawn text.
+Send `output.bytes` to the printer over any connection you already have, such as TCP port 9100. Use
+`Encoder::painter` to supply your own fonts for drawn text.
 
 ## Crates
 

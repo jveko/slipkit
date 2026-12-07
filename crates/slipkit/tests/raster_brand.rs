@@ -12,7 +12,7 @@
 mod common;
 
 use common::{fallback_painter, rasters};
-use slipkit::{Document, Painter, Profile, RenderMode, encode_with, profile};
+use slipkit::{Document, Encoder, Painter, Profile, RenderMode, profile};
 use slipkit_core::protocol::escpos;
 
 /// A 100x50 PNG.
@@ -81,16 +81,29 @@ fn encoded(
     mode: RenderMode,
     painter: &Painter,
 ) -> Result<Vec<u8>, String> {
-    encode_with(document, profile, mode, painter).map_err(|error| error.to_string())
+    Encoder::new(profile)
+        .painter(painter)
+        .mode(mode)
+        .encode(document)
+        .map(|output| output.bytes)
+        .map_err(|error| error.to_string())
 }
 
 /// Asserts that two profiles print the same raster bytes, decode to the same
 /// operations and hold the same raster payloads.
 fn assert_same_raster(document: &Document, painter: &Painter, left: &Profile, right: &Profile) {
-    let left_bytes = encode_with(document, left, RenderMode::Raster, painter)
-        .expect("the raster document prints");
-    let right_bytes = encode_with(document, right, RenderMode::Raster, painter)
-        .expect("the raster document prints");
+    let left_bytes = Encoder::new(left)
+        .painter(painter)
+        .mode(RenderMode::Raster)
+        .encode(document)
+        .expect("the raster document prints")
+        .bytes;
+    let right_bytes = Encoder::new(right)
+        .painter(painter)
+        .mode(RenderMode::Raster)
+        .encode(document)
+        .expect("the raster document prints")
+        .bytes;
     assert_eq!(
         left_bytes, right_bytes,
         "{} and {} print different bytes",

@@ -2,7 +2,7 @@
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
-use slipkit::{Document, RenderMode, encode, profile};
+use slipkit::{Document, Encoder, RenderMode, profile};
 
 static PROFILES: OnceLock<Vec<slipkit::Profile>> = OnceLock::new();
 
@@ -18,8 +18,11 @@ fuzz_target!(|data: &[u8]| {
             .collect()
     });
     for printer in profiles {
-        for mode in [RenderMode::Auto, RenderMode::Raster] {
-            let _ = encode(&document, printer, mode);
+        for mode in [RenderMode::Auto, RenderMode::Raster, RenderMode::Native] {
+            let _ = Encoder::new(printer)
+                .mode(mode)
+                .encode(&document)
+                .map(|output| output.bytes);
         }
     }
 });

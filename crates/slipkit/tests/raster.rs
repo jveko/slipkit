@@ -12,9 +12,7 @@
 
 use slipkit_core::protocol::Op;
 
-use slipkit::{
-    Document, Error, Painter, RenderMode, encode, encode_with, preview, preview_with, profile,
-};
+use slipkit::{Document, Encoder, Error, Painter, RenderMode, profile};
 
 fn document(json: &str) -> Document {
     Document::from_json(json).expect("test document is valid")
@@ -34,7 +32,7 @@ fn cjk_painter() -> Painter {
 fn plain_encode_names_the_character_the_bundled_font_lacks() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"漢字"}}"#);
-    let error = encode(&document, &profile, RenderMode::Auto).unwrap_err();
+    let error = Encoder::new(&profile).encode(&document).unwrap_err();
     match error {
         Error::Invalid { path, reason } => {
             assert!(
@@ -51,7 +49,7 @@ fn plain_encode_names_the_character_the_bundled_font_lacks() {
 }
 
 #[test]
-fn encode_with_draws_the_band_the_native_path_cannot_print() {
+fn a_caller_painter_draws_the_band_the_native_path_cannot_print() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let painter = cjk_painter();
     let document = document(
@@ -60,7 +58,12 @@ fn encode_with_draws_the_band_the_native_path_cannot_print() {
             {"type":"text","content":"漢字"}
         ]}}"#,
     );
-    let bytes = encode_with(&document, &profile, RenderMode::Auto, &painter).unwrap();
+    let bytes = Encoder::new(&profile)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
     let rasters = ops.iter().filter(|op| matches!(op, Op::Raster(_))).count();
     assert_eq!(rasters, 1, "only the CJK band prints as a raster image");
@@ -90,7 +93,12 @@ fn raster_mode_draws_every_band() {
             {"type":"text","content":"漢字"}
         ]}}"#,
     );
-    let bytes = encode_with(&document, &profile, RenderMode::Raster, &painter).unwrap();
+    let bytes = Encoder::new(&profile)
+        .painter(&painter)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
     let rasters = ops.iter().filter(|op| matches!(op, Op::Raster(_))).count();
     assert_eq!(rasters, 2, "both bands print as raster images");
@@ -101,11 +109,14 @@ fn raster_mode_draws_every_band() {
 }
 
 #[test]
-fn preview_with_returns_a_png_of_the_paper() {
+fn a_caller_painter_preview_returns_a_png_of_the_paper() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let painter = cjk_painter();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"漢字"}}"#);
-    let png = preview_with(&document, &profile, &painter).unwrap();
+    let png = Encoder::new(&profile)
+        .painter(&painter)
+        .preview(&document)
+        .unwrap();
     assert_eq!(&png[..4], b"\x89PNG");
     let page = image::load_from_memory(&png).unwrap();
     assert_eq!(page.width(), 512);
@@ -113,7 +124,7 @@ fn preview_with_returns_a_png_of_the_paper() {
 }
 
 #[test]
-fn preview_with_matches_the_render_of_its_auto_output() {
+fn a_caller_painter_preview_matches_the_render_of_its_auto_output() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let painter = cjk_painter();
     let document = document(
@@ -122,10 +133,18 @@ fn preview_with_matches_the_render_of_its_auto_output() {
             {"type":"text","content":"漢字"}
         ]}}"#,
     );
-    let bytes = encode_with(&document, &profile, RenderMode::Auto, &painter).unwrap();
+    let bytes = Encoder::new(&profile)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
     let expected = slipkit_render::render_png_with(&painter, &ops, &profile).unwrap();
-    let png = preview_with(&document, &profile, &painter).unwrap();
+    let png = Encoder::new(&profile)
+        .painter(&painter)
+        .preview(&document)
+        .unwrap();
     assert_eq!(&png[..4], b"\x89PNG");
     assert_eq!(png, expected, "the preview draws the auto output");
 }
@@ -134,11 +153,11 @@ fn preview_with_matches_the_render_of_its_auto_output() {
 fn preview_is_the_render_of_the_auto_output() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
-    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let bytes = Encoder::new(&profile).encode(&document).unwrap().bytes;
     let ops = slipkit_core::protocol::escpos::decode(&bytes, &profile);
     let painter = Painter::new().unwrap();
     let expected = slipkit_render::render_png_with(&painter, &ops, &profile).unwrap();
-    let png = preview(&document, &profile).unwrap();
+    let png = Encoder::new(&profile).preview(&document).unwrap();
     assert_eq!(&png[..4], b"\x89PNG");
     assert_eq!(png, expected);
 }

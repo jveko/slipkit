@@ -12,7 +12,7 @@
 
 mod common;
 
-use slipkit::{Document, RenderMode, encode, encode_with, profile};
+use slipkit::{Document, Encoder, RenderMode, profile};
 
 fn document(json: &str) -> Document {
     Document::from_json(json).expect("test document is valid")
@@ -28,13 +28,12 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 fn cjk_falls_back_to_raster_on_a_star_profile() {
     let profile = profile::by_id("TSP100IV").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"漢字"}}"#);
-    let bytes = encode_with(
-        &document,
-        &profile,
-        RenderMode::Auto,
-        &common::fallback_painter(),
-    )
-    .unwrap();
+    let bytes = Encoder::new(&profile)
+        .painter(&common::fallback_painter())
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     assert!(
         contains(&bytes, &[0x1B, 0x1D, 0x53, 0x01]),
         "the CJK band prints through the Star raster command"
@@ -45,13 +44,12 @@ fn cjk_falls_back_to_raster_on_a_star_profile() {
 fn sm_l200_prints_compressed_raster() {
     let profile = profile::by_id("SM-L200").unwrap();
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"漢字"}}"#);
-    let bytes = encode_with(
-        &document,
-        &profile,
-        RenderMode::Auto,
-        &common::fallback_painter(),
-    )
-    .unwrap();
+    let bytes = Encoder::new(&profile)
+        .painter(&common::fallback_painter())
+        .mode(RenderMode::Auto)
+        .encode(&document)
+        .unwrap()
+        .bytes;
     assert!(
         contains(&bytes, &[0x1B, 0x1D, 0x58]),
         "the band uses ESC GS X"
@@ -68,7 +66,7 @@ fn a_star_document_with_native_codes_encodes() {
             {"type":"barcode","kind":"code128","data":"A%1","height":80}
         ]}}"#,
     );
-    let bytes = encode(&document, &profile, RenderMode::Auto).unwrap();
+    let bytes = Encoder::new(&profile).encode(&document).unwrap().bytes;
     assert!(
         bytes.starts_with(b"\x1B@\x1Bz\x01"),
         "the output starts with the Star initialization"
