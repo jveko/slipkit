@@ -5,15 +5,15 @@
 
 #[cfg(feature = "builtin-profiles")]
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Font, Hri};
-
-#[cfg(feature = "builtin-profiles")]
 use crate::Error;
+use crate::model::{Font, Hri};
 
 /// Description of one printer model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +197,60 @@ impl Default for Capabilities {
 }
 
 impl Profile {
+    /// Reads a profile from a string holding one JSON profile object.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Json`] when the text is not a profile object, has an
+    /// unknown field, or a value has the wrong shape. Returns [`Error::Invalid`]
+    /// with a JSON path when a value would make printing fail.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use slipkit_core::Profile;
+    ///
+    /// let profile = Profile::from_json(
+    ///     r#"{"id":"x","name":"X","vendor":"X","protocol":"escpos",
+    ///         "media":{"kind":"roll","dpi":203,"width_dots":576},
+    ///         "fonts":[],"code_pages":[],
+    ///         "caps":{"barcode_a":false,"barcode_b":false,"bit_image_column":false,
+    ///         "bit_image_raster":true,"graphics":false,"high_density":false,"qr":false,
+    ///         "pdf417":false,"cut_full":false,"cut_partial":false,"pulse_standard":false,
+    ///         "pulse_bel":false,"star_commands":false}}"#,
+    /// )?;
+    /// assert_eq!(profile.id, "x");
+    /// # Ok::<(), slipkit_core::Error>(())
+    /// ```
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        let profile: Self = serde_json::from_str(json)?;
+        profile.validate()?;
+        Ok(profile)
+    }
+
+    /// Checks the values that would make printing fail.
+    ///
+    /// # Errors
+    ///
+    /// Reports `media.width_dots` of 0, `media.dpi` above 255, and a StarPRNT
+    /// profile whose effective dpi is not 203. It does not reject a profile
+    /// that prints.
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.media.width_dots == Some(0) {
+            return Err(invalid("media.width_dots", WIDTH_ZERO_REASON));
+        }
+        if self.dpi() > 255 {
+            return Err(invalid(
+                "media.dpi",
+                "the dpi must fit the one-byte motion-unit command",
+            ));
+        }
+        if matches!(self.protocol, Protocol::StarPrnt) && self.dpi() != 203 {
+            return Err(invalid("media.dpi", "StarPRNT prints at 203 dpi"));
+        }
+        Ok(())
+    }
+
     /// Characters per line for a font index, if the printer has that font.
     pub fn columns(&self, font: u8) -> Option<u16> {
         self.fonts
@@ -337,6 +391,86 @@ impl Profile {
             .max(cell)
             .min(u32::from(u16::MAX)) as u16
     }
+}
+
+/// Returns an error describing the value at `path`.
+fn invalid(path: &str, reason: &str) -> Error {
+    Error::Invalid {
+        path: String::from(path),
+        reason: String::from(reason),
+    }
+}
+
+/// Reason reported when a profile's printable width is zero.
+const WIDTH_ZERO_REASON: &str = "a printable width of 0 dots cannot hold text";
+
+/// Builds a conservative profile for a printer with no bundled data.
+///
+/// The width is the printable width in dots. The profile assumes 203 dpi, two
+/// fonts with 12 and 9 dot cells, and raster graphics. Cuts print as a feed,
+/// drawer nodes are dropped, and codes print as images. Set the capabilities
+/// when the printer is known.
+///
+/// # Errors
+///
+/// Returns [`Error::Invalid`] with path `media.width_dots` when `width_dots`
+/// is 0.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::profile::{generic, Protocol};
+///
+/// let profile = generic(576, Protocol::EscPos)?;
+/// assert_eq!(profile.id, "generic-576dot-escpos");
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+pub fn generic(width_dots: u16, protocol: Protocol) -> Result<Profile, Error> {
+    if width_dots == 0 {
+        return Err(invalid("media.width_dots", WIDTH_ZERO_REASON));
+    }
+    let (suffix, label, slot) = match protocol {
+        Protocol::EscPos => ("escpos", "ESC/POS", 0),
+        Protocol::StarPrnt => ("starprnt", "StarPRNT", 1),
+    };
+    Ok(Profile {
+        id: format!("generic-{width_dots}dot-{suffix}"),
+        name: format!("Generic {width_dots}-dot {label}"),
+        vendor: String::from("Generic"),
+        notes: String::from("Conservative capabilities for a printer without bundled data."),
+        aliases: Vec::new(),
+        protocol,
+        media: Media {
+            kind: MediaKind::Roll,
+            dpi: Some(203),
+            width_mm: None,
+            width_dots: Some(width_dots),
+        },
+        fonts: vec![
+            PrinterFont {
+                index: 0,
+                name: String::from("Font A"),
+                columns: (width_dots / 12).max(1),
+                cell_width: None,
+                cell_height: None,
+            },
+            PrinterFont {
+                index: 1,
+                name: String::from("Font B"),
+                columns: (width_dots / 9).max(1),
+                cell_width: None,
+                cell_height: None,
+            },
+        ],
+        code_pages: vec![CodePageSlot {
+            slot,
+            name: String::from("CP437"),
+        }],
+        caps: Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+    })
 }
 
 #[cfg(feature = "builtin-profiles")]

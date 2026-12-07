@@ -21,7 +21,8 @@ pub enum Error {
         supported: u32,
     },
 
-    /// The document parsed but breaks a rule of the format.
+    /// The input parsed but breaks a rule of the format, either a document
+    /// rule or a profile rule that would make printing fail.
     #[error("{path}: {reason}")]
     Invalid {
         /// Location of the offending value, e.g. `root.children[2].style.size`.

@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use slipkit_core::Error;
+use slipkit_core::Profile;
 use slipkit_core::model::Font;
 use slipkit_core::profile::Cell;
 use slipkit_core::profile::{self, Capabilities, CodePageSlot, MediaKind, Protocol};
@@ -605,4 +606,154 @@ fn every_identity_resolves_and_only_known_keys_collide() {
     }
 
     assert_eq!(profile::find("TH230Plus").unwrap().id, "TH230Plus");
+}
+
+#[test]
+fn generic_profiles_have_the_right_geometry() {
+    let wide = profile::generic(576, Protocol::EscPos).unwrap();
+    assert_eq!(wide.id, "generic-576dot-escpos");
+    assert_eq!(wide.media.width_dots, Some(576));
+    assert_eq!(wide.columns(0), Some(48));
+    assert_eq!(wide.code_pages[0].slot, 0);
+    assert!(wide.caps.bit_image_raster);
+    let star = profile::generic(384, Protocol::StarPrnt).unwrap();
+    assert_eq!(star.code_pages[0].slot, 1);
+    assert!(matches!(profile::generic(0, Protocol::EscPos),
+        Err(Error::Invalid { ref path, .. }) if path == "media.width_dots"));
+}
+
+fn profile_json(dpi: u16, width_dots: u16, protocol: &str) -> String {
+    format!(
+        r#"{{"id":"x","name":"X","vendor":"X","protocol":"{protocol}",
+        "media":{{"kind":"roll","dpi":{dpi},"width_dots":{width_dots}}},
+        "fonts":[],"code_pages":[],
+        "caps":{{"barcode_a":false,"barcode_b":false,"bit_image_column":false,
+        "bit_image_raster":true,"graphics":false,"high_density":false,"qr":false,
+        "pdf417":false,"cut_full":false,"cut_partial":false,"pulse_standard":false,
+        "pulse_bel":false,"star_commands":false}}}}"#
+    )
+}
+
+#[test]
+fn profile_validation_names_the_failing_path() {
+    for (json, path) in [
+        (profile_json(300, 576, "escpos"), "media.dpi"),
+        (profile_json(180, 576, "starprnt"), "media.dpi"),
+        (profile_json(203, 0, "escpos"), "media.width_dots"),
+    ] {
+        let error = Profile::from_json(&json).unwrap_err();
+        assert_eq!(error.path(), Some(path), "{json}");
+    }
+    assert!(Profile::from_json(&profile_json(0, 576, "escpos")).is_ok());
+}
+
+#[test]
+fn every_bundled_profile_validates() {
+    for profile in profile::builtin().unwrap() {
+        profile.validate().unwrap();
+    }
+}
+
+#[test]
+fn an_unknown_profile_field_is_json_error() {
+    let json = profile_json(203, 576, "escpos").replace("\"id\":\"x\"", "\"id\":\"x\",\"nope\":1");
+    assert!(matches!(Profile::from_json(&json), Err(Error::Json(_))));
+}
+
+#[test]
+fn zero_dpi_counts_as_unset() {
+    let profile = Profile::from_json(&profile_json(0, 576, "starprnt")).unwrap();
+    assert_eq!(profile.dpi(), 203);
+    assert!(profile.validate().is_ok());
+}
+
+#[test]
+fn star_profile_rejects_other_dpi() {
+    let error = Profile::from_json(&profile_json(180, 576, "starprnt")).unwrap_err();
+    assert_eq!(error.path(), Some("media.dpi"));
+}
+
+#[test]
+fn generic_profiles_name_the_printer_and_paper() {
+    let wide = profile::generic(576, Protocol::EscPos).unwrap();
+    assert_eq!(wide.name, "Generic 576-dot ESC/POS");
+    assert_eq!(wide.vendor, "Generic");
+    assert_eq!(
+        wide.notes,
+        "Conservative capabilities for a printer without bundled data."
+    );
+    assert_eq!(wide.media.kind, MediaKind::Roll);
+    assert_eq!(
+        serde_json::to_value(&wide).unwrap()["media"]["kind"],
+        "roll"
+    );
+    assert_eq!(wide.media.dpi, Some(203));
+    assert_eq!(wide.media.width_mm, None);
+    assert!(wide.aliases.is_empty());
+    let star = profile::generic(384, Protocol::StarPrnt).unwrap();
+    assert_eq!(star.id, "generic-384dot-starprnt");
+    assert_eq!(star.name, "Generic 384-dot StarPRNT");
+}
+
+#[test]
+fn generic_fonts_and_code_pages_are_minimal() {
+    let wide = profile::generic(576, Protocol::EscPos).unwrap();
+    assert_eq!(wide.columns(1), Some(64));
+    assert_eq!(wide.fonts.len(), 2);
+    assert_eq!(wide.fonts[0].name, "Font A");
+    assert_eq!(wide.fonts[1].name, "Font B");
+    for font in &wide.fonts {
+        assert_eq!(font.cell_width, None);
+        assert_eq!(font.cell_height, None);
+    }
+    assert_eq!(
+        wide.caps,
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        }
+    );
+    assert_eq!(wide.code_pages.len(), 1);
+    assert_eq!(wide.code_pages[0].name, "CP437");
+    wide.validate().unwrap();
+    let narrow = profile::generic(6, Protocol::EscPos).unwrap();
+    assert_eq!(narrow.columns(0), Some(1));
+    assert_eq!(narrow.columns(1), Some(1));
+    narrow.validate().unwrap();
+}
+
+#[test]
+fn profile_validation_accepts_dpi_255() {
+    assert!(Profile::from_json(&profile_json(255, 576, "escpos")).is_ok());
+}
+
+#[test]
+fn validation_reports_the_width_before_the_dpi() {
+    let error = Profile::from_json(&profile_json(300, 0, "escpos")).unwrap_err();
+    assert_eq!(error.path(), Some("media.width_dots"));
+}
+
+#[test]
+fn validation_messages_name_the_value() {
+    let width = Profile::from_json(&profile_json(203, 0, "escpos")).unwrap_err();
+    assert_eq!(
+        width.to_string(),
+        "media.width_dots: a printable width of 0 dots cannot hold text"
+    );
+    let dpi = Profile::from_json(&profile_json(300, 576, "escpos")).unwrap_err();
+    assert_eq!(
+        dpi.to_string(),
+        "media.dpi: the dpi must fit the one-byte motion-unit command"
+    );
+    let star = Profile::from_json(&profile_json(180, 576, "starprnt")).unwrap_err();
+    assert_eq!(star.to_string(), "media.dpi: StarPRNT prints at 203 dpi");
+}
+
+#[test]
+fn generic_width_zero_reports_the_width_path() {
+    let error = profile::generic(0, Protocol::EscPos).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "media.width_dots: a printable width of 0 dots cannot hold text"
+    );
 }
