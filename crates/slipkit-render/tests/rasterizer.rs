@@ -1955,3 +1955,171 @@ fn an_overflow_message_names_the_text_the_caller_wrote() {
         other => panic!("expected a content error, got {other:?}"),
     }
 }
+
+#[test]
+fn the_quiet_margin_columns_are_blank() {
+    let painter = painter();
+    let profile = by_id("POS-5890").unwrap();
+    let document = Document::from_json(
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"Pay"},
+            {"type":"qr","data":"hi","module":6}]}}"#,
+    )
+    .unwrap();
+
+    struct Quiet<'a> {
+        inner: Rasterizer<'a>,
+    }
+
+    impl TextMeasure for Quiet<'_> {
+        fn measure_shaped(
+            &self,
+            text: &str,
+            style: &TextStyle,
+            profile: &Profile,
+            fit: TextFit,
+        ) -> MeasuredText {
+            self.inner.measure_shaped(text, style, profile, fit)
+        }
+    }
+
+    impl Rasterize for Quiet<'_> {
+        fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+            let bitmap = self.inner.draw(profile, band)?;
+            for x in 36..60 {
+                for y in 0..bitmap.height() {
+                    assert!(!bitmap.get(x, y), "column {x} holds ink at row {y}");
+                }
+            }
+            Ok(bitmap)
+        }
+    }
+
+    let ops = to_ops_with(
+        &document,
+        &profile,
+        RenderMode::Raster,
+        &Quiet {
+            inner: Rasterizer::new(&painter),
+        },
+    )
+    .unwrap();
+    assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
+}
+
+#[test]
+fn a_shaped_row_is_remeasured() {
+    let mut painter = Painter::new().unwrap();
+    painter.add_font_data(thai_data()).unwrap();
+    let profile = by_id("POS-5890").unwrap();
+    let document = Document::from_json(
+        r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"ร้าน"},
+            {"type":"row","children":[
+                {"type":"barcode","kind":"code128","data":"ABC-123"},
+                {"type":"text","content":"AB"}]}]}}"#,
+    )
+    .unwrap();
+
+    struct Counting<'a> {
+        inner: Rasterizer<'a>,
+        measures: Cell<usize>,
+    }
+
+    impl TextMeasure for Counting<'_> {
+        fn measure_shaped(
+            &self,
+            text: &str,
+            style: &TextStyle,
+            profile: &Profile,
+            fit: TextFit,
+        ) -> MeasuredText {
+            self.measures.set(self.measures.get() + 1);
+            self.inner.measure_shaped(text, style, profile, fit)
+        }
+    }
+
+    impl Rasterize for Counting<'_> {
+        fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+            self.inner.draw(profile, band)
+        }
+    }
+
+    let n = {
+        let counting = Counting {
+            inner: Rasterizer::new(&painter),
+            measures: Cell::new(0),
+        };
+        let _ = layout_with(&document, &profile, &counting);
+        counting.measures.get()
+    };
+    let counting = Counting {
+        inner: Rasterizer::new(&painter),
+        measures: Cell::new(0),
+    };
+    let ops = to_ops_with(&document, &profile, RenderMode::Auto, &counting)
+        .expect("the shaped row prints via pass 2");
+    assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
+    assert_eq!(counting.measures.get(), 2 * n);
+}
+
+#[test]
+fn a_shaped_row_that_fails_keeps_the_last_error() {
+    let mut painter = Painter::new().unwrap();
+    painter.add_font_data(thai_data()).unwrap();
+    let profile = by_id("POS-5890").unwrap();
+    let document = Document::from_json(
+        r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"ร้าน"},
+            {"type":"row","children":[
+                {"type":"barcode","kind":"code128","data":"ABC-123"},
+                {"type":"text","content":"ABCD","style":{"wrap":false}}]},
+            {"type":"text","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+             "style":{"wrap":false}}]}}"#,
+    )
+    .unwrap();
+
+    struct Counting<'a> {
+        inner: Rasterizer<'a>,
+        measures: Cell<usize>,
+    }
+
+    impl TextMeasure for Counting<'_> {
+        fn measure_shaped(
+            &self,
+            text: &str,
+            style: &TextStyle,
+            profile: &Profile,
+            fit: TextFit,
+        ) -> MeasuredText {
+            self.measures.set(self.measures.get() + 1);
+            self.inner.measure_shaped(text, style, profile, fit)
+        }
+    }
+
+    impl Rasterize for Counting<'_> {
+        fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+            self.inner.draw(profile, band)
+        }
+    }
+
+    let n = {
+        let counting = Counting {
+            inner: Rasterizer::new(&painter),
+            measures: Cell::new(0),
+        };
+        let _ = layout_with(&document, &profile, &counting);
+        counting.measures.get()
+    };
+    let counting = Counting {
+        inner: Rasterizer::new(&painter),
+        measures: Cell::new(0),
+    };
+    match to_ops_with(&document, &profile, RenderMode::Auto, &counting) {
+        Err(slipkit_core::Error::Unsupported(message)) => {
+            assert_eq!(message, "a text line is wider than its box");
+        }
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+    assert_eq!(counting.measures.get(), 2 * n);
+}

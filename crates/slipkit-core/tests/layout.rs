@@ -367,7 +367,7 @@ fn qr_and_barcode_sizes() {
     let leaf = &layout(&qr, &tm_t88v()).leaves[0];
     assert_eq!(
         (leaf.x, leaf.y, leaf.width, leaf.height),
-        (189, 0, 126, 126)
+        (189, 24, 126, 126)
     );
 
     let qr_with = |align_self| {
@@ -492,7 +492,7 @@ fn fixed_sizes_in_row() {
     let laid = layout(&doc, &tm_t88v());
     // 480 + 126 + 285 + 256 > 504: only the text shrinks. Fixed leaves keep their size.
     let text = &laid.leaves[0];
-    assert_eq!(text.height, 126); // cross-axis stretch to the tallest item
+    assert_eq!(text.height, 174); // cross-axis stretch to the tallest item and its margins
     assert_eq!(text.width, 12);
     assert_eq!((laid.leaves[1].width, laid.leaves[1].height), (126, 126));
     assert_eq!((laid.leaves[2].width, laid.leaves[2].height), (285, 80));
@@ -681,7 +681,7 @@ fn an_end_aligned_row_image_sits_at_the_bottom() {
         ],
     }));
     let leaf = &layout(&doc, &tm_t88v()).leaves[0];
-    assert_eq!((leaf.y, leaf.width, leaf.height), (76, 100, 50));
+    assert_eq!((leaf.y, leaf.width, leaf.height), (124, 100, 50));
 }
 
 #[test]
@@ -1630,4 +1630,173 @@ fn a_layout_below_the_exact_height_limit_keeps_the_value() {
         children,
     }));
     assert_eq!(layout(&doc, &tm_t20iii()).height, 16_720_129);
+}
+
+fn pos() -> Profile {
+    profile::by_id("POS-5890").unwrap()
+}
+
+#[test]
+fn a_qr_in_a_column_has_vertical_margins_only() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"qr","data":"hi","module":6}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaf = &laid.leaves[0];
+    assert_eq!((leaf.x, leaf.y, leaf.width, leaf.height), (0, 24, 126, 126));
+}
+
+#[test]
+fn a_qr_after_text_has_a_left_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"Pay"},
+        {"type":"qr","data":"hi","module":6}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[1].x, 36 + 24);
+}
+
+#[test]
+fn a_qr_before_text_has_a_right_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"qr","data":"hi","module":6},
+        {"type":"text","content":"Pay"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaves = &laid.leaves;
+    assert_eq!(leaves[0].x, 0);
+    assert_eq!(leaves[1].x, 126 + 24);
+}
+
+#[test]
+fn a_single_code_row_has_no_side_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"qr","data":"hi","module":6}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[0].x, 0);
+}
+
+#[test]
+fn a_barcode_in_a_column_has_no_margin() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"barcode","kind":"code128","data":"ABC"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[0].x, 0);
+}
+
+#[test]
+fn an_ean13_keeps_its_table_margins() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"A"},
+        {"type":"barcode","kind":"ean13","data":"5901234123457"},
+        {"type":"text","content":"B"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaves = &laid.leaves;
+    assert_eq!((leaves[1].x, leaves[1].width), (12 + 33, 285));
+    assert_eq!(leaves[2].x, 12 + 33 + 285 + 21);
+}
+
+#[test]
+fn a_code_between_text_siblings_gets_ten_modules_each_side() {
+    for (kind, data, width) in [
+        ("code128", "ABC", 204u16),
+        ("code39", "AB", 177),
+        ("itf", "1234", 126),
+    ] {
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"text","content":"A"}},
+            {{"type":"barcode","kind":"{kind}","data":"{data}"}},
+            {{"type":"text","content":"B"}}]}}}}"#
+        );
+        let document = Document::from_json(&json).unwrap();
+        let laid = layout(&document, &pos());
+        let leaves = &laid.leaves;
+        assert_eq!((leaves[1].x, leaves[1].width), (12 + 30, width), "{kind}");
+        assert_eq!(leaves[2].x, 12 + 30 + width + 30, "{kind}");
+    }
+}
+
+#[test]
+fn a_spacer_sibling_gives_no_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"spacer","style":{"width":24}},
+        {"type":"barcode","kind":"code128","data":"ABC"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[1].x, 24);
+}
+
+#[test]
+fn ean8_and_upca_keep_their_table_margins() {
+    for (kind, data, left, right, width) in [
+        ("ean8", "96385074", 21u16, 21u16, 201u16),
+        ("upca", "123456789012", 27, 27, 285),
+    ] {
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"text","content":"A"}},
+            {{"type":"barcode","kind":"{kind}","data":"{data}"}},
+            {{"type":"text","content":"B"}}]}}}}"#
+        );
+        let document = Document::from_json(&json).unwrap();
+        let laid = layout(&document, &pos());
+        let leaves = &laid.leaves;
+        assert_eq!((leaves[1].x, leaves[1].width), (12 + left, width), "{kind}");
+        assert_eq!(leaves[2].x, 12 + left + width + right, "{kind}");
+    }
+}
+
+#[test]
+fn a_nested_column_keeps_the_row_side_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"column","children":[{"type":"qr","data":"hi","module":6}]},
+        {"type":"column","children":[{"type":"text","content":"Total"}]}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaves = &laid.leaves;
+    assert_eq!(leaves[0].x, 0);
+    assert_eq!(leaves[1].x, 126 + 24);
+}
+
+#[test]
+fn a_reversed_nested_column_keeps_the_left_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"column","children":[{"type":"text","content":"Total"}]},
+        {"type":"column","children":[{"type":"qr","data":"hi","module":6}]}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[1].x, 60 + 24);
+}
+
+#[test]
+fn an_outer_row_sibling_reserves_both_sides() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"Pay"},
+        {"type":"row","children":[
+            {"type":"qr","data":"hi","module":6},
+            {"type":"text","content":"x"}]}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaves = &laid.leaves;
+    assert_eq!(leaves[1].x, 36 + 24);
+    assert_eq!(leaves[2].x, 36 + 24 + 126 + 24);
+}
+
+#[test]
+fn a_row_with_enough_room_keeps_its_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"A"},
+        {"type":"qr","data":"hi","module":1}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    assert_eq!(layout(&document, &pos()).leaves[1].x, 12 + 4);
+}
+
+#[test]
+fn a_qr_above_a_barcode_keeps_vertical_space() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"qr","data":"hi","module":6},
+        {"type":"barcode","kind":"code128","data":"ABC"}]}}"#;
+    let document = Document::from_json(json).unwrap();
+    let laid = layout(&document, &pos());
+    let leaves = &laid.leaves;
+    assert!(leaves[1].y >= leaves[0].y + leaves[0].height + 24);
 }

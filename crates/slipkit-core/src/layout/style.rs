@@ -9,9 +9,11 @@ use taffy::style::{
 };
 use taffy::{Rect as TaffyRect, Size as TaffySize};
 
-use super::TextStyle;
+use super::{Parent, Pass, Quiet, TextStyle};
 use crate::Profile;
-use crate::model::{AlignItems, Barcode, Ecc, Font, Hri, Justify, Length, Node, Style};
+use crate::model::{
+    AlignItems, Barcode, BarcodeKind, Ecc, Font, Hri, Justify, Length, Node, Style,
+};
 
 /// Returns the native grid width for a profile, in dots.
 ///
@@ -66,17 +68,20 @@ pub(super) fn resolve_style(parent: &TextStyle, style: &Style) -> TextStyle {
 
 /// Maps a document node onto a taffy style.
 ///
-/// `intrinsic` is the probed image size and `parent_align` the parent
-/// container's raw alignment. Both matter only for images.
+/// `intrinsic` is the probed image size; it matters only for images. The
+/// returned flag is set when the node reserves clear space on a side.
 pub(super) fn taffy_style(
     node: &Node,
     style: TextStyle,
-    profile: &Profile,
-    grid: u16,
-    parent_is_row: bool,
+    pass: &Pass<'_, '_>,
+    parent: Parent,
     intrinsic: Option<(u32, u32)>,
-    parent_align: AlignItems,
-) -> TaffyStyle {
+) -> (TaffyStyle, bool) {
+    let profile = pass.profile;
+    let grid = pass.grid;
+    let parent_is_row = parent.is_row;
+    let parent_align = parent.align;
+    let mut horizontal_quiet = false;
     let mut mapped = TaffyStyle::default();
     if let Some(raw) = node_style(node) {
         if let Some(width) = raw.width {
@@ -177,10 +182,25 @@ pub(super) fn taffy_style(
     }
 
     if let Node::Qr(qr) = node {
-        let size = qr_size(&qr.data, qr.ecc.unwrap_or(Ecc::M), qr.module.unwrap_or(6));
+        let module = qr.module.unwrap_or(6);
+        let size = qr_size(&qr.data, qr.ecc.unwrap_or(Ecc::M), module);
         mapped.size.width = Dimension::length(f32::from(size));
         mapped.size.height = Dimension::length(f32::from(size));
         mapped.flex_shrink = qr.style.flex_shrink.map(f32::from).unwrap_or(0.0);
+        let clear = u16::from(module).saturating_mul(4);
+        let length = LengthPercentageAuto::length(f32::from(clear));
+        mapped.margin.top = length;
+        mapped.margin.bottom = length;
+        if pass.quiet == Quiet::Full && parent.in_row {
+            if parent.faces_left {
+                mapped.margin.left = length;
+                horizontal_quiet = true;
+            }
+            if parent.faces_right {
+                mapped.margin.right = length;
+                horizontal_quiet = true;
+            }
+        }
     }
 
     if let Node::Barcode(barcode) = node {
@@ -195,9 +215,30 @@ pub(super) fn taffy_style(
         };
         mapped.size.height = Dimension::length(f32::from(barcode_height(barcode, profile)));
         mapped.flex_shrink = barcode.style.flex_shrink.map(f32::from).unwrap_or(0.0);
+        if pass.quiet == Quiet::Full && parent.in_row {
+            let (left, right) = quiet_modules(barcode.kind);
+            if parent.faces_left {
+                mapped.margin.left = LengthPercentageAuto::length(f32::from(left) * 3.0);
+                horizontal_quiet = true;
+            }
+            if parent.faces_right {
+                mapped.margin.right = LengthPercentageAuto::length(f32::from(right) * 3.0);
+                horizontal_quiet = true;
+            }
+        }
     }
 
-    mapped
+    (mapped, horizontal_quiet)
+}
+
+/// Returns the left and right clear space of a linear code, in modules.
+fn quiet_modules(kind: BarcodeKind) -> (u8, u8) {
+    match kind {
+        BarcodeKind::Ean13 => (11, 7),
+        BarcodeKind::Ean8 => (7, 7),
+        BarcodeKind::Upca => (9, 9),
+        BarcodeKind::Code128 | BarcodeKind::Code39 | BarcodeKind::Itf => (10, 10),
+    }
 }
 
 /// Returns the side length of a square QR symbol in dots.

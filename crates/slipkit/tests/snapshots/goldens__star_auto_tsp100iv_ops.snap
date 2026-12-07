@@ -33,9 +33,9 @@ LineFeed
 FeedDots(8)
 Raster { width: 104, height: 48, sha256: "aad0e42ee76b291d" }
 Raster { width: 104, height: 2, sha256: "659d36ca563ba462" }
-FeedDots(8)
+FeedDots(32)
 Qr { data: "hi", module: 6, ecc: M }
-FeedDots(8)
+FeedDots(32)
 Barcode { kind: Code128, data: "ABC", height: 80, hri: Below }
 LineSpacingDefault
 FeedLines(2)

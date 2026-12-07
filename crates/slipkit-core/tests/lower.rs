@@ -257,6 +257,7 @@ fn qr_prints_natively_and_restores_alignment() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"center"}}}"#),
         with_setup([
+            Op::FeedDots(24),
             Op::Align(TextAlign::Center),
             Op::Qr {
                 data: "hi".into(),
@@ -273,6 +274,7 @@ fn qr_on_the_right_emits_align_right_then_left() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"end"}}}"#),
         with_setup([
+            Op::FeedDots(24),
             Op::Align(TextAlign::Right),
             Op::Qr {
                 data: "hi".into(),
@@ -289,11 +291,14 @@ fn qr_on_the_left_emits_no_align() {
     let printed = ops(r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
     assert_eq!(
         printed,
-        with_setup([Op::Qr {
-            data: "hi".into(),
-            module: 6,
-            ecc: Ecc::M,
-        },])
+        with_setup([
+            Op::FeedDots(24),
+            Op::Qr {
+                data: "hi".into(),
+                module: 6,
+                ecc: Ecc::M,
+            },
+        ])
     );
     assert!(!printed.iter().any(|op| matches!(op, Op::Align(_))));
 }
@@ -434,7 +439,7 @@ fn a_narrow_code_box_names_the_symbol_and_box_widths() {
         unsupported_message(
             r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","style":{"width":30}}}"#
         ),
-        "a barcode is 204 dots wide but its box is 30 dots"
+        "root: a barcode is 204 dots wide at the 3-dot module but its box is 30 dots"
     );
     assert_eq!(
         unsupported_message(
@@ -442,7 +447,7 @@ fn a_narrow_code_box_names_the_symbol_and_box_widths() {
                 {"type":"qr","data":"hi","style":{"flex_shrink":1}}
             ]}}"#
         ),
-        "a QR code is 126 dots wide but its box is 100 dots"
+        "root.children[0]: a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
     );
 }
 
@@ -460,7 +465,7 @@ fn barcode_wider_than_the_grid_is_unsupported() {
         unsupported_message(
             r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRST"}}"#
         ),
-        "a code is not left-, centered or right-aligned on the print grid"
+        "root: a barcode is 765 dots wide at the 3-dot module but the paper is 512 dots wide"
     );
 }
 
@@ -502,6 +507,7 @@ fn size_is_reset_before_qr() {
             },
             Op::Text("A".into()),
             Op::LineFeed,
+            Op::FeedDots(24),
             Op::Size {
                 width: 1,
                 height: 1
@@ -533,6 +539,7 @@ fn text_around_a_code_band_repeats_only_size() {
             },
             Op::Text("A".into()),
             Op::LineFeed,
+            Op::FeedDots(24),
             Op::Size {
                 width: 1,
                 height: 1
@@ -542,6 +549,7 @@ fn text_around_a_code_band_repeats_only_size() {
                 module: 6,
                 ecc: Ecc::M,
             },
+            Op::FeedDots(24),
             Op::Size {
                 width: 2,
                 height: 2
@@ -1415,13 +1423,13 @@ fn receipt_fixture_lowers_to_the_hand_derived_operations() {
             Op::Text(" ".repeat(28)),
             Op::Text("56.000".into()),
             Op::LineFeed,
-            Op::FeedDots(8),
+            Op::FeedDots(32),
             Op::Qr {
                 data: "https://example.com/r/123".into(),
                 module: 6,
                 ecc: Ecc::M,
             },
-            Op::FeedDots(8),
+            Op::FeedDots(32),
             Op::Barcode {
                 kind: BarcodeKind::Code128,
                 data: "ABC-123".into(),
@@ -1668,4 +1676,123 @@ fn right_aligned_price_rows_share_the_same_padding() {
         "the padding holds only spaces: {paddings:?}"
     );
     assert_eq!(paddings[0], paddings[1], "one row pads the price less");
+}
+
+fn message_on(id: &str, json: &str) -> String {
+    let marker = Marker::new();
+    match to_ops_with(
+        &document(json),
+        &profile::by_id(id).unwrap(),
+        RenderMode::Auto,
+        &marker,
+    ) {
+        Err(Error::Unsupported(message)) => message,
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+fn tsp600_row() -> &'static str {
+    r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"barcode","kind":"code128","data":"ABCDEFG1234","hri":"none"},
+        {"type":"qr","data":"hi","module":4}]}}"#
+}
+
+#[test]
+fn a_tsp600_code_and_qr_row_prints_with_a_rasterizer() {
+    let marker = Marker::new();
+    let ops = to_ops_with(
+        &document(tsp600_row()),
+        &profile::by_id("TSP600").unwrap(),
+        RenderMode::Auto,
+        &marker,
+    )
+    .unwrap();
+    assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
+    assert_eq!(marker.draws(), 1);
+}
+
+#[test]
+fn a_code_past_the_paper_names_the_room_left() {
+    // The spec's 598/376 case is the 8-dot spacer in task 5; here the 15 B
+    // code sits after a one-cell text, so 600/372.
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"x"},
+        {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNO"}]}}"#;
+    assert_eq!(
+        message_on("POS-5890", json),
+        "root.children[1]: a barcode is 600 dots wide at the 3-dot module but \
+         the paper is 384 dots wide and only 372 dots remain"
+    );
+}
+
+#[test]
+fn a_box_wider_than_the_print_area_names_the_print_area() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABC","style":{"width":600}}}"#;
+    assert_eq!(
+        message_on("TSP600", json),
+        "root: a barcode box is 600 dots wide but the print area is 546 dots wide"
+    );
+}
+
+#[test]
+fn a_row_with_enough_room_keeps_its_margin() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"A"},
+        {"type":"qr","data":"hi","module":1}]}}"#;
+    let document = document(json);
+    let profile = profile::by_id("POS-5890").unwrap();
+    // Pass 1 keeps the QR's left clear space: 12 dots of text, then 4 of margin.
+    assert_eq!(
+        slipkit_core::layout::layout(&document, &profile).leaves[1].x,
+        16
+    );
+    let marker = Marker::new();
+    assert!(to_ops_with(&document, &profile, RenderMode::Auto, &marker).is_ok());
+}
+
+#[test]
+fn pass_2_is_skipped_without_a_horizontal_margin() {
+    struct Counting {
+        marker: Marker,
+        measures: Cell<usize>,
+    }
+    impl TextMeasure for Counting {
+        fn measure_shaped(
+            &self,
+            text: &str,
+            style: &TextStyle,
+            profile: &Profile,
+            fit: TextFit,
+        ) -> MeasuredText {
+            self.measures.set(self.measures.get() + 1);
+            self.marker.measure_shaped(text, style, profile, fit)
+        }
+    }
+    impl Rasterize for Counting {
+        fn draw(&self, profile: &Profile, band: &BandImage<'_>) -> Result<Bitmap, RasterError> {
+            self.marker.draw(profile, band)
+        }
+    }
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"barcode","kind":"code128","data":"ABC"},
+        {"type":"text","content":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+         "style":{"wrap":false}}]}}"#;
+    let document = document(json);
+    let profile = profile::by_id("POS-5890").unwrap();
+    let n = {
+        let counting = Counting {
+            marker: Marker::new(),
+            measures: Cell::new(0),
+        };
+        let _ = slipkit_core::layout::layout_with(&document, &profile, &counting);
+        counting.measures.get()
+    };
+    let counting = Counting {
+        marker: Marker::new(),
+        measures: Cell::new(0),
+    };
+    let _ = to_ops_with(&document, &profile, RenderMode::Auto, &counting);
+    assert_eq!(counting.measures.get(), n);
 }

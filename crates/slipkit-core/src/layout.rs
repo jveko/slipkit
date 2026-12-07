@@ -41,6 +41,7 @@ pub(crate) use style::qr_size;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 
 use taffy::geometry::Size as TaffySize;
 use taffy::prelude::TaffyMaxContent;
@@ -242,7 +243,25 @@ impl Default for TextStyle {
     }
 }
 
-/// The profile, measurer and grid shared by one layout pass.
+/// How much clear space a layout pass reserves around codes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Quiet {
+    /// Vertical clear space for every QR, plus horizontal clear space on a
+    /// side a code shares with an ink-bearing sibling.
+    Full,
+    /// Vertical clear space for every QR, with no horizontal clear space.
+    Reduced,
+}
+
+/// The result of one layout pass.
+pub(crate) struct LayoutRun<'a> {
+    /// The placed leaves of the pass.
+    pub(crate) layout: Layout<'a>,
+    /// Whether the pass reserved clear space beside a code.
+    pub(crate) placed_horizontal_quiet: bool,
+}
+
+/// The profile, measurer, grid and quiet policy shared by one layout pass.
 struct Pass<'p, 'm> {
     /// The printer profile the layout fills.
     profile: &'p Profile,
@@ -250,6 +269,10 @@ struct Pass<'p, 'm> {
     measurer: Option<&'m dyn TextMeasure>,
     /// The grid width in dots.
     grid: u16,
+    /// How much clear space codes reserve.
+    quiet: Quiet,
+    /// Set when any code reserves clear space on a side.
+    placed_horizontal_quiet: Cell<bool>,
 }
 
 /// What a container knows about how it places its children.
@@ -259,6 +282,14 @@ struct Parent {
     is_row: bool,
     /// The container's raw `align_items`, defaulting to stretch.
     align: AlignItems,
+    /// Whether any ancestor lays its children out in a row.
+    in_row: bool,
+    /// Whether a row ancestor has an ink-bearing sibling on the left of this
+    /// branch.
+    faces_left: bool,
+    /// Whether a row ancestor has an ink-bearing sibling on the right of this
+    /// branch.
+    faces_right: bool,
 }
 
 /// The intrinsic pixel size of an image leaf.
@@ -309,6 +340,12 @@ enum Entry<'a> {
 /// Text in a script that needs shaping is measured by display cells, like
 /// every other text. Use [`layout_with`] to measure it with shaped widths.
 ///
+/// Clear space beside a code is reserved where the code has an ink-bearing
+/// neighbor beside it in a row, and this pass always reserves it. The print
+/// entry points may print the same document without that horizontal clear
+/// space when the document fits better without it; the vertical clear space of
+/// a QR code is always reserved.
+///
 /// # Examples
 ///
 /// ```
@@ -351,7 +388,7 @@ enum Entry<'a> {
 /// assert_eq!(laid_out.leaves[0].lines, ["Hello"]);
 /// ```
 pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
-    layout_inner(document, profile, None)
+    layout_pass(document, profile, None, Quiet::Full).layout
 }
 
 /// Lays out every leaf of a document with shaped text measurement.
@@ -364,6 +401,11 @@ pub fn layout<'a>(document: &'a Document, profile: &Profile) -> Layout<'a> {
 ///
 /// Text without shaped characters is measured by display cells and never
 /// reaches the measurer.
+///
+/// Clear space beside a code follows the same rule as [`layout`]: it is
+/// reserved where the code has an ink-bearing neighbor beside it in a row,
+/// and this pass always reserves it. The print entry points may print without
+/// it when the document fits better without it.
 ///
 /// The layout is exact up to [`MAX_DOTS`] dots. A taller document is still
 /// laid out and returned with its computed height, which is no longer exact.
@@ -436,20 +478,24 @@ pub fn layout_with<'a>(
     profile: &Profile,
     measurer: &dyn TextMeasure,
 ) -> Layout<'a> {
-    layout_inner(document, profile, Some(measurer))
+    layout_pass(document, profile, Some(measurer), Quiet::Full).layout
 }
 
-/// Lays out a document, measuring shaped text when a measurer is present.
-fn layout_inner<'a>(
+/// Lays out a document for a quiet policy, measuring shaped text when a
+/// measurer is present.
+pub(crate) fn layout_pass<'a>(
     document: &'a Document,
     profile: &Profile,
     measurer: Option<&dyn TextMeasure>,
-) -> Layout<'a> {
+    quiet: Quiet,
+) -> LayoutRun<'a> {
     let grid = style::grid_width(profile);
     let pass = Pass {
         profile,
         measurer,
         grid,
+        quiet,
+        placed_horizontal_quiet: Cell::new(false),
     };
     let default_style = TextStyle::default();
     let mut tree: TaffyTree<LeafContext<'a>> = TaffyTree::new();
@@ -463,24 +509,30 @@ fn layout_inner<'a>(
         Parent {
             is_row: false,
             align: AlignItems::Stretch,
+            in_row: false,
+            faces_left: false,
+            faces_right: false,
         },
     );
 
     let Some(root_id) = root_id else {
-        return Layout {
-            width: grid,
-            height: 0,
-            leaves: alloc::vec![PlacedLeaf {
-                node: &document.root,
-                x: 0,
-                y: 0,
-                width: 0,
+        return LayoutRun {
+            layout: Layout {
+                width: grid,
                 height: 0,
-                style: default_style,
-                lines: Vec::new(),
-                line_height: 0,
-                line_box: 0,
-            }],
+                leaves: alloc::vec![PlacedLeaf {
+                    node: &document.root,
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                    style: default_style,
+                    lines: Vec::new(),
+                    line_height: 0,
+                    line_box: 0,
+                }],
+            },
+            placed_horizontal_quiet: false,
         };
     };
 
@@ -564,11 +616,25 @@ fn layout_inner<'a>(
     let mut leaves = Vec::new();
     emit_leaves(&tree, &entries, root_id, 0, 0, &pass, &mut leaves);
     let height = round_height(tree.layout(root).expect("implicit root").size.height);
-    Layout {
-        width: grid,
-        height,
-        leaves,
+    LayoutRun {
+        layout: Layout {
+            width: grid,
+            height,
+            leaves,
+        },
+        placed_horizontal_quiet: pass.placed_horizontal_quiet.get(),
     }
+}
+
+/// Whether a sibling node puts ink on the paper.
+///
+/// A spacer and a control node take space or an action but draw nothing; every
+/// other kind is ink-bearing, including a container.
+fn ink_bearing(node: &Node) -> bool {
+    !matches!(
+        node,
+        Node::Spacer(_) | Node::Feed(_) | Node::Cut(_) | Node::Drawer(_)
+    )
 }
 
 /// Builds the taffy subtree for a node, returning `None` for a control.
@@ -588,10 +654,21 @@ fn build_subtree<'a>(
         let child_align = container.style.align_items.unwrap_or(AlignItems::Stretch);
         let mut children = Vec::new();
         let mut list = Vec::new();
-        for child in &container.children {
+        for (index, child) in container.children.iter().enumerate() {
+            let (row_left, row_right) = if is_row {
+                (
+                    container.children[..index].iter().any(ink_bearing),
+                    container.children[index + 1..].iter().any(ink_bearing),
+                )
+            } else {
+                (false, false)
+            };
             let child_parent = Parent {
                 is_row,
                 align: child_align,
+                in_row: parent.in_row || is_row,
+                faces_left: parent.faces_left || row_left,
+                faces_right: parent.faces_right || row_right,
             };
             match build_subtree(tree, entries, child, &style, pass, child_parent) {
                 Some(id) => {
@@ -601,15 +678,10 @@ fn build_subtree<'a>(
                 None => list.push(Entry::Control { node: child, style }),
             }
         }
-        let taffy_style = style::taffy_style(
-            node,
-            style,
-            pass.profile,
-            pass.grid,
-            parent.is_row,
-            None,
-            parent.align,
-        );
+        let (taffy_style, horizontal_quiet) = style::taffy_style(node, style, pass, parent, None);
+        if horizontal_quiet {
+            pass.placed_horizontal_quiet.set(true);
+        }
         let id = tree
             .new_with_children(taffy_style, &children)
             .expect("container tree node");
@@ -633,15 +705,10 @@ fn build_subtree<'a>(
         }
         _ => None,
     };
-    let taffy_style = style::taffy_style(
-        node,
-        style,
-        pass.profile,
-        pass.grid,
-        parent.is_row,
-        intrinsic,
-        parent.align,
-    );
+    let (taffy_style, horizontal_quiet) = style::taffy_style(node, style, pass, parent, intrinsic);
+    if horizontal_quiet {
+        pass.placed_horizontal_quiet.set(true);
+    }
     let image = intrinsic.map(|(width, height)| ImageInput { width, height });
     let context = LeafContext {
         node,

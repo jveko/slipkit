@@ -16,11 +16,11 @@ Raster { width: 576, height: 24, sha256: "0792fa78b426bb77" }
 FeedDots(18)
 Raster { width: 104, height: 48, sha256: "aad0e42ee76b291d" }
 Raster { width: 104, height: 2, sha256: "659d36ca563ba462" }
-FeedDots(8)
+FeedDots(32)
 Raster { width: 128, height: 48, sha256: "36800c005716377f" }
 Raster { width: 128, height: 48, sha256: "71eaee7658fb3420" }
 Raster { width: 128, height: 30, sha256: "16a887819b4b3a11" }
-FeedDots(8)
+FeedDots(32)
 Raster { width: 208, height: 48, sha256: "d02b37a9c5752fe9" }
 Raster { width: 208, height: 48, sha256: "98ba884f22a58a8f" }
 Raster { width: 208, height: 8, sha256: "2c2fe92da133fbd3" }

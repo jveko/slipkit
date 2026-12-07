@@ -6,5 +6,5 @@ Init
 KanjiMode(false)
 InternationalCharacterSet(0)
 MotionUnits { horizontal: 203, vertical: 203 }
-Raster { width: 272, height: 34, sha256: "2f43f8c06011a682" }
+Raster { width: 312, height: 34, sha256: "7f840fc12f1b5423" }
 FeedDots(34)

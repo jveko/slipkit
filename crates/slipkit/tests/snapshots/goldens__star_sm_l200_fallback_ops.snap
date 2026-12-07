@@ -8,6 +8,7 @@ InternationalCharacterSet(0)
 MotionUnits { horizontal: 203, vertical: 203 }
 Raster { width: 144, height: 48, sha256: "70c45224458dc38e" }
 Raster { width: 144, height: 48, sha256: "30d7114cd47d12fd" }
+FeedDots(20)
 Raster { width: 312, height: 48, sha256: "5da3558c37a367d1" }
 Raster { width: 312, height: 48, sha256: "3a573e8429c8e7ae" }
 Raster { width: 312, height: 48, sha256: "0d49d4df4c96af3f" }

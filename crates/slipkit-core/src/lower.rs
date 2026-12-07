@@ -342,6 +342,55 @@ fn lower(
         .filter(|dpi| *dpi > 0)
         .ok_or_else(|| unsupported("printer dpi does not fit the motion-unit command"))?;
 
+    let drawing = match (mode, rasterizer) {
+        (RenderMode::Raster, Some(_)) => Some(drawing_profile(profile)),
+        _ => None,
+    };
+    let draw_profile = drawing.as_ref().unwrap_or(profile);
+    let layout_profile = if mode == RenderMode::Raster {
+        drawing.as_ref().expect("drawing profile")
+    } else {
+        profile
+    };
+    let measurer: Option<&dyn crate::layout::TextMeasure> = match rasterizer {
+        Some(rasterizer) => Some(rasterizer),
+        None => None,
+    };
+    let mut quiet = layout::Quiet::Full;
+    loop {
+        let run = layout::layout_pass(document, layout_profile, measurer, quiet);
+        match lower_layout(
+            document,
+            profile,
+            mode,
+            rasterizer,
+            draw_profile,
+            &run.layout,
+            dpi,
+        ) {
+            Ok(ops) => return Ok(ops),
+            Err(error) => {
+                if quiet == layout::Quiet::Full && run.placed_horizontal_quiet {
+                    quiet = layout::Quiet::Reduced;
+                } else {
+                    return Err(error);
+                }
+            }
+        }
+    }
+}
+
+/// Turns one layout pass into operations, from the height check to the last
+/// band.
+fn lower_layout(
+    document: &Document,
+    profile: &Profile,
+    mode: RenderMode,
+    rasterizer: Option<&dyn Rasterize>,
+    draw_profile: &Profile,
+    laid: &layout::Layout<'_>,
+    dpi: u8,
+) -> Result<Vec<Op>, Error> {
     let mut ops = alloc::vec![
         Op::Init,
         Op::KanjiMode(false),
@@ -351,21 +400,6 @@ fn lower(
             vertical: dpi,
         },
     ];
-
-    let drawing = match (mode, rasterizer) {
-        (RenderMode::Raster, Some(_)) => Some(drawing_profile(profile)),
-        _ => None,
-    };
-    let laid = match rasterizer {
-        Some(rasterizer) if mode == RenderMode::Raster => layout::layout_with(
-            document,
-            drawing.as_ref().expect("drawing profile"),
-            rasterizer,
-        ),
-        Some(rasterizer) => layout::layout_with(document, profile, rasterizer),
-        None => layout::layout(document, profile),
-    };
-    let draw_profile = drawing.as_ref().unwrap_or(profile);
 
     check_height(
         laid.height,
@@ -389,8 +423,15 @@ fn lower(
             )));
         }
         for placed in &laid.leaves {
-            crate::raster::check_geometry(placed, draw_profile, laid.width)?;
+            crate::raster::check_geometry(document, placed, draw_profile, laid.width)?;
         }
+    }
+
+    // A code must print its whole symbol inside its box and the paper. The
+    // width check runs in every render mode, after the height check and the
+    // raster gate, and before any band is probed or drawn.
+    for placed in &laid.leaves {
+        crate::raster::check_code(document, placed, draw_profile, laid.width)?;
     }
 
     let mut cursor = 0_u32;
@@ -413,7 +454,7 @@ fn lower(
                             &mut ops,
                             &crate::raster::RasterBand {
                                 document,
-                                laid: &laid,
+                                laid,
                                 top: band.top,
                                 members: &band.members,
                                 target: profile,
@@ -427,7 +468,7 @@ fn lower(
                     _ => {
                         let mut scratch_ops = Vec::new();
                         let mut scratch_state = state.clone();
-                        match emit_band(&mut scratch_ops, &laid, &band, profile, &mut scratch_state)
+                        match emit_band(&mut scratch_ops, laid, &band, profile, &mut scratch_state)
                         {
                             Ok(advance) => {
                                 ops.append(&mut scratch_ops);
@@ -441,7 +482,7 @@ fn lower(
                                         &mut ops,
                                         &crate::raster::RasterBand {
                                             document,
-                                            laid: &laid,
+                                            laid,
                                             top: band.top,
                                             members: &band.members,
                                             target: profile,
@@ -876,6 +917,7 @@ fn emit_code_band(
                 placed.width,
                 crate::layout::qr_size(&qr.data, ecc, module),
                 "a QR code",
+                module,
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.qr {
@@ -905,6 +947,7 @@ fn emit_code_band(
                 placed.width,
                 crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
                 "a barcode",
+                3,
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.barcode_b {

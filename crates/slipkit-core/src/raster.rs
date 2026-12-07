@@ -261,9 +261,11 @@ pub(crate) struct CellLine {
 /// Checks the geometry that is fatal for any content leaf.
 ///
 /// A text line must fit its box and grid, except that a shaped line is checked
-/// only through its box right edge. An image, QR code or barcode box must fit
-/// the grid, and a code box must hold its natural symbol width.
+/// only through its box right edge. An image box must fit the grid. A QR code
+/// or barcode must print its whole symbol inside its box and the paper, as
+/// [`check_code`] describes.
 pub(crate) fn check_geometry(
+    document: &Document,
     placed: &PlacedLeaf<'_>,
     profile: &Profile,
     grid: u16,
@@ -278,25 +280,78 @@ pub(crate) fn check_geometry(
             }
             Ok(())
         }
-        Node::Qr(qr) => {
-            check_code_box(placed.width, u32::from(grid))?;
-            let ecc = qr.ecc.unwrap_or(Ecc::M);
-            let module = qr.module.unwrap_or(6);
-            check_symbol(
-                placed.width,
-                crate::layout::qr_size(&qr.data, ecc, module),
-                "a QR code",
-            )
-        }
-        Node::Barcode(barcode) => {
-            check_code_box(placed.width, u32::from(grid))?;
-            check_symbol(
-                placed.width,
-                crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
-                "a barcode",
-            )
-        }
+        Node::Qr(_) | Node::Barcode(_) => check_code(document, placed, profile, grid),
         _ => Ok(()),
+    }
+}
+
+/// Checks that a code leaf prints its whole symbol.
+///
+/// The symbol must fit its box, and the box must end inside the paper. A box
+/// wider than the print grid is rejected, naming the print area; an explicit
+/// box and a box that is its symbol are worded differently. The message names
+/// the node path, the symbol width and its module.
+pub(crate) fn check_code(
+    document: &Document,
+    placed: &PlacedLeaf<'_>,
+    profile: &Profile,
+    grid: u16,
+) -> Result<(), Error> {
+    let (natural, what, module, explicit) = match placed.node {
+        Node::Qr(qr) => {
+            let module = qr.module.unwrap_or(6);
+            (
+                crate::layout::qr_size(&qr.data, qr.ecc.unwrap_or(Ecc::M), module),
+                "a QR code",
+                module,
+                qr.style.width.is_some(),
+            )
+        }
+        Node::Barcode(barcode) => (
+            crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
+            "a barcode",
+            3,
+            barcode.style.width.is_some(),
+        ),
+        _ => return Ok(()),
+    };
+    let path = node_path(document, placed.node).unwrap_or_else(|| String::from("root"));
+    let width = u32::from(placed.width);
+    let natural = u32::from(natural);
+    if natural > width {
+        return Err(crate::lower::unsupported(&format!(
+            "{path}: {what} is {natural} dots wide at the {module}-dot module but its box is {width} dots"
+        )));
+    }
+    let paper = paper_width(profile, grid);
+    let x = u32::from(placed.x);
+    if x.saturating_add(natural) > paper {
+        return Err(crate::lower::unsupported(&format!(
+            "{path}: {what} is {natural} dots wide at the {module}-dot module but the paper is {paper} dots wide{}",
+            remaining(x, paper)
+        )));
+    }
+    if width > u32::from(grid) {
+        let message = if explicit {
+            format!(
+                "{path}: {what} box is {width} dots wide but the print area is {grid} dots wide"
+            )
+        } else {
+            format!(
+                "{path}: {what} is {natural} dots wide at the {module}-dot module but the print area is {grid} dots wide"
+            )
+        };
+        return Err(crate::lower::unsupported(&message));
+    }
+    Ok(())
+}
+
+/// Names the room left after a placed box, or nothing when it starts at zero.
+fn remaining(x: u32, paper: u32) -> String {
+    if x == 0 {
+        String::new()
+    } else {
+        format!(" and only {} dots remain", paper.saturating_sub(x))
     }
 }
 
@@ -426,7 +481,7 @@ pub(crate) fn emit_band(
     // Fatal geometry runs over every member before any probe or drawing, so
     // member order cannot change which error is reported.
     for &index in members {
-        check_geometry(&laid.leaves[index], draw_profile, laid.width)?;
+        check_geometry(document, &laid.leaves[index], draw_profile, laid.width)?;
     }
 
     let mut dividers: Vec<String> = Vec::new();
@@ -700,7 +755,7 @@ fn page_too_tall() -> Error {
 /// Returns the printable width in dots for a drawing profile.
 ///
 /// The media width wins; without one the grid is the printable width.
-fn paper_width(profile: &Profile, grid: u16) -> u32 {
+pub(crate) fn paper_width(profile: &Profile, grid: u16) -> u32 {
     profile.media.width_dots.map_or(u32::from(grid), u32::from)
 }
 
@@ -728,19 +783,16 @@ fn repeat(fill: char, count: u32) -> String {
     core::iter::repeat_n(fill, usize::try_from(count).unwrap_or(usize::MAX)).collect()
 }
 
-/// Rejects a code box wider than the print grid.
-fn check_code_box(width: u16, grid: u32) -> Result<(), Error> {
-    if u32::from(width) > grid {
-        return Err(crate::lower::unsupported(crate::lower::CODE_ALIGNMENT));
-    }
-    Ok(())
-}
-
 /// Rejects a symbol box narrower than the symbol's natural width.
-pub(crate) fn check_symbol(box_width: u16, natural: u16, what: &str) -> Result<(), Error> {
+pub(crate) fn check_symbol(
+    box_width: u16,
+    natural: u16,
+    what: &str,
+    module: u8,
+) -> Result<(), Error> {
     if u32::from(natural) > u32::from(box_width) {
         return Err(crate::lower::unsupported(&format!(
-            "{what} is {natural} dots wide but its box is {box_width} dots"
+            "{what} is {natural} dots wide at the {module}-dot module but its box is {box_width} dots"
         )));
     }
     Ok(())
@@ -756,7 +808,7 @@ fn invalid_data(document: &Document, node: &Node, reason: &str) -> Error {
 }
 
 /// Returns the path of `target` inside `document`, such as `root.children[3]`.
-fn node_path(document: &Document, target: &Node) -> Option<String> {
+pub(crate) fn node_path(document: &Document, target: &Node) -> Option<String> {
     fn walk(prefix: &str, node: &Node, target: &Node, path: &mut Option<String>) -> bool {
         if core::ptr::eq(node, target) {
             *path = Some(String::from(prefix));

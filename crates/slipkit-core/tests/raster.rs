@@ -687,6 +687,20 @@ fn a_profile_without_raster_graphics_is_unsupported() {
 }
 
 #[test]
+fn a_profile_without_raster_graphics_wins_over_a_code_width_error() {
+    // The 15-character code is 600 dots wide on a 576-dot paper. The
+    // capability gate runs before the code width pre-pass, so it reports the
+    // missing raster mode.
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
+        "data":"ABCDEFGHIJKLMNO"}}"#;
+    let profile = bare(&[(0, "CP437")], Capabilities::default());
+    match error_of(json, &profile) {
+        Error::Unsupported(message) => assert_eq!(message, "no raster graphics on test"),
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_star_profile_prints_raster_bands() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
     let (ops, bands, draws) = raster_ops(json, &star_profile());
@@ -920,7 +934,10 @@ fn a_barcode_narrower_than_its_symbol_names_both_widths() {
         "style":{"width":30}}}"#;
     match error_of(json, &tm_t20iii()) {
         Error::Unsupported(message) => {
-            assert_eq!(message, "a barcode is 204 dots wide but its box is 30 dots");
+            assert_eq!(
+                message,
+                "root: a barcode is 204 dots wide at the 3-dot module but its box is 30 dots"
+            );
         }
         other => panic!("expected an unsupported error, got {other:?}"),
     }
@@ -935,7 +952,7 @@ fn a_qr_narrower_than_its_symbol_names_both_widths() {
         Error::Unsupported(message) => {
             assert_eq!(
                 message,
-                "a QR code is 126 dots wide but its box is 100 dots"
+                "root.children[0]: a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
             );
         }
         other => panic!("expected an unsupported error, got {other:?}"),
