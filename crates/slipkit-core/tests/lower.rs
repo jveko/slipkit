@@ -24,6 +24,9 @@ fn document(json: &str) -> Document {
     Document::from_json(json).unwrap()
 }
 
+/// A 100x50 PNG with a height, so an image reaches the band scan.
+const LOGO: &str = "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII=";
+
 fn ops(json: &str) -> Vec<Op> {
     to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap()
 }
@@ -622,6 +625,52 @@ const FALLBACK_CASES: &[(&str, &str)] = &[
         "root.children[1]",
     ),
     (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},{"type":"image","data":"AAAA"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},{"type":"text","content":"مرحبا"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"divider","char":"-"},{"type":"divider","char":"م"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},{"type":"text","content":"漢"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"divider","char":"-"},{"type":"divider","char":"漢"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},{"type":"text","content":"b","style":{"font":"b"}}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
+            {"type":"divider","style":{"width":300,"flex_shrink":0}},
+            {"type":"divider","style":{"width":300,"flex_shrink":0}}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"divider","char":"-"},{"type":"text","content":"☃"}]}}"#,
+        "root.children[1]",
+    ),
+    (
+        r#"{"schema":1,"root":{"type":"row","children":[
+            {"type":"text","content":"a"},{"type":"text","content":"☃"}]}}"#,
+        "root.children[1]",
+    ),
+    (
         // Bottom alignment puts the taller QR above the smaller one, so the
         // second code by top edge is the first in document order.
         r#"{"schema":1,"root":{"type":"row","style":{"align_items":"end"},"children":[
@@ -671,6 +720,17 @@ fn native_fallback_errors_name_the_culprit() {
 }
 
 #[test]
+fn a_nested_image_names_the_image() {
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"text","content":"a"}},{{"type":"image","data":"{LOGO}"}}]}}}}"#
+    );
+    let error = to_ops(&document(&json), &tm_t88v(), RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "an image needs raster output");
+}
+
+#[test]
 fn a_size_over_the_profile_limit_names_the_text() {
     let profile = profile_with(
         Capabilities {
@@ -706,9 +766,20 @@ fn a_line_advance_over_255_names_the_band() {
         cell_width: None,
         cell_height: Some(300),
     });
-    let document = document(r#"{"schema":1,"root":{"type":"text","content":"a"}}"#);
-    let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
+    let single = document(r#"{"schema":1,"root":{"type":"text","content":"a"}}"#);
+    let error = to_ops(&single, &profile, RenderMode::Auto).unwrap_err();
     assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "line advance exceeds 255 motion units"
+    );
+
+    let row = document(
+        r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"a"},{"type":"text","content":"b"}]}}"#,
+    );
+    let error = to_ops(&row, &profile, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[0]"));
     assert_eq!(
         error_reason(&error),
         "line advance exceeds 255 motion units"
@@ -727,6 +798,64 @@ fn a_code_page_failure_names_the_text() {
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"☺"}}"#);
     let error = to_ops(&document, &profile, RenderMode::Auto).unwrap_err();
     assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "text cannot be encoded in any code page of this printer"
+    );
+}
+
+#[test]
+fn a_code_page_failure_skips_an_empty_text() {
+    let profile = profile_with(
+        Capabilities::default(),
+        Protocol::StarPrnt,
+        Some(203),
+        Vec::new(),
+    );
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":""},{"type":"text","content":"a"}]}}"#;
+    let error = to_ops(&document(json), &profile, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "text cannot be encoded in any code page of this printer"
+    );
+}
+
+#[test]
+fn a_code_page_failure_names_the_first_bad_text() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"☃"},{"type":"text","content":"☃"}]}}"#;
+    let error = to_ops(&document(json), &tm_t88v(), RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[0]"));
+}
+
+#[test]
+fn a_code_page_failure_names_the_band_when_no_page_covers_it() {
+    let mut profile = profile_with(
+        Capabilities::default(),
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    profile.code_pages = vec![
+        CodePageSlot {
+            slot: 0,
+            name: String::from("CP437"),
+        },
+        CodePageSlot {
+            slot: 1,
+            name: String::from("CP1252"),
+        },
+        CodePageSlot {
+            slot: 2,
+            name: String::from("CP866"),
+        },
+    ];
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"€"},{"type":"text","content":"Привет"}]}}"#;
+    let error = to_ops(&document(json), &profile, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[0]"));
     assert_eq!(
         error_reason(&error),
         "text cannot be encoded in any code page of this printer"
@@ -795,6 +924,78 @@ fn code_fallback_errors_name_the_code() {
     );
     let error = to_ops(&hri_doc, &star, RenderMode::Auto).unwrap_err();
     assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "barcode text above the bars needs raster output on this printer"
+    );
+}
+
+#[test]
+fn code_fallback_errors_name_a_nested_code() {
+    let qr_gap = profile_with(
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let row = |child: &str| {
+        format!(
+            r#"{{"schema":1,"root":{{"type":"row","children":[
+                {{"type":"spacer","style":{{"width":8,"flex_shrink":0}}}},{child}]}}}}"#
+        )
+    };
+    let qr_doc = document(&row(r#"{"type":"qr","data":"hi"}"#));
+    let error = to_ops(&qr_doc, &qr_gap, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "a QR code needs raster output on this printer"
+    );
+
+    let star = profile::by_id("TSP100IV").unwrap();
+    let module_doc = document(&row(r#"{"type":"qr","data":"hi","module":10}"#));
+    let error = to_ops(&module_doc, &star, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "QR module size needs raster output on this printer"
+    );
+
+    let mut old_qr = star.clone();
+    old_qr.caps.max_qr_version = 1;
+    let version_doc = document(&row(r#"{"type":"qr","data":"hello world hello world"}"#));
+    let error = to_ops(&version_doc, &old_qr, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "QR symbol version needs raster output on this printer"
+    );
+
+    let no_barcode = profile_with(
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let barcode_doc = document(&row(r#"{"type":"barcode","kind":"code128","data":"ABC"}"#));
+    let error = to_ops(&barcode_doc, &no_barcode, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "a barcode needs raster output on this printer"
+    );
+
+    let hri_doc = document(&row(
+        r#"{"type":"barcode","kind":"code128","data":"ABC","hri":"above"}"#,
+    ));
+    let error = to_ops(&hri_doc, &star, RenderMode::Auto).unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
         error_reason(&error),
         "barcode text above the bars needs raster output on this printer"

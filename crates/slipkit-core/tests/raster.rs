@@ -2239,6 +2239,10 @@ fn a_wide_star_raster_band_names_the_rightmost_node() {
     let error = to_ops_with(&document(json), &profile, RenderMode::Auto, &Stub::new())
         .expect_err("the band is wider than the StarPRNT raster command");
     assert_eq!(error.path(), Some("root"));
+    assert!(
+        error_reason(&error).contains("a raster band is 1200 dots wide"),
+        "{error:?}"
+    );
     assert!(error_reason(&error).contains("1024"), "{error:?}");
 }
 
@@ -2291,6 +2295,10 @@ fn a_star_band_over_the_width_limit_names_the_node() {
     )
     .unwrap_err();
     assert_eq!(error.path(), Some("root"));
+    assert!(
+        error_reason(&error).contains("a raster band is 1032 dots wide"),
+        "{error:?}"
+    );
     assert!(error_reason(&error).contains("1024"), "{error:?}");
 }
 
@@ -2315,5 +2323,24 @@ fn raster_mode_checks_the_target_protocol_not_the_drawing_profile() {
     let error =
         to_ops_with(&document(json), &profile, RenderMode::Raster, &Stub::new()).unwrap_err();
     assert_eq!(error.path(), Some("root"));
+    assert!(error_reason(&error).contains("1024"), "{error:?}");
+}
+
+#[test]
+fn a_nested_wide_star_band_names_the_rightmost_child() {
+    let mut profile = bare(
+        &[(0, "Normal")],
+        Capabilities {
+            bit_image_raster: true,
+            ..Capabilities::default()
+        },
+    );
+    profile.protocol = Protocol::StarPrnt;
+    profile.media.width_dots = Some(1200);
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
+        {"type":"text","content":"a"},{"type":"text","content":"b"}]}}"#;
+    let error = to_ops_with(&document(json), &profile, RenderMode::Auto, &Stub::new())
+        .expect_err("the band is wider than the StarPRNT raster command");
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert!(error_reason(&error).contains("1024"), "{error:?}");
 }
