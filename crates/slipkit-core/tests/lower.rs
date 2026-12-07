@@ -500,11 +500,13 @@ fn barcode_without_the_capability_is_unsupported() {
         Some(180),
         Vec::new(),
     );
+    let error = unsupported_on(
+        &printer,
+        r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"A"}}"#,
+    );
+    assert_eq!(error.path(), None);
     assert_eq!(
-        error_reason(&unsupported_on(
-            &printer,
-            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"A"}}"#
-        )),
+        error_reason(&error),
         "a barcode needs raster output on this printer"
     );
 }
@@ -533,12 +535,9 @@ fn a_narrow_code_box_names_the_symbol_and_box_widths() {
 
 #[test]
 fn image_needs_raster_output() {
-    assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#
-        )),
-        "an image needs raster output"
-    );
+    let error = unsupported_message(r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#);
+    assert_eq!(error.path(), None);
+    assert_eq!(error_reason(&error), "an image needs raster output");
 }
 
 #[test]
@@ -555,22 +554,23 @@ fn barcode_wider_than_the_grid_is_unsupported() {
 
 #[test]
 fn two_codes_or_text_beside_a_code_are_unsupported() {
-    assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"row","children":[
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","children":[
                 {"type":"qr","data":"hi"},
                 {"type":"qr","data":"hi"}
-            ]}}"#
-        )),
-        "a line contains more than one code"
+            ]}}"#,
     );
-    assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"row","children":[
+    assert_eq!(error.path(), None);
+    assert_eq!(error_reason(&error), "a line contains more than one code");
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","children":[
                 {"type":"text","content":"A"},
                 {"type":"qr","data":"hi"}
-            ]}}"#
-        )),
+            ]}}"#,
+    );
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error_reason(&error),
         "a line mixes text with another node kind"
     );
 }
@@ -707,8 +707,10 @@ fn star_profile_without_slot_zero_selects_a_listed_page() {
     profile.code_pages.clear();
     match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
         Error::Unsupported {
-            reason: message, ..
+            path,
+            reason: message,
         } => {
+            assert_eq!(path, None);
             assert_eq!(
                 message,
                 "text cannot be encoded in any code page of this printer"
@@ -734,8 +736,10 @@ fn star_size_over_the_profile_limit_falls_back() {
         let profile = star_profile();
         match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
             Error::Unsupported {
-                reason: message, ..
+                path,
+                reason: message,
             } => {
+                assert_eq!(path, None);
                 assert_eq!(
                     message, "character size needs raster output on this printer",
                     "{size}"
@@ -760,8 +764,10 @@ fn star_qr_module_over_eight_falls_back() {
     let profile = star_profile();
     match to_ops(&big, &profile, RenderMode::Auto).unwrap_err() {
         Error::Unsupported {
-            reason: message, ..
+            path,
+            reason: message,
         } => {
+            assert_eq!(path, None);
             assert_eq!(
                 message,
                 "QR module size needs raster output on this printer"
@@ -830,8 +836,10 @@ fn star_sm_l200_qr_version_over_nine_falls_back() {
     let document = document(&json);
     match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
         Error::Unsupported {
-            reason: message, ..
+            path,
+            reason: message,
         } => {
+            assert_eq!(path, None);
             assert_eq!(
                 message,
                 "QR symbol version needs raster output on this printer"
@@ -856,11 +864,15 @@ fn star_barcode_text_above_the_bars_falls_back() {
         let profile = star_profile();
         match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
             Error::Unsupported {
-                reason: message, ..
-            } => assert_eq!(
-                message, "barcode text above the bars needs raster output on this printer",
-                "{hri}"
-            ),
+                path,
+                reason: message,
+            } => {
+                assert_eq!(path, None);
+                assert_eq!(
+                    message, "barcode text above the bars needs raster output on this printer",
+                    "{hri}"
+                );
+            }
             other => panic!("expected an unsupported error for {hri}, got {other:?}"),
         }
 
@@ -1219,13 +1231,15 @@ fn spacers_are_ignored_by_banding() {
 
 #[test]
 fn overlapping_rows_after_snapping_are_unsupported() {
-    assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
                 {"type":"text","content":"1234567890123456789012345","style":{"width":300,"flex_shrink":0}},
                 {"type":"text","content":"12345678901234567890","style":{"width":300,"flex_shrink":0}}
-            ]}}"#
-        )),
+            ]}}"#,
+    );
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error_reason(&error),
         "text overlaps after snapping to the cell grid"
     );
 }
@@ -1246,10 +1260,10 @@ fn divider_fills_its_row() {
 
 #[test]
 fn text_without_an_encodable_page_is_unsupported() {
+    let error = unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"☃"}}"#);
+    assert_eq!(error.path(), None);
     assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"text","content":"☃"}}"#
-        )),
+        error_reason(&error),
         "text cannot be encoded in any code page of this printer"
     );
 }
@@ -1460,13 +1474,15 @@ fn a_page_too_wide_to_draw_names_the_rightmost_child() {
 
 #[test]
 fn mixed_character_sizes_are_unsupported() {
-    assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"row","children":[
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","children":[
                 {"type":"text","content":"A"},
                 {"type":"text","content":"B","style":{"size":[2,2]}}
-            ]}}"#
-        )),
+            ]}}"#,
+    );
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error_reason(&error),
         "a line mixes fonts or character sizes"
     );
 }
@@ -1489,8 +1505,10 @@ fn an_advance_above_255_motion_units_is_unsupported() {
         document(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[8,8]}}}"#);
     match to_ops(&text, &printer, RenderMode::Auto) {
         Err(Error::Unsupported {
-            reason: message, ..
+            path,
+            reason: message,
         }) => {
+            assert_eq!(path, None);
             assert_eq!(message, "line advance exceeds 255 motion units");
         }
         other => panic!("expected an unsupported error, got {other:?}"),
@@ -1499,10 +1517,10 @@ fn an_advance_above_255_motion_units_is_unsupported() {
 
 #[test]
 fn complex_script_text_is_unsupported() {
+    let error = unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"שלום"}}"#);
+    assert_eq!(error.path(), None);
     assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"text","content":"שלום"}}"#
-        )),
+        error_reason(&error),
         "text in a script that needs shaping needs raster output"
     );
 }
@@ -1510,14 +1528,26 @@ fn complex_script_text_is_unsupported() {
 #[test]
 fn arabic_and_thai_text_are_unsupported() {
     for text in ["مرحبا", "สวัสดี"] {
+        let error = unsupported_message(&format!(
+            r#"{{"schema":1,"root":{{"type":"text","content":"{text}"}}}}"#
+        ));
+        assert_eq!(error.path(), None);
         assert_eq!(
-            error_reason(&unsupported_message(&format!(
-                r#"{{"schema":1,"root":{{"type":"text","content":"{text}"}}}}"#
-            ))),
+            error_reason(&error),
             "text in a script that needs shaping needs raster output",
             "expected {text} to be rejected"
         );
     }
+}
+
+#[test]
+fn a_shaping_divider_fill_needs_raster_output() {
+    let error = unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"م"}}"#);
+    assert_eq!(error.path(), None);
+    assert_eq!(
+        error_reason(&error),
+        "text in a script that needs shaping needs raster output"
+    );
 }
 
 #[test]
@@ -1712,8 +1742,10 @@ fn nfd_text_is_not_native() {
         );
         match to_ops(&document(&json), &profile, RenderMode::Auto) {
             Err(Error::Unsupported {
-                reason: message, ..
+                path,
+                reason: message,
             }) => {
+                assert_eq!(path, None);
                 assert_eq!(message, "text has characters that are not one cell wide");
             }
             other => panic!("expected an unsupported error, got {other:?}"),
@@ -1723,10 +1755,10 @@ fn nfd_text_is_not_native() {
 
 #[test]
 fn soft_hyphen_text_is_not_native() {
+    let error = unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#);
+    assert_eq!(error.path(), None);
     assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#
-        )),
+        error_reason(&error),
         "text has characters that are not one cell wide"
     );
 }
@@ -1739,10 +1771,10 @@ fn nfc_text_stays_native() {
 
 #[test]
 fn a_wide_divider_fill_is_not_native() {
+    let error = unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#);
+    assert_eq!(error.path(), None);
     assert_eq!(
-        error_reason(&unsupported_message(
-            r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#
-        )),
+        error_reason(&error),
         "text has characters that are not one cell wide"
     );
 }
