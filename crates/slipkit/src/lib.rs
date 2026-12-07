@@ -1,7 +1,8 @@
 //! slipkit: one API for receipt printers, any brand, any language.
 //!
 //! Describe a receipt as a [`Document`], pick a printer [`Profile`], and
-//! slipkit decides how each part prints on that printer.
+//! slipkit decides how each part prints on that printer. Build the receipt
+//! with the typed builders in [`ui`], or parse one from JSON.
 //!
 //! # Raster fallback
 //!
@@ -36,6 +37,20 @@
 //!
 //! # Examples
 //!
+//! Build a receipt and encode it for a printer:
+//!
+//! ```
+//! # #[cfg(all(feature = "builtin-profiles", feature = "bundled-font"))]
+//! # {
+//! use slipkit::ui::{Receipt, text};
+//! let receipt = Receipt::new().child(text("Hello").bold());
+//! let profile = slipkit::profile::by_id("TM-T88V")?;
+//! let output = slipkit::Encoder::new(&profile).encode(&receipt)?;
+//! assert!(output.bytes.starts_with(b"\x1B@"));
+//! # }
+//! # Ok::<(), slipkit::Error>(())
+//! ```
+//!
 //! Parse a document, encode it for a printer, read the report and preview the
 //! output:
 //!
@@ -60,6 +75,8 @@
 //! # Ok::<(), slipkit::Error>(())
 //! ```
 
+pub use slipkit_core::ui;
+pub use slipkit_core::ui::Receipt;
 pub use slipkit_core::{
     Document, Error, MAX_DEPTH, Node, Options, Profile, RasterBand, RenderMode, Report,
     SCHEMA_VERSION, Substitution, SubstitutionKind, model, profile,

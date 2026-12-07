@@ -13,12 +13,13 @@ a printer.
 - **Layout instead of character counting.** A receipt is a tree of rows and columns with gaps,
   padding, alignment and flex grow and shrink rules. Text can wrap, clip at its box, or end with
   `...` via the `overflow` style.
-- **Building blocks for receipts.** Text, dividers, spacers, images, QR codes, barcodes (EAN-13,
-  EAN-8, UPC-A, Code 39, ITF and Code 128), paper feeds, cuts and cash drawer pulses. A cut uses the
-  model's own cut form. When the model's cut command feeds the paper, the cut lands at the last
-  printed line. Other ESC/POS models feed three blank lines before the cut. The `cut_feed_lines`
-  option sets that margin. A drawer pulse uses the standard command, and the `drawer_on_ms` and
-  `drawer_off_ms` options set its timings.
+- **Building blocks for receipts.** Typed builders in `slipkit::ui` construct the receipt tree in
+  Rust, and its JSON form stays the contract. Text, dividers, spacers, images, QR codes, barcodes
+  (EAN-13, EAN-8, UPC-A, Code 39, ITF and Code 128), paper feeds, cuts and cash drawer pulses. A
+  cut uses the model's own cut form. When the model's cut command feeds the paper, the cut lands at
+  the last printed line. Other ESC/POS models feed three blank lines before the cut. The
+  `cut_feed_lines` option sets that margin. A drawer pulse uses the standard command, and the
+  `drawer_on_ms` and `drawer_off_ms` options set its timings.
 - **Any language.** Text is sent in a code page the printer has. A code page is the table that maps
   bytes to characters on the printer. Text that no code page covers, or that needs shaping such as
   Thai or Arabic, is drawn as an image instead.
@@ -41,6 +42,31 @@ a printer.
 ## Example
 
 ```rust
+use slipkit::ui::*;
+use slipkit::{Encoder, Receipt, profile};
+
+fn main() -> Result<(), slipkit::Error> {
+    let receipt = Receipt::new()
+        .child(text("Hello").bold())
+        .child(divider())
+        .child(qr("https://example.com"))
+        .child(cut());
+
+    let profile = profile::by_id("TM-T88V")?;
+    let output = Encoder::new(&profile).encode(&receipt)?;
+    let png = Encoder::new(&profile).preview(&receipt)?;
+    std::fs::write("receipt.bin", output.bytes).expect("write bytes");
+    std::fs::write("receipt.png", png).expect("write preview");
+    Ok(())
+}
+```
+
+Send `output.bytes` to the printer over any connection you already have, such as TCP port 9100. Use
+`Encoder::painter` to supply your own fonts for drawn text.
+
+The same receipt as a JSON document:
+
+```rust
 fn main() -> Result<(), slipkit::Error> {
     let document = slipkit::Document::from_json(r#"{
         "schema": 1,
@@ -61,8 +87,9 @@ fn main() -> Result<(), slipkit::Error> {
 }
 ```
 
-Send `output.bytes` to the printer over any connection you already have, such as TCP port 9100. Use
-`Encoder::painter` to supply your own fonts for drawn text.
+A receipt is a JSON document: a tree of nodes with a root and a schema version. `Receipt::from_json`
+parses and validates one, and `Receipt::to_json` writes a receipt back to the same compact form. The
+schema is in `crates/slipkit-core/schema/document.schema.json`, and version 1 is the only version.
 
 ## Crates
 
