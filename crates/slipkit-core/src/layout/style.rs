@@ -12,7 +12,7 @@ use taffy::{Rect as TaffyRect, Size as TaffySize};
 use super::{Parent, Pass, Quiet, TextStyle};
 use crate::Profile;
 use crate::model::{
-    AlignItems, Barcode, BarcodeKind, Ecc, Font, Hri, Justify, Length, Node, Style,
+    AlignItems, Barcode, BarcodeKind, Ecc, Font, Hri, Justify, Length, Node, Overflow, Style,
 };
 
 /// Returns the native grid width for a profile, in dots.
@@ -55,6 +55,12 @@ pub(super) fn node_style(node: &Node) -> Option<&Style> {
 /// Resolves the inherited text style for a node.
 pub(super) fn resolve_style(parent: &TextStyle, style: &Style) -> TextStyle {
     let size = style.size.unwrap_or(parent.size);
+    let overflow = style.overflow.or(parent.overflow);
+    let wrap = match overflow {
+        Some(Overflow::Wrap) => true,
+        Some(Overflow::Clip | Overflow::Ellipsis) => false,
+        None => style.wrap.unwrap_or(parent.wrap),
+    };
     TextStyle {
         bold: style.bold.unwrap_or(parent.bold),
         underline: style.underline.unwrap_or(parent.underline),
@@ -62,7 +68,8 @@ pub(super) fn resolve_style(parent: &TextStyle, style: &Style) -> TextStyle {
         size: [size[0].clamp(1, 8), size[1].clamp(1, 8)],
         font: style.font.unwrap_or(parent.font),
         align: style.align.unwrap_or(parent.align),
-        wrap: style.wrap.unwrap_or(parent.wrap),
+        wrap,
+        overflow,
     }
 }
 

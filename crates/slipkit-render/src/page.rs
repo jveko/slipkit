@@ -253,6 +253,7 @@ impl<'a> Machine<'a> {
             font: self.font,
             align: self.align,
             wrap: true,
+            overflow: None,
         }
     }
 

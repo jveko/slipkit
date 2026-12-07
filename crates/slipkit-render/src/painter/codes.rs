@@ -192,6 +192,7 @@ impl Painter {
         let style = TextStyle {
             font: Font::A,
             size: [1, 1],
+            overflow: None,
             ..TextStyle::default()
         };
         let text_size = self.measure_cell_text(&text, &style, profile);

@@ -11,7 +11,8 @@ a printer.
 ## Features
 
 - **Layout instead of character counting.** A receipt is a tree of rows and columns with gaps,
-  padding, alignment and flex grow and shrink rules. Text wraps inside its box.
+  padding, alignment and flex grow and shrink rules. Text can wrap, clip at its box, or end with
+  `...` via the `overflow` style.
 - **Building blocks for receipts.** Text, dividers, spacers, images, QR codes, barcodes (EAN-13,
   EAN-8, UPC-A, Code 39, ITF and Code 128), paper feeds, cuts and cash drawer pulses.
 - **Any language.** Text is sent in a code page the printer has. A code page is the table that maps

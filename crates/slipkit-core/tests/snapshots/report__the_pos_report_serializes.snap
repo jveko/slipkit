@@ -41,6 +41,10 @@ expression: "serde_json::to_string_pretty(&lowered.report).unwrap()"
     },
     {
       "node": "root.children[2]",
+      "kind": "text_clipped"
+    },
+    {
+      "node": "root.children[3]",
       "kind": "cut_as_feed",
       "lines": 4
     }

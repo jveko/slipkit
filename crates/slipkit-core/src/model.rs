@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
-pub use style::{AlignItems, Font, Justify, Length, Style, TextAlign};
+pub use style::{AlignItems, Font, Justify, Length, Overflow, Style, TextAlign};
 
 use crate::Error;
 

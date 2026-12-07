@@ -10,8 +10,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// axis. `align_items` aligns them across it (the cross axis).
 ///
 /// Text properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,
-/// `wrap`) are inherited: set them on a container and every text inside it
-/// uses them unless it overrides them.
+/// `wrap`, `overflow`) are inherited: set them on a container and every text
+/// inside it uses them unless it overrides them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -63,6 +63,11 @@ pub struct Style {
     /// Whether long text wraps onto more lines. Inherited; defaults to true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<bool>,
+    /// What happens to a line wider than its box. Inherited. When unset, `wrap`
+    /// decides. `wrap` wraps, `clip` cuts the line at the box edge, `ellipsis`
+    /// cuts it and ends it with three periods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<Overflow>,
 }
 
 impl Style {
@@ -70,6 +75,39 @@ impl Style {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// What happens to a text line wider than its box.
+///
+/// Inherited through containers, like `wrap`. When this field is unset, `wrap`
+/// alone decides. When it is set, it overrides `wrap`.
+///
+/// # Examples
+///
+/// ```
+/// # use slipkit_core::model::Overflow;
+/// let overflow: Overflow = serde_json::from_str(r#""ellipsis""#)?;
+/// assert_eq!(overflow, Overflow::Ellipsis);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+// The schema description stays the prose without the doc-only example.
+#[cfg_attr(
+    feature = "schema",
+    schemars(
+        description = "What happens to a text line wider than its box.\n\nInherited through containers, like `wrap`. When this field is unset, `wrap`\nalone decides. When it is set, it overrides `wrap`."
+    )
+)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Overflow {
+    /// Long text wraps onto more lines.
+    Wrap,
+    /// Each paragraph stays on one line and is cut at the box edge.
+    Clip,
+    /// Each paragraph stays on one line and ends with `...` when it does not fit.
+    Ellipsis,
 }
 
 /// Distribution of children along a container's main axis.

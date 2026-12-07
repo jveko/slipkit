@@ -568,8 +568,28 @@
         }
       ]
     },
+    "Overflow": {
+      "description": "What happens to a text line wider than its box.\n\nInherited through containers, like `wrap`. When this field is unset, `wrap`\nalone decides. When it is set, it overrides `wrap`.",
+      "oneOf": [
+        {
+          "description": "Long text wraps onto more lines.",
+          "type": "string",
+          "const": "wrap"
+        },
+        {
+          "description": "Each paragraph stays on one line and is cut at the box edge.",
+          "type": "string",
+          "const": "clip"
+        },
+        {
+          "description": "Each paragraph stays on one line and ends with `...` when it does not fit.",
+          "type": "string",
+          "const": "ellipsis"
+        }
+      ]
+    },
     "Style": {
-      "description": "Layout and text style of a node, modeled on CSS flexbox.\n\nA container lays its children out along a main axis: vertically in a\ncolumn, horizontally in a row. `justify` distributes children along that\naxis. `align_items` aligns them across it (the cross axis).\n\nText properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,\n`wrap`) are inherited: set them on a container and every text inside it\nuses them unless it overrides them.",
+      "description": "Layout and text style of a node, modeled on CSS flexbox.\n\nA container lays its children out along a main axis: vertically in a\ncolumn, horizontally in a row. `justify` distributes children along that\naxis. `align_items` aligns them across it (the cross axis).\n\nText properties (`size`, `bold`, `underline`, `invert`, `font`, `align`,\n`wrap`, `overflow`) are inherited: set them on a container and every text\ninside it uses them unless it overrides them.",
       "type": "object",
       "properties": {
         "align": {
@@ -666,6 +686,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Justify"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overflow": {
+          "description": "What happens to a line wider than its box. Inherited. When unset, `wrap`\ndecides. `wrap` wraps, `clip` cuts the line at the box edge, `ellipsis`\ncuts it and ends it with three periods.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Overflow"
             },
             {
               "type": "null"

@@ -31,6 +31,7 @@ fn naskh() -> Painter {
 fn style(font: Font) -> TextStyle {
     TextStyle {
         font,
+        overflow: None,
         ..TextStyle::default()
     }
 }
@@ -121,6 +122,7 @@ fn wrap_off_returns_the_paragraphs_for_every_fit() {
     let profile = profile();
     let style = TextStyle {
         wrap: false,
+        overflow: None,
         ..style(Font::A)
     };
     let text = "مرحبا\nبالعالم x";
@@ -143,6 +145,7 @@ fn magnification_scales_the_width_and_the_box() {
     let profile = profile();
     let big = TextStyle {
         size: [2, 2],
+        overflow: None,
         ..style(Font::A)
     };
     let measured = painter.measure_shaped(ARABIC, &big, &profile, TextFit::MaxContent);
@@ -151,6 +154,7 @@ fn magnification_scales_the_width_and_the_box() {
 
     let small = TextStyle {
         size: [2, 2],
+        overflow: None,
         ..style(Font::B)
     };
     let measured = painter.measure_shaped(ARABIC, &small, &profile, TextFit::MaxContent);
@@ -305,6 +309,7 @@ fn bold_hash_has_no_ink_past_its_advance() {
     let profile = profile();
     let bold = TextStyle {
         bold: true,
+        overflow: None,
         ..TextStyle::default()
     };
     // The bundled bold face widens `#` inside its advance instead of a strike.
@@ -324,6 +329,7 @@ fn bold_fatha_has_one_more_right_dot_than_regular() {
     for font in [Font::A, Font::B] {
         let bold = TextStyle {
             bold: true,
+            overflow: None,
             ..style(font)
         };
         let plain = painter.shaped_ink(FATHA, &style(font), &profile).unwrap();
@@ -347,6 +353,7 @@ fn bold_fatha_has_one_more_right_dot_than_regular() {
             FATHA,
             &TextStyle {
                 bold: true,
+                overflow: None,
                 ..style(Font::A)
             },
             &profile,

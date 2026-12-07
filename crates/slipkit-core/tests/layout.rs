@@ -3,12 +3,14 @@
 
 use slipkit_core::model::{
     AlignItems, Barcode, BarcodeKind, Container, Cut, Divider, Drawer, Ecc, Feed, Font, Hri, Image,
-    Justify, Length, Qr, Style, Text, TextAlign,
+    Justify, Length, Overflow, Qr, Style, Text, TextAlign,
 };
 use slipkit_core::profile::{self, Profile};
 use slipkit_core::{Document, Node};
 
-use slipkit_core::layout::{MeasuredText, TextFit, TextMeasure, TextStyle, layout, layout_with};
+use slipkit_core::layout::{
+    MeasuredText, TextFit, TextMeasure, TextStyle, display_width, layout, layout_with,
+};
 
 fn tm_t88v() -> Profile {
     profile::by_id("TM-T88V").unwrap()
@@ -1820,4 +1822,102 @@ fn a_barcode_after_text_keeps_only_its_left_margin() {
         {"type":"barcode","kind":"ean13","data":"5901234123457"}]}}"#;
     let document = Document::from_json(json).unwrap();
     assert_eq!(layout(&document, &pos()).leaves[1].x, 12 + 33);
+}
+
+fn shaped_box_overflow(content: &str, width: u16, overflow: Overflow) -> Document {
+    column_document(vec![styled(
+        content,
+        Style {
+            width: Some(Length::Dots(width)),
+            overflow: Some(overflow),
+            ..Default::default()
+        },
+    )])
+}
+
+#[test]
+fn a_trimmed_rtl_line_keeps_its_logical_prefix_and_marker() {
+    let doc = shaped_box_overflow("مرحبا بالعالم", 60, Overflow::Ellipsis);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    let line = &laid.leaves[0].lines[0];
+    assert!(line.starts_with("مرح"));
+    assert!(line.ends_with("..."));
+    assert!(display_width(line) * 10 <= 60);
+    let calls = stub.calls.borrow();
+    assert!(calls.iter().any(|(text, _, _)| text == line));
+    assert!(
+        calls
+            .iter()
+            .all(|(text, _, _)| text.len() <= "مرحبا بالعالم".len() + 3)
+    );
+}
+
+#[test]
+fn a_clipped_rtl_line_keeps_its_logical_prefix() {
+    let doc = shaped_box_overflow("مرحبا بالعالم", 60, Overflow::Clip);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].lines, ["مرحبا "]);
+    assert!(laid.leaves[0].truncated);
+}
+
+#[test]
+fn a_shaped_ellipsis_falls_back_to_a_shorter_marker() {
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    for (width, line) in [(30, "..."), (20, ".."), (10, ".")] {
+        let doc = shaped_box_overflow("مرحبا", width, Overflow::Ellipsis);
+        let laid = layout_with(&doc, &tm_t20iii(), &stub);
+        assert_eq!(laid.leaves[0].lines, [line], "{width}");
+    }
+}
+
+struct NonMonotonic;
+
+impl TextMeasure for NonMonotonic {
+    fn measure_shaped(
+        &self,
+        text: &str,
+        _style: &TextStyle,
+        _profile: &Profile,
+        _fit: TextFit,
+    ) -> MeasuredText {
+        let width = match text {
+            "مرح" => 50,
+            "مرحبا" => 30,
+            _ => 10 * u16::try_from(text.chars().count()).unwrap_or(u16::MAX),
+        };
+        MeasuredText {
+            width,
+            lines: vec![text.to_owned()],
+            line_height: 26,
+        }
+    }
+}
+
+#[test]
+fn a_non_monotonic_measurer_still_yields_a_line_that_fits() {
+    let doc = shaped_box_overflow("مرحباX", 35, Overflow::Ellipsis);
+    let laid = layout_with(&doc, &tm_t20iii(), &NonMonotonic);
+    let line = &laid.leaves[0].lines[0];
+    assert!(
+        NonMonotonic
+            .measure_shaped(
+                line,
+                &TextStyle::default(),
+                &tm_t20iii(),
+                TextFit::MaxContent
+            )
+            .width
+            <= 40
+    );
 }

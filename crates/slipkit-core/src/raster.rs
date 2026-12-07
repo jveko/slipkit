@@ -25,7 +25,7 @@ use crate::Document;
 use crate::Error;
 use crate::layout::{self, PlacedLeaf, TextStyle, display_width};
 use crate::lower::State;
-use crate::model::{Dither, Ecc, Hri, Node, TextAlign};
+use crate::model::{Dither, Ecc, Hri, Node, Overflow, TextAlign};
 use crate::profile::{Capabilities, Profile, Protocol};
 use crate::protocol::{Bitmap, Op};
 use crate::text::needs_shaping;
@@ -378,9 +378,11 @@ fn remaining(x: u32, paper: u32) -> String {
 ///
 /// A cell text line must fit its box and the print grid. A right-aligned line
 /// is placed from the snapped right edge of its box, as [`cell_line`]
-/// describes. A shaped leaf is checked only for its box right edge: a shaped
-/// line wider than its box is a content error from the rasterizer, never a
-/// fatal cell overflow. Dividers and other leaves are always valid here.
+/// describes. A clipped or ellipsized leaf must keep its box inside the grid,
+/// even when its trimmed lines fit. A shaped leaf is checked only for its box
+/// right edge: a shaped line wider than its box is a content error from the
+/// rasterizer, never a fatal cell overflow. Dividers and other leaves are
+/// always valid here.
 pub(crate) fn check_text_geometry(
     document: &Document,
     placed: &PlacedLeaf<'_>,
@@ -391,6 +393,16 @@ pub(crate) fn check_text_geometry(
         return Ok(());
     };
     let path = || leaf_path(document, placed.node);
+    if matches!(
+        placed.style.overflow,
+        Some(Overflow::Clip | Overflow::Ellipsis)
+    ) && u32::from(placed.x) + u32::from(placed.width) > u32::from(grid)
+    {
+        return Err(crate::lower::unsupported_at(
+            path(),
+            "a text box is wider than the print grid",
+        ));
+    }
     if needs_shaping(&text.content) {
         if u32::from(placed.x) + u32::from(placed.width) > u32::from(grid) {
             return Err(crate::lower::unsupported_at(
@@ -1132,6 +1144,7 @@ mod tests {
             height: 10,
             style: Default::default(),
             lines: alloc::vec::Vec::new(),
+            truncated: false,
             line_height: 0,
             line_box: 0,
             barcode_module: None,

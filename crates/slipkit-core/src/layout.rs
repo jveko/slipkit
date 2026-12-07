@@ -27,6 +27,11 @@
 //! as zero-size leaves at x = 0, at the bottom of the previous sibling, or at
 //! the top of the container's content when no sibling comes before them.
 //!
+//! A text leaf wraps at its box. When its `overflow` is a clip or an ellipsis,
+//! each paragraph stays on one line and the line is trimmed to the box
+//! instead; [`PlacedLeaf::truncated`] records that less than the content
+//! printed.
+//!
 //! QR boxes are sized from byte-mode capacity, so they are an upper bound on
 //! the symbol a printer may draw: numeric and alphanumeric modes can produce a
 //! smaller symbol.
@@ -192,8 +197,53 @@ pub struct PlacedLeaf<'a> {
     /// The [`TextStyle`] resolved for this leaf.
     pub style: TextStyle,
     /// The text leaf's lines after wrapping, or split only at newlines when
-    /// [`TextStyle::wrap`] is false. Empty for every other node.
+    /// [`TextStyle::wrap`] is false. A line `overflow` clipped or ellipsized is
+    /// trimmed to its box here. Empty for every other node.
     pub lines: Vec<String>,
+    /// Whether this text leaf prints less than its content because `overflow`
+    /// clipped or ellipsized a line. False for every other node.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use slipkit_core::layout::layout;
+    /// use slipkit_core::model::Text;
+    /// use slipkit_core::{Document, Node};
+    /// # use slipkit_core::profile::{
+    /// #     Capabilities, Media, MediaKind, PrinterFont, Profile, Protocol,
+    /// # };
+    /// # let profile = Profile {
+    /// #     id: String::from("demo"),
+    /// #     name: String::from("Demo"),
+    /// #     vendor: String::new(),
+    /// #     notes: String::new(),
+    /// #     protocol: Protocol::EscPos,
+    /// #     media: Media {
+    /// #         kind: MediaKind::Roll,
+    /// #         dpi: Some(203),
+    /// #         width_mm: None,
+    /// #         width_dots: Some(384),
+    /// #     },
+    /// #     fonts: vec![PrinterFont {
+    /// #         index: 0,
+    /// #         name: String::from("Font A"),
+    /// #         columns: 32,
+    /// #         cell_width: None,
+    /// #         cell_height: None,
+    /// #     }],
+    /// #     code_pages: Vec::new(),
+    /// #     caps: Capabilities::default(),
+    /// # };
+    /// let document = Document::from_json(
+    ///     r#"{"schema":1,"root":{"type":"text","content":"Kopi Senja Special",
+    ///         "style":{"width":"12ch","overflow":"ellipsis"}}}"#,
+    /// )?;
+    /// let laid_out = layout(&document, &profile);
+    /// assert_eq!(laid_out.leaves[0].lines, ["Kopi Senj..."]);
+    /// assert!(laid_out.leaves[0].truncated);
+    /// # Ok::<(), slipkit_core::Error>(())
+    /// ```
+    pub truncated: bool,
     /// Line stride in dots: the distance between line tops and the height of
     /// one line box. Cell text uses the profile line advance; shaped text uses
     /// the height magnification times the larger of the one-line advance and
@@ -234,6 +284,23 @@ pub struct TextStyle {
     pub align: crate::model::TextAlign,
     /// Whether long text wraps onto more lines.
     pub wrap: bool,
+    /// What happens to a line wider than its box. When it is `None`, `wrap`
+    /// decides. When it is a clip or ellipsis, `wrap` is false and the layout
+    /// trims each line to the box.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use slipkit_core::layout::TextStyle;
+    /// use slipkit_core::model::Overflow;
+    ///
+    /// let style = TextStyle {
+    ///     overflow: Some(Overflow::Ellipsis),
+    ///     ..TextStyle::default()
+    /// };
+    /// assert_eq!(style.overflow, Some(Overflow::Ellipsis));
+    /// ```
+    pub overflow: Option<crate::model::Overflow>,
 }
 
 impl Default for TextStyle {
@@ -246,6 +313,7 @@ impl Default for TextStyle {
             font: crate::model::Font::A,
             align: crate::model::TextAlign::Left,
             wrap: true,
+            overflow: None,
         }
     }
 }
@@ -339,7 +407,8 @@ enum Entry<'a> {
 /// Lays out every leaf of a document for a printer profile.
 ///
 /// Coordinates are absolute printer dots. Text is wrapped at the final box
-/// width, and control nodes become zero-size leaves in document order.
+/// width, or trimmed to it when `overflow` asks for a clip or an ellipsis, and
+/// control nodes become zero-size leaves in document order.
 ///
 /// The layout is exact up to [`MAX_DOTS`] dots. A taller document is still
 /// laid out and returned with its computed height, which is no longer exact.
@@ -552,6 +621,7 @@ pub(crate) fn layout_pass<'a>(
                     height: 0,
                     style: default_style,
                     lines: Vec::new(),
+                    truncated: false,
                     line_height: 0,
                     line_box: 0,
                     barcode_module: None,
@@ -788,6 +858,7 @@ fn emit_leaves<'a>(
                     height: 0,
                     style: *style,
                     lines: Vec::new(),
+                    truncated: false,
                     line_height: 0,
                     line_box: 0,
                     barcode_module: None,
@@ -800,33 +871,38 @@ fn emit_leaves<'a>(
     let context = tree.get_node_context(id).expect("leaf context");
     let width = round_width(layout.size.width);
     let height = round_height(layout.size.height);
-    let (lines, line_height, line_box) = match context.text.as_ref() {
+    let (lines, line_height, line_box, truncated) = match context.text.as_ref() {
         Some(input) if input.shaped => {
             let measurer = pass.measurer.expect("shaped text needs a measurer");
+            let fit = truncate_dots(layout.size.width);
             let measured = measurer.measure_shaped(
                 input.content,
                 &context.style,
                 pass.profile,
-                TextFit::Width(truncate_dots(layout.size.width)),
+                TextFit::Width(fit),
             );
             let stride = measure::shaped_stride(&measured, pass.profile, &context.style);
-            (measured.lines, stride, stride)
+            let (lines, truncated) = measure::trim_shaped_lines(
+                measured.lines,
+                &context.style,
+                pass.profile,
+                measurer,
+                fit,
+            );
+            (lines, stride, stride, truncated)
         }
         Some(input) => {
             let cells = u32::from(input.cell_width) * u32::from(context.style.size[0]);
-            let columns = measure::columns_for_width(width, cells);
+            let columns = measure::columns_for_width(width, cells, context.style.overflow);
             let (stride, box_height) = measure::cell_metrics(pass.profile, &context.style);
-            (
-                measure::wrap(input, &context.style, columns),
-                stride,
-                box_height,
-            )
+            let (lines, truncated) = measure::wrap_with_flag(input, &context.style, columns);
+            (lines, stride, box_height, truncated)
         }
         None if matches!(context.node, Node::Divider(_)) => {
             let (stride, box_height) = measure::cell_metrics(pass.profile, &context.style);
-            (Vec::new(), stride, box_height)
+            (Vec::new(), stride, box_height, false)
         }
-        None => (Vec::new(), 0, 0),
+        None => (Vec::new(), 0, 0, false),
     };
     let barcode_module = match context.node {
         Node::Barcode(_) => Some(planned_module(context.node, pass.module_plan)),
@@ -840,6 +916,7 @@ fn emit_leaves<'a>(
         height,
         style: context.style,
         lines,
+        truncated,
         line_height,
         line_box,
         barcode_module,

@@ -83,6 +83,7 @@ fn style() -> TextStyle {
 fn shaped_style(align: TextAlign) -> TextStyle {
     TextStyle {
         align,
+        overflow: None,
         ..TextStyle::default()
     }
 }
@@ -254,6 +255,7 @@ fn a_horizontally_magnified_shaped_part_equals_a_direct_draw() {
     let profile = profile();
     let style = TextStyle {
         size: [3, 1],
+        overflow: None,
         ..shaped_style(TextAlign::Left)
     };
     let measured = measure(&painter, IN_WORD, &style);
@@ -307,6 +309,7 @@ fn an_inverted_bold_character_in_a_tight_box_draws() {
     let style = TextStyle {
         bold: true,
         invert: true,
+        overflow: None,
         ..style()
     };
     let width = measure(&painter, text, &style).width;
@@ -327,6 +330,7 @@ fn a_right_aligned_bold_arabic_line_draws() {
         let style = TextStyle {
             bold: true,
             align: TextAlign::Right,
+            overflow: None,
             ..style()
         };
         let width = painter
@@ -614,6 +618,7 @@ fn a_left_overhang_crossing_the_box_edge_is_a_content_error() {
     let text = "ƒ";
     let style = TextStyle {
         size: [3, 1],
+        overflow: None,
         ..shaped_style(TextAlign::Left)
     };
     let width = measure(&painter, text, &style).width;
@@ -672,6 +677,7 @@ fn an_underline_without_room_is_a_content_error() {
     let text = "اَ";
     let style = TextStyle {
         underline: true,
+        overflow: None,
         ..style()
     };
     let width = measure(&painter, text, &style).width;
@@ -702,6 +708,7 @@ fn the_clip_keeps_a_neighbour_part_ink() {
     let shaped_style = TextStyle {
         underline: true,
         invert: true,
+        overflow: None,
         ..style()
     };
     let advance = measure(&painter, text, &shaped_style).width;
@@ -713,6 +720,7 @@ fn the_clip_keeps_a_neighbour_part_ink() {
     );
     let cell_style = TextStyle {
         invert: true,
+        overflow: None,
         ..style()
     };
     let parts = [
@@ -1051,6 +1059,7 @@ fn a_mixed_size_band_does_not_clip() {
     assert_eq!(shift, 4, "the hand-built part raises the band four dots");
     let cell_style = TextStyle {
         size: [1, 2],
+        overflow: None,
         ..style
     };
     let cell_width = profile.cell(Font::A).width * 2;
@@ -1201,6 +1210,7 @@ fn a_magnified_shaped_part_fills_its_scaled_box() {
         let style = TextStyle {
             invert: true,
             size: [1, size],
+            overflow: None,
             ..style()
         };
         let measured = measure(&painter, IN_WORD, &style);
@@ -2196,4 +2206,56 @@ fn a_shaped_row_that_fails_keeps_the_last_error() {
         other => panic!("expected an unsupported error, got {other:?}"),
     }
     assert_eq!(counting.measures.get(), 2 * n);
+}
+
+#[test]
+fn a_short_shaped_line_keeps_its_center_and_right_alignment() {
+    let painter = naskh();
+    let profile = profile();
+    let height = 30u16;
+    for align in [TextAlign::Center, TextAlign::Right] {
+        let style = shaped_style(align);
+        let measured = measure(&painter, IN_WORD, &style);
+        let width = measured.width + 24;
+        let parts = [shaped_part(IN_WORD, style, 0, 0, width, height)];
+        let band = BandImage::new(bytes(width), height, &parts);
+        let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+
+        let shift = match align {
+            TextAlign::Center => u32::from(width - measured.width) / 2,
+            TextAlign::Right => u32::from(width - measured.width),
+            TextAlign::Left => 0,
+        };
+        assert!(shift > 0, "the line is shorter than its box");
+
+        let mut direct = Bitmap::new(bytes(width), height).unwrap();
+        painter.draw_shaped_text(
+            &mut direct,
+            IN_WORD,
+            &style,
+            &profile,
+            Point {
+                x: i32::try_from(shift).unwrap(),
+                y: 0,
+            },
+            TextOptions {
+                clip: Some(Rect {
+                    x: 0,
+                    y: 0,
+                    width: u32::from(width),
+                    height: u32::from(height),
+                }),
+                line_height: Some(height),
+            },
+        );
+        assert_eq!(
+            bitmap.data(),
+            direct.data(),
+            "{align:?} draws at its indent, not at the left edge"
+        );
+        let leftmost = (0..width)
+            .find(|&x| (0..height).any(|y| bitmap.get(x, y)))
+            .expect("the line inks");
+        assert!(leftmost > 0, "{align:?} leaves the left edge blank");
+    }
 }

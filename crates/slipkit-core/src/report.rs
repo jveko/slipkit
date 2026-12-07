@@ -26,8 +26,9 @@ use crate::model::CutMode;
 pub struct Report {
     /// Bands printed as a raster image, in print order.
     pub raster_bands: Vec<RasterBand>,
-    /// Silent substitutions: module and clear-space entries in document
-    /// order, then cut and drawer entries in print order.
+    /// Silent substitutions: module entries in document order, then
+    /// clear-space entries in document order, then truncation entries in
+    /// document order, then cut and drawer entries in print order.
     pub substitutions: Vec<Substitution>,
 }
 
@@ -103,6 +104,10 @@ pub enum SubstitutionKind {
     /// The successful layout pass dropped the clear space a code reserved
     /// beside an ink-bearing sibling.
     ClearSpaceDropped,
+    /// A text line printed only as much as fits its box, with no marker.
+    TextClipped,
+    /// A text line printed as much as fits its box and ended with `...`.
+    TextEllipsized,
 }
 
 #[cfg(all(test, feature = "std"))]
@@ -135,6 +140,14 @@ mod tests {
                 Substitution {
                     node: String::from("root.children[7]"),
                     kind: SubstitutionKind::ClearSpaceDropped,
+                },
+                Substitution {
+                    node: String::from("root.children[8]"),
+                    kind: SubstitutionKind::TextClipped,
+                },
+                Substitution {
+                    node: String::from("root.children[10]"),
+                    kind: SubstitutionKind::TextEllipsized,
                 },
                 Substitution {
                     node: String::from("root.children[9]"),

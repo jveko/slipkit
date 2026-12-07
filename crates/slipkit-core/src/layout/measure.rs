@@ -6,7 +6,8 @@
 //! prints as one space and leading and trailing runs are dropped. A run with
 //! no permitted break that is wider than the column count overflows its line;
 //! the drawing caller reports the line wider than its box and the document
-//! fails.
+//! fails. A leaf whose `overflow` clips or ellipsizes is cut to its column
+//! count instead, so its line fits.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -18,6 +19,7 @@ use super::TextStyle;
 use super::display_width;
 use super::linebreak;
 use crate::Profile;
+use crate::model::Overflow;
 
 /// The request a container makes of a leaf while sizing it.
 pub(super) enum MeasureRequest {
@@ -54,10 +56,14 @@ pub(super) fn measure(text: &TextInput<'_>, style: &TextStyle, request: MeasureR
     let char_width = u32::from(text.cell_width) * u32::from(style.size[0]);
     let columns = match request {
         MeasureRequest::MaxContent => usize::MAX,
-        MeasureRequest::MinContent => min_content_columns(text.content),
-        MeasureRequest::Definite(width) => columns_for_width(width, char_width),
+        MeasureRequest::MinContent => match style.overflow {
+            Some(Overflow::Clip) => min_content_clip_columns(text.content),
+            Some(Overflow::Ellipsis) => 3,
+            _ => min_content_columns(text.content),
+        },
+        MeasureRequest::Definite(width) => columns_for_width(width, char_width, style.overflow),
     };
-    let lines = wrap(text, style, columns);
+    let (lines, _) = wrap_with_flag(text, style, columns);
     Size {
         width: line_width(&lines, char_width),
         height: line_height(lines.len(), text.line_advance),
@@ -77,6 +83,20 @@ pub(super) fn measure_shaped(
     request: MeasureRequest,
     grid: u16,
 ) -> Size {
+    if matches!(request, MeasureRequest::MinContent)
+        && let Some(overflow @ (Overflow::Clip | Overflow::Ellipsis)) = style.overflow
+    {
+        let probe = match overflow {
+            Overflow::Clip => linebreak::graphemes(text.content).next().unwrap_or(""),
+            _ => "...",
+        };
+        let measured = measurer.measure_shaped(probe, style, profile, TextFit::MaxContent);
+        let stride = shaped_stride(&measured, profile, style);
+        return Size {
+            width: measured.width.min(grid).max(1),
+            height: u32::from(stride),
+        };
+    }
     let (fit, limit) = match request {
         MeasureRequest::MinContent => (TextFit::MinContent, grid),
         MeasureRequest::MaxContent => (TextFit::MaxContent, grid),
@@ -92,6 +112,132 @@ pub(super) fn measure_shaped(
         width: measured.width.min(limit),
         height: (line_count as u64 * u64::from(stride)).min(u64::from(u32::MAX)) as u32,
     }
+}
+
+/// Trims every shaped line that does not fit `width` dots.
+///
+/// Only a clip or ellipsis overflow trims; every other style returns the lines
+/// unchanged. A clip keeps the longest logical grapheme prefix that measures
+/// to fit, with no marker. An ellipsis keeps the longest prefix that leaves
+/// room for `...`, trims collapsible spaces before the marker, and falls back
+/// to `..`, `.` or the empty string when the marker does not fit. The search
+/// is a binary search over grapheme boundaries that accepts a boundary only
+/// after measuring its candidate and finding it fits, so the returned line was
+/// measured to fit even when the measurer is not monotonic in prefix length.
+/// Longest-ness is then best effort, as the measurer contract does not promise
+/// monotonicity.
+pub(super) fn trim_shaped_lines(
+    lines: Vec<String>,
+    style: &TextStyle,
+    profile: &Profile,
+    measurer: &dyn TextMeasure,
+    width: u16,
+) -> (Vec<String>, bool) {
+    let overflow = match style.overflow {
+        Some(overflow @ (Overflow::Clip | Overflow::Ellipsis)) => overflow,
+        _ => return (lines, false),
+    };
+    let mut truncated = false;
+    let lines = lines
+        .into_iter()
+        .map(|line| {
+            if shaped_width(&line, style, profile, measurer) <= width {
+                return line;
+            }
+            truncated = true;
+            trim_shaped_line(&line, overflow, style, profile, measurer, width)
+        })
+        .collect();
+    (lines, truncated)
+}
+
+/// Returns one shaped line trimmed to fit `width` dots.
+fn trim_shaped_line(
+    line: &str,
+    overflow: Overflow,
+    style: &TextStyle,
+    profile: &Profile,
+    measurer: &dyn TextMeasure,
+    width: u16,
+) -> String {
+    let bounds = grapheme_bounds(line);
+    match overflow {
+        Overflow::Clip => {
+            let count = longest_fitting(bounds.len() - 1, |count| {
+                shaped_width(&line[..bounds[count]], style, profile, measurer) <= width
+            });
+            String::from(&line[..bounds[count]])
+        }
+        Overflow::Ellipsis => {
+            for marker in ["...", "..", "."] {
+                if shaped_width(marker, style, profile, measurer) > width {
+                    continue;
+                }
+                let count = longest_fitting(bounds.len() - 1, |count| {
+                    let candidate = marked_prefix(line, &bounds, count, marker);
+                    shaped_width(&candidate, style, profile, measurer) <= width
+                });
+                return marked_prefix(line, &bounds, count, marker);
+            }
+            String::new()
+        }
+        _ => String::from(line),
+    }
+}
+
+/// Returns `count` graphemes of `line`, without trailing collapsible spaces,
+/// followed by `marker`.
+fn marked_prefix(line: &str, bounds: &[usize], count: usize, marker: &str) -> String {
+    let kept = linebreak::trim_end(&line[..bounds[count]]);
+    let mut out = String::with_capacity(kept.len() + marker.len());
+    out.push_str(kept);
+    out.push_str(marker);
+    out
+}
+
+/// Returns the longest of `0..=count` accepted by `fits`.
+///
+/// The range is halved and a boundary is kept only after `fits` accepted it, so
+/// the result was measured to fit even when `fits` is not monotonic in prefix
+/// length. Zero is returned without a call only when no boundary fitted: a clip
+/// then keeps the empty prefix, and an ellipsis has already measured its marker
+/// against the box.
+fn longest_fitting(count: usize, fits: impl Fn(usize) -> bool) -> usize {
+    let mut low = 0;
+    let mut high = count;
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if fits(middle) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    low
+}
+
+/// Returns the byte end of every grapheme prefix of `text`, starting at zero.
+fn grapheme_bounds(text: &str) -> Vec<usize> {
+    let mut bounds = Vec::new();
+    let mut end = 0;
+    bounds.push(end);
+    for grapheme in linebreak::graphemes(text) {
+        end += grapheme.len();
+        bounds.push(end);
+    }
+    bounds
+}
+
+/// Measures one shaped line at its natural width.
+fn shaped_width(
+    text: &str,
+    style: &TextStyle,
+    profile: &Profile,
+    measurer: &dyn TextMeasure,
+) -> u16 {
+    measurer
+        .measure_shaped(text, style, profile, TextFit::MaxContent)
+        .width
 }
 
 /// Returns the line stride in dots for a shaped text leaf.
@@ -119,25 +265,102 @@ pub(super) fn cell_metrics(profile: &Profile, style: &TextStyle) -> (u16, u16) {
     (stride, box_height)
 }
 
-/// Wraps a text leaf at `columns` character cells.
+/// Wraps a text leaf at `columns` character cells and reports whether any
+/// line was cut.
 ///
 /// With wrapping off, each paragraph becomes one line, preserved byte for
-/// byte, and `columns` is ignored.
-pub(super) fn wrap(text: &TextInput<'_>, style: &TextStyle, columns: usize) -> Vec<String> {
+/// byte, except that a line wider than `columns` is cut or ellipsized when
+/// `style.overflow` asks for it.
+pub(super) fn wrap_with_flag(
+    text: &TextInput<'_>,
+    style: &TextStyle,
+    columns: usize,
+) -> (Vec<String>, bool) {
     if style.wrap {
-        wrap_paragraphs(text.content, columns.max(1))
-    } else {
-        split_paragraphs(text.content)
+        return (wrap_paragraphs(text.content, columns.max(1)), false);
+    }
+    let mut truncated = false;
+    let lines = split_paragraphs(text.content)
+        .into_iter()
+        .map(|line| {
+            let (line, cut) = truncate_line(line, style.overflow, columns);
+            truncated |= cut;
+            line
+        })
+        .collect();
+    (lines, truncated)
+}
+
+/// Cuts one paragraph to `columns` cells when `overflow` asks for it.
+///
+/// The flag is true when the line printed differs from the content. A clip
+/// keeps the longest grapheme prefix that fits. An ellipsis keeps the longest
+/// prefix that leaves room for three periods, trims collapsible spaces at its
+/// end, and appends the marker. With fewer than three cells it prints the
+/// periods that fit. A line that already fits is returned unchanged, so every
+/// other overflow value leaves the paragraph byte for byte.
+fn truncate_line(line: String, overflow: Option<Overflow>, columns: usize) -> (String, bool) {
+    if columns == usize::MAX {
+        return (line, false);
+    }
+    match overflow {
+        Some(Overflow::Clip) => {
+            let kept = fitting_prefix(&line, columns);
+            if kept.len() == line.len() {
+                (line, false)
+            } else {
+                (String::from(kept), true)
+            }
+        }
+        Some(Overflow::Ellipsis) => {
+            if display_width(&line) <= columns {
+                return (line, false);
+            }
+            if columns < 3 {
+                return (String::from(&"..."[..columns]), true);
+            }
+            let kept = linebreak::trim_end(fitting_prefix(&line, columns - 3));
+            let mut out = String::with_capacity(kept.len() + 3);
+            out.push_str(kept);
+            out.push_str("...");
+            (out, true)
+        }
+        _ => (line, false),
     }
 }
 
-/// Returns the wrap column count for a definite box width. At least one, so a
-/// box narrower than one cell still holds a character.
-pub(super) fn columns_for_width(width: u16, char_width: u32) -> usize {
+/// Returns the longest grapheme prefix of `text` that fits `columns` cells.
+fn fitting_prefix(text: &str, columns: usize) -> &str {
+    let mut width = 0usize;
+    let mut end = 0usize;
+    for grapheme in linebreak::graphemes(text) {
+        let Some(next) = width.checked_add(display_width(grapheme)) else {
+            break;
+        };
+        if next > columns {
+            break;
+        }
+        width = next;
+        end += grapheme.len();
+    }
+    &text[..end]
+}
+
+/// Returns the wrap column count for a definite box width.
+///
+/// A clip or ellipsis box narrower than one magnified cell holds zero columns,
+/// so its line is empty and the truncation is reported. Every other style keeps
+/// at least one column, so a box narrower than one cell still holds a character
+/// and its existing error stays.
+pub(super) fn columns_for_width(width: u16, char_width: u32, overflow: Option<Overflow>) -> usize {
     if char_width == 0 {
         return 1;
     }
-    (u32::from(width) / char_width).max(1) as usize
+    let columns = u32::from(width) / char_width;
+    match overflow {
+        Some(Overflow::Clip | Overflow::Ellipsis) => columns as usize,
+        _ => columns.max(1) as usize,
+    }
 }
 
 /// Returns the wrap column count for min-content: the widest piece, at least
@@ -153,6 +376,16 @@ fn min_content_columns(content: &str) -> usize {
                 .unwrap_or(0)
         })
         .max()
+        .unwrap_or(0)
+        .max(1)
+}
+
+/// Returns the min-content column count under a clip: the first grapheme
+/// cluster, at least one cell.
+fn min_content_clip_columns(content: &str) -> usize {
+    linebreak::graphemes(content)
+        .next()
+        .map(display_width)
         .unwrap_or(0)
         .max(1)
 }
@@ -284,6 +517,7 @@ mod tests {
         };
         let style = TextStyle {
             size: [2, 2],
+            overflow: None,
             ..Default::default()
         };
         let size = measure(&input, &style, MeasureRequest::MaxContent);
@@ -326,6 +560,7 @@ mod tests {
         };
         let style = TextStyle {
             wrap: false,
+            overflow: None,
             ..Default::default()
         };
         let size = measure(&input, &style, MeasureRequest::Definite(252));

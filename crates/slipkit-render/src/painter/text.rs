@@ -1097,10 +1097,12 @@ mod clip_tests {
         let profile = by_id("TM-T88V").unwrap();
         let regular = TextStyle {
             font: Font::A,
+            overflow: None,
             ..TextStyle::default()
         };
         let bold = TextStyle {
             bold: true,
+            overflow: None,
             ..regular
         };
         let widest = |style: &TextStyle| {
@@ -1193,6 +1195,7 @@ mod clip_tests {
             let style = TextStyle {
                 font: face.font,
                 bold: face.bold,
+                overflow: None,
                 ..TextStyle::default()
             };
             let top = painter.cell_px(profile.cell(face.font));

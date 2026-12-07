@@ -367,12 +367,14 @@ fn the_report_is_deterministic() {
 
 #[test]
 fn the_pos_report_serializes() {
-    // Raster bands, barcode thinning, dropped clear space and a cut as a feed.
+    // Raster bands, barcode thinning, dropped clear space, a clipped text and
+    // a cut as a feed.
     let json = r#"{"schema":1,"root":{"type":"column","children":[
         {"type":"text","content":"ร้าน"},
         {"type":"row","style":{"gap":8},"children":[
             {"type":"qr","data":"hi","module":6},
             {"type":"barcode","kind":"code128","data":"ABCDEFGH"}]},
+        {"type":"text","content":"Kopi Senja Special","style":{"width":"12ch","overflow":"clip"}},
         {"type":"cut"}]}}"#;
     let document = document(json);
     let profile = profile::by_id("POS-5890").unwrap();

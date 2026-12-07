@@ -143,6 +143,7 @@ fn shaped_text_lines_step_by_the_requested_line_box() {
     let painter = Painter::new().unwrap();
     let inverted = TextStyle {
         invert: true,
+        overflow: None,
         ..style([1, 1])
     };
     let mut bitmap = Bitmap::new(32, 90).unwrap();
@@ -336,6 +337,7 @@ fn bold_and_regular_masks_differ() {
     let normal = style([1, 1]);
     let bold = TextStyle {
         bold: true,
+        overflow: None,
         ..normal
     };
     let mut plain = Bitmap::new(24, 24).unwrap();
@@ -357,6 +359,7 @@ fn bold_adds_a_second_strike() {
     let normal = style([1, 1]);
     let bold = TextStyle {
         bold: true,
+        overflow: None,
         ..normal
     };
     let mut plain = Bitmap::new(24, 24).unwrap();
@@ -377,6 +380,7 @@ fn underline_is_one_dot_under_spaces() {
     let painter = Painter::new().unwrap();
     let style = TextStyle {
         underline: true,
+        overflow: None,
         ..style([1, 1])
     };
     let mut bitmap = Bitmap::new(40, 24).unwrap();
@@ -403,6 +407,7 @@ fn invert_fills_the_cell() {
     let painter = Painter::new().unwrap();
     let style = TextStyle {
         invert: true,
+        overflow: None,
         ..style([1, 1])
     };
     let mut bitmap = Bitmap::new(16, 24).unwrap();
@@ -529,6 +534,7 @@ fn invert_leaves_the_glyph_white() {
     let painter = Painter::new().unwrap();
     let style = TextStyle {
         invert: true,
+        overflow: None,
         ..style([1, 1])
     };
     let mut bitmap = Bitmap::new(16, 24).unwrap();
@@ -729,6 +735,7 @@ fn face_style(font: Font, bold: bool) -> TextStyle {
     TextStyle {
         font,
         bold,
+        overflow: None,
         ..TextStyle::default()
     }
 }
@@ -783,6 +790,7 @@ fn bold_magnification_keeps_its_shape() {
     ] {
         let style = TextStyle {
             bold: true,
+            overflow: None,
             ..style([scale, scale])
         };
         let mut bitmap = cell_bitmap(&painter, "Bold", &style, &profile);
@@ -900,4 +908,57 @@ fn regular_text_never_clips_at_any_profile_cell_height() {
             }
         }
     }
+}
+
+#[test]
+fn an_rtl_ellipsis_marker_inks_at_the_visual_left() {
+    let profile = profile();
+    let painter = naskh();
+    let style = style([1, 1]);
+    let prefix = "مرحبا";
+    let marked = "مرحبا...";
+    let marker = painter.measure_shaped_text("...", &style, &profile).width;
+    assert!(marker > 0, "the marker has an advance");
+
+    let width = 240u16;
+    let height = 40u16;
+    let mut unmarked = Bitmap::new(width, height).unwrap();
+    painter.draw_shaped_text(
+        &mut unmarked,
+        prefix,
+        &style,
+        &profile,
+        Point {
+            x: i32::try_from(marker).unwrap(),
+            y: 0,
+        },
+        TextOptions::default(),
+    );
+    let mut marked_bitmap = Bitmap::new(width, height).unwrap();
+    painter.draw_shaped_text(
+        &mut marked_bitmap,
+        marked,
+        &style,
+        &profile,
+        Point { x: 0, y: 0 },
+        TextOptions::default(),
+    );
+
+    let mut shared = 0usize;
+    let mut added_left = false;
+    for y in 0..height {
+        for x in 0..width {
+            if unmarked.get(x, y) {
+                assert!(
+                    marked_bitmap.get(x, y),
+                    "the kept prefix ink at ({x}, {y}) is unchanged"
+                );
+                shared += 1;
+            } else if marked_bitmap.get(x, y) && u32::from(x) < marker {
+                added_left = true;
+            }
+        }
+    }
+    assert!(shared > 0, "the prefix inks");
+    assert!(added_left, "the marker adds ink left of the kept prefix");
 }

@@ -33,7 +33,7 @@ use crate::Document;
 use crate::Error;
 use crate::codepage;
 use crate::layout::{self, PlacedLeaf, TextStyle};
-use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
+use crate::model::{CutMode, Ecc, Font, Hri, Node, Overflow, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 use crate::raster::{Rasterize, drawing_profile};
@@ -580,6 +580,20 @@ pub fn lower(
                             });
                         }
                     }
+                }
+                for placed in &run.layout.leaves {
+                    if !placed.truncated {
+                        continue;
+                    }
+                    let kind = match placed.style.overflow {
+                        Some(Overflow::Clip) => SubstitutionKind::TextClipped,
+                        Some(Overflow::Ellipsis) => SubstitutionKind::TextEllipsized,
+                        _ => continue,
+                    };
+                    substitutions.push(Substitution {
+                        node: recorded_path(&paths, placed.node),
+                        kind,
+                    });
                 }
                 substitutions.extend(control);
                 report.substitutions = substitutions;
@@ -1745,6 +1759,7 @@ mod tests {
             height: 0,
             style: TextStyle::default(),
             lines: alloc::vec::Vec::new(),
+            truncated: false,
             line_height: 0,
             line_box: 0,
             barcode_module: None,

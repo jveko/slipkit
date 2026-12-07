@@ -26,6 +26,14 @@ expression: "serde_json::to_string_pretty(&report).unwrap()"
       "kind": "clear_space_dropped"
     },
     {
+      "node": "root.children[8]",
+      "kind": "text_clipped"
+    },
+    {
+      "node": "root.children[10]",
+      "kind": "text_ellipsized"
+    },
+    {
       "node": "root.children[9]",
       "kind": "cut_mode",
       "requested": "partial",

@@ -19,6 +19,7 @@ pub fn art(bitmap: &Bitmap) -> String {
 pub fn style(size: [u8; 2]) -> TextStyle {
     TextStyle {
         size,
+        overflow: None,
         ..TextStyle::default()
     }
 }
