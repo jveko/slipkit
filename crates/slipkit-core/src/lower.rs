@@ -203,7 +203,7 @@ struct Run {
 /// mark, a soft hyphen or a wide character), an image, text in a script that
 /// needs shaping (shaping joins, reorders or mirrors letters, and the native
 /// command set cannot do that), and a QR code or barcode that the profile
-/// cannot print.
+/// cannot print. An error about a node names the node in [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -258,7 +258,8 @@ pub fn to_ops(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 /// drawn, and [`Error::Render`] when it cannot draw at all. A document taller
 /// than [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly, is
 /// a render error. A band that needs raster output and a profile without raster
-/// graphics also fail with [`Error::Unsupported`].
+/// graphics also fail with [`Error::Unsupported`]. An error about a node names
+/// the node in [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -549,15 +550,21 @@ fn lower_layout(
                     _ => {
                         let mut scratch_ops = Vec::new();
                         let mut scratch_state = state.clone();
-                        match emit_band(&mut scratch_ops, laid, &band, profile, &mut scratch_state)
-                        {
+                        match emit_band(
+                            document,
+                            &mut scratch_ops,
+                            laid,
+                            &band,
+                            profile,
+                            &mut scratch_state,
+                        ) {
                             Ok(advance) => {
                                 ops.append(&mut scratch_ops);
                                 state = scratch_state;
                                 (advance, false)
                             }
                             Err(NativeError::Fatal(error)) => return Err(error),
-                            Err(NativeError::Fallback(message)) => match rasterizer {
+                            Err(NativeError::Fallback { path, message }) => match rasterizer {
                                 Some(rasterizer) => (
                                     crate::raster::emit_band(
                                         &mut ops,
@@ -574,7 +581,12 @@ fn lower_layout(
                                     )?,
                                     true,
                                 ),
-                                None => return Err(unsupported(message)),
+                                None => {
+                                    return Err(match path {
+                                        Some(path) => unsupported_at(path, message),
+                                        None => unsupported(message),
+                                    });
+                                }
                             },
                         }
                     }
@@ -637,7 +649,8 @@ fn lower_layout(
 /// command. The StarPRNT encoder also needs a 203 dpi profile and reports
 /// `StarPRNT needs 203 dpi, got {dpi}` for any other resolution from 1 to 255,
 /// because above 255 the motion-unit command fails first. A profile that omits
-/// a resolution counts as 203 dpi.
+/// a resolution counts as 203 dpi. An error about a node names the node in
+/// [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -678,10 +691,13 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 fn check_height(height: u32, bottoms: impl Iterator<Item = u64>) -> Result<(), Error> {
     let required = bottoms.fold(u64::from(height), u64::max);
     if required > u64::from(layout::MAX_DOTS) {
-        return Err(Error::Render(format!(
-            "the document is {required} dots tall, the limit is {} dots",
-            layout::MAX_DOTS
-        )));
+        return Err(Error::Render {
+            path: None,
+            reason: format!(
+                "the document is {required} dots tall, the limit is {} dots",
+                layout::MAX_DOTS
+            ),
+        });
     }
     Ok(())
 }
@@ -743,7 +759,12 @@ fn collect_emissions(leaves: &[PlacedLeaf<'_>]) -> Vec<Emission> {
 enum NativeError {
     /// The band can be drawn instead. The message is reported when no
     /// rasterizer is available.
-    Fallback(&'static str),
+    Fallback {
+        /// Location of the offending node, when the band names one.
+        path: Option<String>,
+        /// What the native commands cannot print.
+        message: &'static str,
+    },
     /// The document cannot print this band at all.
     Fatal(Error),
 }
@@ -754,6 +775,7 @@ enum NativeError {
 /// printer cannot mix the two, nor print an image natively, so those bands
 /// fall back to drawing.
 fn emit_band(
+    document: &Document,
     ops: &mut Vec<Op>,
     laid: &layout::Layout<'_>,
     band: &Band,
@@ -767,24 +789,31 @@ fn emit_band(
             Node::Text(_) | Node::Divider(_) => has_text = true,
             Node::Qr(_) | Node::Barcode(_) => {
                 if code.replace(index).is_some() {
-                    return Err(NativeError::Fallback("a line contains more than one code"));
+                    return Err(NativeError::Fallback {
+                        path: None,
+                        message: "a line contains more than one code",
+                    });
                 }
             }
             Node::Image(_) => {
-                return Err(NativeError::Fallback("an image needs raster output"));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "an image needs raster output",
+                });
             }
             _ => unreachable!("bands hold content leaves only"),
         }
     }
     if let Some(index) = code {
         if has_text {
-            return Err(NativeError::Fallback(
-                "a line mixes text with another node kind",
-            ));
+            return Err(NativeError::Fallback {
+                path: None,
+                message: "a line mixes text with another node kind",
+            });
         }
-        return emit_code_band(ops, laid, index, profile, state);
+        return emit_code_band(document, ops, laid, index, profile, state);
     }
-    emit_text_band(ops, laid, band, profile, state)
+    emit_text_band(document, ops, laid, band, profile, state)
 }
 
 /// Emits one text band and returns the vertical advance it printed, in dots.
@@ -793,6 +822,7 @@ fn emit_band(
 /// grid. A line outside its box or the print grid cannot print at all, while
 /// the other failures can fall back to drawing.
 fn emit_text_band(
+    document: &Document,
     ops: &mut Vec<Op>,
     laid: &layout::Layout<'_>,
     band: &Band,
@@ -806,7 +836,7 @@ fn emit_text_band(
     // Fatal geometry is shared with the raster path, so the presence of a
     // rasterizer and the member order cannot change the classification.
     for &index in &band.members {
-        crate::raster::check_text_geometry(&laid.leaves[index], profile, laid.width)
+        crate::raster::check_text_geometry(document, &laid.leaves[index], profile, laid.width)
             .map_err(NativeError::Fatal)?;
     }
 
@@ -815,24 +845,28 @@ fn emit_text_band(
     for &index in &band.members {
         let style = laid.leaves[index].style;
         if style.font != font || style.size != size {
-            return Err(NativeError::Fallback(
-                "a line mixes fonts or character sizes",
-            ));
+            return Err(NativeError::Fallback {
+                path: None,
+                message: "a line mixes fonts or character sizes",
+            });
         }
     }
 
     let max = profile.max_magnification();
     if size[0] > max || size[1] > max {
-        return Err(NativeError::Fallback(
-            "character size needs raster output on this printer",
-        ));
+        return Err(NativeError::Fallback {
+            path: None,
+            message: "character size needs raster output on this printer",
+        });
     }
 
     let cell = profile.cell(font);
     let char_width = u32::from(cell.width) * u32::from(size[0]);
     let advance = profile.line_advance(font, size[1]);
-    let advance_byte = u8::try_from(advance)
-        .map_err(|_| NativeError::Fallback("line advance exceeds 255 motion units"))?;
+    let advance_byte = u8::try_from(advance).map_err(|_| NativeError::Fallback {
+        path: None,
+        message: "line advance exceeds 255 motion units",
+    })?;
     let advance_dots = u32::from(advance);
 
     // Shaped scripts may encode in the printer's pages but print unjoined or
@@ -842,13 +876,19 @@ fn emit_text_band(
         match laid.leaves[index].node {
             Node::Text(text) => {
                 if crate::text::needs_shaping(&text.content) {
-                    return Err(NativeError::Fallback(COMPLEX_SCRIPT));
+                    return Err(NativeError::Fallback {
+                        path: None,
+                        message: COMPLEX_SCRIPT,
+                    });
                 }
             }
             Node::Divider(divider) => {
                 let fill = divider.fill.unwrap_or('-');
                 if crate::text::needs_shaping_char(fill) {
-                    return Err(NativeError::Fallback(COMPLEX_SCRIPT));
+                    return Err(NativeError::Fallback {
+                        path: None,
+                        message: COMPLEX_SCRIPT,
+                    });
                 }
                 let mut text = String::new();
                 text.push(fill);
@@ -872,11 +912,17 @@ fn emit_text_band(
                 .iter()
                 .any(|line| not_one_cell(line))
         {
-            return Err(NativeError::Fallback(NOT_ONE_CELL));
+            return Err(NativeError::Fallback {
+                path: None,
+                message: NOT_ONE_CELL,
+            });
         }
     }
     if fills.iter().any(|fill| not_one_cell(fill)) {
-        return Err(NativeError::Fallback(NOT_ONE_CELL));
+        return Err(NativeError::Fallback {
+            path: None,
+            message: NOT_ONE_CELL,
+        });
     }
 
     let cell_width = u32::from(cell.width);
@@ -887,6 +933,7 @@ fn emit_text_band(
         let first_row = snap(placed.y - band.top, advance_dots);
         match placed.node {
             Node::Text(_) => {
+                let path = crate::raster::leaf_path(document, placed.node);
                 for (offset, line) in placed.lines.iter().enumerate() {
                     let row = first_row + u32::try_from(offset).unwrap_or(u32::MAX);
                     let runs = rows.entry(row).or_default();
@@ -894,7 +941,7 @@ fn emit_text_band(
                         continue;
                     }
                     let placed_line =
-                        crate::raster::cell_line(placed, line, cell_width, grid_cells)
+                        crate::raster::cell_line(placed, line, cell_width, grid_cells, &path)
                             .map_err(NativeError::Fatal)?;
                     runs.push(Run {
                         column: placed_line.column,
@@ -932,9 +979,10 @@ fn emit_text_band(
         let mut end = 0_u32;
         for run in runs.iter() {
             if run.column < end {
-                return Err(NativeError::Fallback(
-                    "text overlaps after snapping to the cell grid",
-                ));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "text overlaps after snapping to the cell grid",
+                });
             }
             end = run.column + run.cells;
         }
@@ -948,9 +996,10 @@ fn emit_text_band(
     }
     texts.extend(fills.iter().map(String::as_str));
     let Some(page) = codepage::choose(profile, &texts) else {
-        return Err(NativeError::Fallback(
-            "text cannot be encoded in any code page of this printer",
-        ));
+        return Err(NativeError::Fallback {
+            path: None,
+            message: "text cannot be encoded in any code page of this printer",
+        });
     };
 
     if state.font != font {
@@ -983,6 +1032,7 @@ fn emit_text_band(
 /// no line feed follows. Alignment comes from the placed box because the
 /// printer only knows left, center and right.
 fn emit_code_band(
+    document: &Document,
     ops: &mut Vec<Op>,
     laid: &layout::Layout<'_>,
     index: usize,
@@ -990,6 +1040,7 @@ fn emit_code_band(
     state: &mut State,
 ) -> Result<u32, NativeError> {
     let placed = &laid.leaves[index];
+    let path = crate::raster::leaf_path(document, placed.node);
     let op = match placed.node {
         Node::Qr(qr) => {
             let ecc = qr.ecc.unwrap_or(Ecc::M);
@@ -999,23 +1050,27 @@ fn emit_code_band(
                 crate::layout::qr_size(&qr.data, ecc, module),
                 "a QR code",
                 module,
+                &path,
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.qr {
-                return Err(NativeError::Fallback(
-                    "a QR code needs raster output on this printer",
-                ));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "a QR code needs raster output on this printer",
+                });
             }
             if module > profile.max_qr_module() {
-                return Err(NativeError::Fallback(
-                    "QR module size needs raster output on this printer",
-                ));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "QR module size needs raster output on this printer",
+                });
             }
             let version = crate::qr::version(ecc, qr.data.len());
             if version > profile.max_qr_version() {
-                return Err(NativeError::Fallback(
-                    "QR symbol version needs raster output on this printer",
-                ));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "QR symbol version needs raster output on this printer",
+                });
             }
             Op::Qr {
                 data: qr.data.clone(),
@@ -1030,18 +1085,21 @@ fn emit_code_band(
                 crate::barcode::barcode_width(barcode.kind, &barcode.data, module, profile),
                 "a barcode",
                 module,
+                &path,
             )
             .map_err(NativeError::Fatal)?;
             if !profile.caps.barcode_b {
-                return Err(NativeError::Fallback(
-                    "a barcode needs raster output on this printer",
-                ));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "a barcode needs raster output on this printer",
+                });
             }
             let hri = barcode.hri.unwrap_or(Hri::Below);
             if !profile.supports_hri(hri) {
-                return Err(NativeError::Fallback(
-                    "barcode text above the bars needs raster output on this printer",
-                ));
+                return Err(NativeError::Fallback {
+                    path: None,
+                    message: "barcode text above the bars needs raster output on this printer",
+                });
             }
             // `to_ops` validates the height to 1 to 255 first, so this
             // conversion cannot fail. `map_err` keeps it total without a panic.
@@ -1060,7 +1118,7 @@ fn emit_code_band(
     };
 
     let tolerance = u32::from(profile.cell(Font::A).width) / 2;
-    let align = code_alignment(placed, laid.width, tolerance)?;
+    let align = code_alignment(placed, laid.width, tolerance, &path)?;
 
     reset_style(ops, state);
     if state.align != align {
@@ -1088,11 +1146,15 @@ fn code_alignment(
     placed: &PlacedLeaf<'_>,
     grid: u16,
     tolerance: u32,
+    path: &str,
 ) -> Result<TextAlign, NativeError> {
     let width = u32::from(placed.width);
     let grid = u32::from(grid);
     if width > grid {
-        return Err(NativeError::Fatal(unsupported(CODE_ALIGNMENT)));
+        return Err(NativeError::Fatal(unsupported_at(
+            String::from(path),
+            CODE_ALIGNMENT,
+        )));
     }
     let x = u32::from(placed.x);
     let mut best: Option<(u32, TextAlign)> = None;
@@ -1111,7 +1173,10 @@ fn code_alignment(
         best = Some((distance, TextAlign::Right));
     }
     best.map(|(_, align)| align)
-        .ok_or(NativeError::Fallback(CODE_ALIGNMENT))
+        .ok_or_else(|| NativeError::Fallback {
+            path: Some(String::from(path)),
+            message: CODE_ALIGNMENT,
+        })
 }
 
 /// Turns off bold, underline and inverted text.
@@ -1263,7 +1328,18 @@ fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) {
 
 /// Builds an unsupported-feature error.
 pub(crate) fn unsupported(message: &str) -> Error {
-    Error::Unsupported(String::from(message))
+    Error::Unsupported {
+        path: None,
+        reason: String::from(message),
+    }
+}
+
+/// Builds an unsupported-feature error naming the node at `path`.
+pub(crate) fn unsupported_at(path: String, message: &str) -> Error {
+    Error::Unsupported {
+        path: Some(path),
+        reason: String::from(message),
+    }
 }
 
 #[cfg(test)]

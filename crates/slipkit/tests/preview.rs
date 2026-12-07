@@ -74,7 +74,9 @@ fn a_page_too_tall_is_a_render_error() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let error = slipkit::preview(&document, &profile).unwrap_err();
     match error {
-        Error::Render(message) => {
+        Error::Render {
+            reason: message, ..
+        } => {
             assert_eq!(message, "the page is taller than 65535 dots")
         }
         other => panic!("expected Error::Render, got {other:?}"),
@@ -87,12 +89,16 @@ fn star_preview_needs_an_escpos_profile() {
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
     let expected = "preview needs an ESC/POS profile";
     match slipkit::preview(&document, &profile) {
-        Err(Error::Unsupported(message)) => assert_eq!(message, expected),
+        Err(Error::Unsupported {
+            reason: message, ..
+        }) => assert_eq!(message, expected),
         other => panic!("expected Unsupported from preview, got {other:?}"),
     }
     let painter = slipkit::Painter::new().expect("the bundled font loads");
     match slipkit::preview_with(&document, &profile, &painter) {
-        Err(Error::Unsupported(message)) => assert_eq!(message, expected),
+        Err(Error::Unsupported {
+            reason: message, ..
+        }) => assert_eq!(message, expected),
         other => panic!("expected Unsupported from preview_with, got {other:?}"),
     }
 }

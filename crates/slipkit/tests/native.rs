@@ -44,7 +44,9 @@ fn a_native_document_encodes() {
 #[test]
 fn raster_mode_needs_a_rasterizer() {
     match encode(&document(), &profile(), RenderMode::Raster) {
-        Err(Error::Unsupported(message)) => {
+        Err(Error::Unsupported {
+            reason: message, ..
+        }) => {
             assert_eq!(message, "raster output needs a rasterizer")
         }
         other => panic!("expected Unsupported, got {other:?}"),

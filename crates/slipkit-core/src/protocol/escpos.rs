@@ -297,7 +297,10 @@ fn barcode(
 }
 
 fn unsupported(what: String) -> Error {
-    Error::Unsupported(what)
+    Error::Unsupported {
+        path: None,
+        reason: what,
+    }
 }
 
 /// Reconstructs operations from ESC/POS bytes.
@@ -775,7 +778,7 @@ mod tests {
     #[test]
     fn unmappable_text_is_an_error() {
         let result = encode(&[Op::Text("漢".into())], &tm_t88v());
-        assert!(matches!(result, Err(Error::Unsupported(_))));
+        assert!(matches!(result, Err(Error::Unsupported { .. })));
     }
 
     #[test]
@@ -857,7 +860,9 @@ mod tests {
     #[test]
     fn tear_off_is_unsupported() {
         match encode(&[Op::TearOff], &tm_t88v()) {
-            Err(Error::Unsupported(reason)) => assert_eq!(reason, "tear bar feed on TM-T88V"),
+            Err(Error::Unsupported { reason, .. }) => {
+                assert_eq!(reason, "tear bar feed on TM-T88V")
+            }
             other => panic!("expected an unsupported error, got {other:?}"),
         }
     }
@@ -883,7 +888,7 @@ mod tests {
             assert!(
                 matches!(
                     encode(core::slice::from_ref(&op), &generic),
-                    Err(Error::Unsupported(_))
+                    Err(Error::Unsupported { .. })
                 ),
                 "{op:?} should be refused"
             );

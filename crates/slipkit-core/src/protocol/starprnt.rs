@@ -455,7 +455,10 @@ fn pulse_units(ms: u16) -> Result<u8, Error> {
 }
 
 fn unsupported(what: String) -> Error {
-    Error::Unsupported(what)
+    Error::Unsupported {
+        path: None,
+        reason: what,
+    }
 }
 
 #[cfg(test)]
@@ -556,7 +559,7 @@ mod tests {
 
     fn reason_on(ops: &[Op], profile: &Profile) -> String {
         match encode(ops, profile) {
-            Err(Error::Unsupported(reason)) => reason,
+            Err(Error::Unsupported { reason, .. }) => reason,
             other => panic!("expected an unsupported error, got {other:?}"),
         }
     }
@@ -699,7 +702,7 @@ mod tests {
     #[test]
     fn text_before_a_code_page_with_a_table_is_an_error() {
         let result = encode(&[Op::Init, Op::Text(String::from("a"))], &star_profile());
-        assert!(matches!(result, Err(Error::Unsupported(_))));
+        assert!(matches!(result, Err(Error::Unsupported { .. })));
     }
 
     #[test]
@@ -707,7 +710,7 @@ mod tests {
         let mut profile = star_profile();
         profile.media.dpi = Some(300);
         match encode(&[Op::Init], &profile) {
-            Err(Error::Unsupported(reason)) => {
+            Err(Error::Unsupported { reason, .. }) => {
                 assert_eq!(reason, "StarPRNT needs 203 dpi, got 300");
             }
             other => panic!("expected an unsupported error, got {other:?}"),

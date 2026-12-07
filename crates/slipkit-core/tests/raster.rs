@@ -415,6 +415,14 @@ fn error_of(json: &str, profile: &Profile) -> Error {
     to_ops_with(&document, profile, RenderMode::Raster, &Stub::new()).unwrap_err()
 }
 
+/// Returns the reason of an unsupported or render error.
+fn error_reason(error: &Error) -> &str {
+    match error {
+        Error::Unsupported { reason, .. } | Error::Render { reason, .. } => reason,
+        other => panic!("expected an unsupported or render error, got {other:?}"),
+    }
+}
+
 #[test]
 fn raster_mode_draws_every_content_band() {
     let json = format!(
@@ -594,10 +602,9 @@ fn a_band_too_tall_to_draw_is_a_render_error() {
     // largest bitmap a band can hold.
     let content = "a\\n".repeat(1927) + "a";
     let json = format!(r#"{{"schema":1,"root":{{"type":"text","content":"{content}"}}}}"#);
-    match error_of(&json, &tm_t20iii()) {
-        Error::Render(reason) => assert_eq!(reason, "the page is too tall to draw"),
-        other => panic!("expected a render error, got {other:?}"),
-    }
+    let error = error_of(&json, &tm_t20iii());
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "the page is too tall to draw");
 }
 
 #[test]
@@ -671,7 +678,9 @@ fn geometry_order_error(image_first: bool) -> Error {
 fn a_fatal_text_error_wins_over_an_image_probe_error_in_either_order() {
     for image_first in [true, false] {
         match geometry_order_error(image_first) {
-            Error::Unsupported(message) => {
+            Error::Unsupported {
+                reason: message, ..
+            } => {
                 assert_eq!(message, "a text line is wider than its box");
             }
             other => panic!("expected the fatal text error, got {other:?}"),
@@ -684,7 +693,9 @@ fn a_profile_without_raster_graphics_is_unsupported() {
     let json = r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#;
     let profile = bare(&[(0, "CP437")], Capabilities::default());
     match error_of(json, &profile) {
-        Error::Unsupported(message) => assert_eq!(message, "no raster graphics on test"),
+        Error::Unsupported {
+            reason: message, ..
+        } => assert_eq!(message, "no raster graphics on test"),
         other => panic!("expected an unsupported error, got {other:?}"),
     }
 }
@@ -698,7 +709,9 @@ fn a_profile_without_raster_graphics_wins_over_a_code_width_error() {
         "data":"ABCDEFGHIJKLMNO"}}"#;
     let profile = bare(&[(0, "CP437")], Capabilities::default());
     match error_of(json, &profile) {
-        Error::Unsupported(message) => assert_eq!(message, "no raster graphics on test"),
+        Error::Unsupported {
+            reason: message, ..
+        } => assert_eq!(message, "no raster graphics on test"),
         other => panic!("expected an unsupported error, got {other:?}"),
     }
 }
@@ -748,7 +761,9 @@ fn a_dpi_outside_motion_units_is_unsupported() {
     let mut profile = bare(&[(0, "CP437")], raster_caps());
     profile.media.dpi = Some(300);
     match error_of(json, &profile) {
-        Error::Unsupported(message) => {
+        Error::Unsupported {
+            reason: message, ..
+        } => {
             assert_eq!(message, "printer dpi does not fit the motion-unit command");
         }
         other => panic!("expected an unsupported error, got {other:?}"),
@@ -896,7 +911,7 @@ fn a_part_index_past_the_band_is_a_render_error() {
     let document = document(json);
     let stub = Stub::failing(7, "no glyph");
     match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
-        Err(Error::Render(reason)) => {
+        Err(Error::Render { reason, .. }) => {
             assert_eq!(reason, "the rasterizer reported a part that does not exist");
         }
         other => panic!("expected a render error, got {other:?}"),
@@ -909,7 +924,7 @@ fn a_render_error_is_a_render_error() {
     let document = document(json);
     let stub = Stub::render_failing("no font is loaded");
     match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
-        Err(Error::Render(reason)) => assert_eq!(reason, "no font is loaded"),
+        Err(Error::Render { reason, .. }) => assert_eq!(reason, "no font is loaded"),
         other => panic!("expected a render error, got {other:?}"),
     }
 }
@@ -936,30 +951,24 @@ fn ink_past_the_media_names_the_part_and_both_widths() {
             {{"type":"image","data":"{LOGO}","style":{{"width":400}}}}
         ]}}}}"#
     );
-    match error_of(&json, &tm_t20iii()) {
-        Error::Unsupported(message) => {
-            assert_eq!(
-                message,
-                "root.children[1] ink is 800 dots wide but the media is 576 dots wide"
-            );
-        }
-        other => panic!("expected an unsupported error, got {other:?}"),
-    }
+    let error = error_of(&json, &tm_t20iii());
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "ink is 800 dots wide but the media is 576 dots wide"
+    );
 }
 
 #[test]
 fn a_barcode_narrower_than_its_symbol_names_both_widths() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC",
         "style":{"width":30}}}"#;
-    match error_of(json, &tm_t20iii()) {
-        Error::Unsupported(message) => {
-            assert_eq!(
-                message,
-                "root: a barcode is 136 dots wide at the 2-dot module but its box is 30 dots"
-            );
-        }
-        other => panic!("expected an unsupported error, got {other:?}"),
-    }
+    let error = error_of(json, &tm_t20iii());
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "a barcode is 136 dots wide at the 2-dot module but its box is 30 dots"
+    );
 }
 
 #[test]
@@ -967,15 +976,12 @@ fn a_qr_narrower_than_its_symbol_names_both_widths() {
     let json = r#"{"schema":1,"root":{"type":"row","style":{"width":100},"children":[
         {"type":"qr","data":"hi","style":{"flex_shrink":1}}
     ]}}"#;
-    match error_of(json, &tm_t20iii()) {
-        Error::Unsupported(message) => {
-            assert_eq!(
-                message,
-                "root.children[0]: a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
-            );
-        }
-        other => panic!("expected an unsupported error, got {other:?}"),
-    }
+    let error = error_of(json, &tm_t20iii());
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
+        "a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
+    );
 }
 
 #[test]
@@ -1105,17 +1111,26 @@ fn auto_right_aligned_output_differs_between_the_brands() {
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Ops(Vec<Op>),
-    Unsupported(String),
-    Invalid { path: String, reason: String },
-    Render(String),
+    Unsupported {
+        path: Option<String>,
+        reason: String,
+    },
+    Invalid {
+        path: String,
+        reason: String,
+    },
+    Render {
+        path: Option<String>,
+        reason: String,
+    },
 }
 
 fn outcome(result: Result<Vec<Op>, Error>) -> Outcome {
     match result {
         Ok(ops) => Outcome::Ops(ops),
-        Err(Error::Unsupported(reason)) => Outcome::Unsupported(reason),
+        Err(Error::Unsupported { path, reason }) => Outcome::Unsupported { path, reason },
         Err(Error::Invalid { path, reason }) => Outcome::Invalid { path, reason },
-        Err(Error::Render(reason)) => Outcome::Render(reason),
+        Err(Error::Render { path, reason }) => Outcome::Render { path, reason },
         Err(other) => panic!("unexpected error: {other:?}"),
     }
 }
@@ -1730,7 +1745,7 @@ fn a_bitmap_of_the_wrong_size_is_a_render_error() {
     let document = document(json);
     let stub = Stub::wrong_size();
     match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
-        Err(Error::Render(reason)) => {
+        Err(Error::Render { reason, .. }) => {
             assert_eq!(reason, "the rasterizer returned a different bitmap size");
         }
         other => panic!("expected a render error, got {other:?}"),
@@ -1962,10 +1977,24 @@ const TALL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAADICAAAAAAMmdQpAAAADklEQVR42mNg
 fn a_tall_image_is_a_render_error() {
     let json = format!(r#"{{"schema":1,"root":{{"type":"image","data":"{TALL}","width":576}}}}"#);
     let profile = profile::by_id("generic-80mm").unwrap();
-    match to_ops_with(&document(&json), &profile, RenderMode::Raster, &Stub::new()) {
-        Err(Error::Render(reason)) => assert_eq!(reason, "the page is too tall to draw"),
-        other => panic!("expected Render, got {other:?}"),
-    }
+    let error = error_of(&json, &profile);
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "the page is too tall to draw");
+}
+
+#[test]
+fn a_band_too_tall_names_the_lowest_part() {
+    // The 1x200 image at width 576 is far taller than a bitmap; the text is the
+    // topmost member, so the path must name the image, not the band's first
+    // member.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"text","content":"x"}},
+            {{"type":"image","data":"{TALL}","width":576}}]}}}}"#
+    );
+    let error = error_of(&json, &profile::by_id("generic-80mm").unwrap());
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "the page is too tall to draw");
 }
 
 /// A row with a grown item name and a right-aligned ten-cell price.
@@ -2022,7 +2051,9 @@ fn a_right_aligned_box_that_would_cross_its_left_edge_is_a_grid_error() {
     ]}}"#;
     let profile = profile::by_id("generic-58mm").unwrap();
     match error_of(json, &profile) {
-        Error::Unsupported(message) => {
+        Error::Unsupported {
+            reason: message, ..
+        } => {
             assert_eq!(message, "a text line is wider than the print grid");
         }
         other => panic!("expected the grid error, got {other:?}"),
@@ -2117,7 +2148,9 @@ fn a_right_aligned_line_wider_than_the_grid_is_a_grid_error() {
         r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":720,"align":"right","wrap":false}}}}}}"#
     );
     match error_of(&json, &tm_t20iii()) {
-        Error::Unsupported(message) => {
+        Error::Unsupported {
+            reason: message, ..
+        } => {
             assert_eq!(message, "a text line is wider than the print grid");
         }
         other => panic!("expected the grid error, got {other:?}"),

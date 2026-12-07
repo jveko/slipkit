@@ -2153,7 +2153,9 @@ fn a_shaped_row_that_fails_keeps_the_last_error() {
         measures: Cell::new(0),
     };
     match to_ops_with(&document, &profile, RenderMode::Auto, &counting) {
-        Err(slipkit_core::Error::Unsupported(message)) => {
+        Err(slipkit_core::Error::Unsupported {
+            reason: message, ..
+        }) => {
             assert_eq!(message, "a text line is wider than its box");
         }
         other => panic!("expected an unsupported error, got {other:?}"),

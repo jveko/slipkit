@@ -134,6 +134,8 @@ fn with_default_painter<T>(f: impl FnOnce(&Painter) -> T) -> Result<T, String> {
 ///   characters on the printer), or a StarPRNT profile does not use 203 dpi,
 ///   reported as `StarPRNT needs 203 dpi, got {dpi}`.
 ///
+/// An error about a node names the node in [`Error::path()`].
+///
 /// # Examples
 ///
 /// ```
@@ -153,7 +155,7 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
     match mode {
         RenderMode::Raster => {
             with_default_painter(|painter| encode_with(document, profile, mode, painter))
-                .map_err(Error::Render)?
+                .map_err(|reason| Error::Render { path: None, reason })?
         }
         _ => {
             let ops = slipkit_core::to_ops_with(document, profile, mode, &DefaultRasterizer)?;
@@ -190,6 +192,8 @@ pub fn encode(document: &Document, profile: &Profile, mode: RenderMode) -> Resul
 ///   mapping in the profile's code page (the table that maps bytes to
 ///   characters on the printer), or a StarPRNT profile does not use 203 dpi,
 ///   reported as `StarPRNT needs 203 dpi, got {dpi}`.
+///
+/// An error about a node names the node in [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -260,6 +264,8 @@ pub fn encode_with(
 /// [`Error::Render`] when the operations cannot be drawn, for example because
 /// the page is too tall for a bitmap.
 ///
+/// An error about a node names the node in [`Error::path()`].
+///
 /// # Examples
 ///
 /// ```
@@ -277,7 +283,7 @@ pub fn encode_with(
 #[cfg(feature = "preview")]
 pub fn preview(document: &Document, profile: &Profile) -> Result<Vec<u8>, Error> {
     with_default_painter(|painter| preview_with(document, profile, painter))
-        .map_err(Error::Render)?
+        .map_err(|reason| Error::Render { path: None, reason })?
 }
 
 /// Draws a document as a PNG preview with a supplied painter.
@@ -300,6 +306,8 @@ pub fn preview(document: &Document, profile: &Profile) -> Result<Vec<u8>, Error>
 /// the preview needs an ESC/POS profile, and [`Error::Render`] when the
 /// operations cannot be drawn, for example because the page is too tall for a
 /// bitmap.
+///
+/// An error about a node names the node in [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -328,13 +336,16 @@ pub fn preview_with(
 ) -> Result<Vec<u8>, Error> {
     let bytes = encode_with(document, profile, RenderMode::Auto, painter)?;
     if profile.protocol != slipkit_core::profile::Protocol::EscPos {
-        return Err(Error::Unsupported(String::from(
-            "preview needs an ESC/POS profile",
-        )));
+        return Err(Error::Unsupported {
+            path: None,
+            reason: String::from("preview needs an ESC/POS profile"),
+        });
     }
     let ops = slipkit_core::protocol::escpos::decode(&bytes, profile);
-    slipkit_render::render_png_with(painter, &ops, profile)
-        .map_err(|error| Error::Render(error.to_string()))
+    slipkit_render::render_png_with(painter, &ops, profile).map_err(|error| Error::Render {
+        path: None,
+        reason: error.to_string(),
+    })
 }
 
 /// Draws fallback bands with the thread's bundled-font painter.

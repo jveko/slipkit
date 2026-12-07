@@ -80,7 +80,9 @@ fn a_star_profile_at_300_dpi_is_unsupported() {
     let mut profile = tsp100iv();
     profile.media.dpi = Some(300);
     match slipkit_core::protocol::encode(&[Op::Init], &profile) {
-        Err(Error::Unsupported(message)) => {
+        Err(Error::Unsupported {
+            reason: message, ..
+        }) => {
             assert_eq!(message, "StarPRNT needs 203 dpi, got 300");
         }
         other => panic!("expected an unsupported error, got {other:?}"),
@@ -145,7 +147,7 @@ fn a_tear_off_on_sm_l200_emits_its_bytes() {
 fn a_cut_on_a_star_model_without_a_cutter_is_unsupported() {
     let profile = profile::by_id("SM-L200").unwrap();
     match protocol::encode(&[Op::Cut(CutMode::Partial)], &profile) {
-        Err(Error::Unsupported(reason)) => assert_eq!(reason, "Partial cut on SM-L200"),
+        Err(Error::Unsupported { reason, .. }) => assert_eq!(reason, "Partial cut on SM-L200"),
         other => panic!("expected an unsupported error, got {other:?}"),
     }
 }
@@ -222,7 +224,9 @@ fn code128_too_wide_behaves_like_escpos() {
         "A".repeat(60)
     ));
     let message = |error: Error| match error {
-        Error::Unsupported(message) => message,
+        Error::Unsupported {
+            reason: message, ..
+        } => message,
         other => panic!("expected an unsupported error, got {other:?}"),
     };
     let star = message(encode(&document, &tsp100iv(), RenderMode::Auto).unwrap_err());

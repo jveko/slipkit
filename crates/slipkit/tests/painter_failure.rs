@@ -24,7 +24,7 @@ fn a_missing_bundled_font_is_a_render_error() {
     )
     .expect("the test document is valid");
     match encode(&document, &profile, RenderMode::Auto) {
-        Err(Error::Render(reason)) => assert!(
+        Err(Error::Render { reason, .. }) => assert!(
             reason.contains("no bundled font"),
             "the reason names the missing font: {reason}"
         ),

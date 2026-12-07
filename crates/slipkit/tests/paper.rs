@@ -239,7 +239,7 @@ fn printed_lines_match_the_layout() {
                     );
                     profile_ok += 1;
                 }
-                Err(slipkit::Error::Unsupported(reason)) => {
+                Err(slipkit::Error::Unsupported { reason, .. }) => {
                     assert_eq!(profile.id, "AF-240", "{reason}");
                 }
                 Err(error) => panic!("{}: {error}", profile.id),
@@ -305,8 +305,9 @@ fn a_tall_document_keeps_every_line() {
             _ => {}
         }
         match slipkit::encode_with(&document, &profile, slipkit::RenderMode::Raster, &painter) {
-            Err(slipkit::Error::Render(reason)) => {
-                assert_eq!(reason, "the page is too tall to draw")
+            Err(slipkit::Error::Render { path, reason }) => {
+                assert_eq!(path.as_deref(), Some("root"));
+                assert_eq!(reason, "the page is too tall to draw");
             }
             Err(error) => panic!("{id}: {error}"),
             Ok(_) => panic!("{id}: raster must reject the 71,400-dot page, not truncate it"),

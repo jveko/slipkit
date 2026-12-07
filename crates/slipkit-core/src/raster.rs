@@ -275,10 +275,11 @@ pub(crate) fn check_geometry(
     grid: u16,
 ) -> Result<(), Error> {
     match placed.node {
-        Node::Text(_) => check_text_geometry(placed, profile, grid),
+        Node::Text(_) => check_text_geometry(document, placed, profile, grid),
         Node::Image(_) => {
             if u32::from(placed.width) > u32::from(grid) {
-                return Err(crate::lower::unsupported(
+                return Err(crate::lower::unsupported_at(
+                    leaf_path(document, placed.node),
                     "an image is wider than the print grid",
                 ));
             }
@@ -293,8 +294,8 @@ pub(crate) fn check_geometry(
 ///
 /// The symbol must fit its box, and the box must end inside the paper. A box
 /// wider than the print grid is rejected, naming the print area; an explicit
-/// box and a box that is its symbol are worded differently. The message names
-/// the node path, the symbol width and its module.
+/// box and a box that is its symbol are worded differently. The error names the
+/// node path, and the message names the symbol width and its module.
 pub(crate) fn check_code(
     document: &Document,
     placed: &PlacedLeaf<'_>,
@@ -322,33 +323,37 @@ pub(crate) fn check_code(
         }
         _ => return Ok(()),
     };
-    let path = node_path(document, placed.node).unwrap_or_else(|| String::from("root"));
+    let path = leaf_path(document, placed.node);
     let width = u32::from(placed.width);
     let natural = u32::from(natural);
     if natural > width {
-        return Err(crate::lower::unsupported(&format!(
-            "{path}: {what} is {natural} dots wide at the {module}-dot module but its box is {width} dots"
-        )));
+        return Err(crate::lower::unsupported_at(
+            path,
+            &format!(
+                "{what} is {natural} dots wide at the {module}-dot module but its box is {width} dots"
+            ),
+        ));
     }
     let paper = paper_width(profile, grid);
     let x = u32::from(placed.x);
     if x.saturating_add(natural) > paper {
-        return Err(crate::lower::unsupported(&format!(
-            "{path}: {what} is {natural} dots wide at the {module}-dot module but the paper is {paper} dots wide{}",
-            remaining(x, paper)
-        )));
+        return Err(crate::lower::unsupported_at(
+            path,
+            &format!(
+                "{what} is {natural} dots wide at the {module}-dot module but the paper is {paper} dots wide{}",
+                remaining(x, paper)
+            ),
+        ));
     }
     if width > u32::from(grid) {
         let message = if explicit {
-            format!(
-                "{path}: {what} box is {width} dots wide but the print area is {grid} dots wide"
-            )
+            format!("{what} box is {width} dots wide but the print area is {grid} dots wide")
         } else {
             format!(
-                "{path}: {what} is {natural} dots wide at the {module}-dot module but the print area is {grid} dots wide"
+                "{what} is {natural} dots wide at the {module}-dot module but the print area is {grid} dots wide"
             )
         };
-        return Err(crate::lower::unsupported(&message));
+        return Err(crate::lower::unsupported_at(path, &message));
     }
     Ok(())
 }
@@ -370,6 +375,7 @@ fn remaining(x: u32, paper: u32) -> String {
 /// line wider than its box is a content error from the rasterizer, never a
 /// fatal cell overflow. Dividers and other leaves are always valid here.
 pub(crate) fn check_text_geometry(
+    document: &Document,
     placed: &PlacedLeaf<'_>,
     profile: &Profile,
     grid: u16,
@@ -377,9 +383,11 @@ pub(crate) fn check_text_geometry(
     let Node::Text(text) = placed.node else {
         return Ok(());
     };
+    let path = leaf_path(document, placed.node);
     if needs_shaping(&text.content) {
         if u32::from(placed.x) + u32::from(placed.width) > u32::from(grid) {
-            return Err(crate::lower::unsupported(
+            return Err(crate::lower::unsupported_at(
+                path,
                 "a text line is wider than the print grid",
             ));
         }
@@ -389,7 +397,7 @@ pub(crate) fn check_text_geometry(
     let grid_cells = u32::from(grid) / cell_width;
     for line in &placed.lines {
         if !line.is_empty() {
-            cell_line(placed, line, cell_width, grid_cells)?;
+            cell_line(placed, line, cell_width, grid_cells, &path)?;
         }
     }
     Ok(())
@@ -409,15 +417,17 @@ pub(crate) fn cell_line(
     line: &str,
     cell_width: u32,
     grid_cells: u32,
+    path: &str,
 ) -> Result<CellLine, Error> {
     let cells = u32::try_from(display_width(line))
         .unwrap_or(u32::MAX)
         .saturating_mul(u32::from(placed.style.size[0]));
     let box_cells = (u32::from(placed.width) / cell_width).max(1);
     if cells > box_cells {
-        return Err(crate::lower::unsupported(
-            "a text line is wider than its box",
-        ));
+        return Err(Error::Unsupported {
+            path: Some(String::from(path)),
+            reason: String::from("a text line is wider than its box"),
+        });
     }
     let left = crate::lower::snap(u32::from(placed.x), cell_width);
     let inset = match placed.style.align {
@@ -429,18 +439,20 @@ pub(crate) fn cell_line(
             let right = right.max(left + box_cells);
             let column = right.min(grid_cells).saturating_sub(cells);
             if column < left || column + cells > grid_cells {
-                return Err(crate::lower::unsupported(
-                    "a text line is wider than the print grid",
-                ));
+                return Err(Error::Unsupported {
+                    path: Some(String::from(path)),
+                    reason: String::from("a text line is wider than the print grid"),
+                });
             }
             return Ok(CellLine { column, cells });
         }
     };
     let column = left + inset;
     if column > grid_cells || column + cells > grid_cells {
-        return Err(crate::lower::unsupported(
-            "a text line is wider than the print grid",
-        ));
+        return Err(Error::Unsupported {
+            path: Some(String::from(path)),
+            reason: String::from("a text line is wider than the print grid"),
+        });
     }
     Ok(CellLine { column, cells })
 }
@@ -537,11 +549,107 @@ pub(crate) fn emit_band(
         }
     }
 
-    let mut parts: Vec<BandPart<'_>> = Vec::new();
-    let mut part_leaf: Vec<usize> = Vec::new();
+    // Measure the band before any part is converted. The lowest part names a
+    // page too tall and the rightmost part names a page too wide, so a part
+    // that overflows on its own cannot hide the part that reaches further.
     let mut right = 0_u32;
     let mut right_leaf = None;
     let mut bottom = 0_u32;
+    let mut bottom_leaf = None;
+    for (slot, &index) in members.iter().enumerate() {
+        let placed = &laid.leaves[index];
+        let relative_y = placed.y.saturating_sub(top);
+        let cell_width = u32::from(draw_profile.cell(placed.style.font).width);
+        let grid_cells = grid / cell_width;
+        match placed.node {
+            Node::Text(text) => {
+                let shaped = needs_shaping(&text.content);
+                for (line_index, line) in placed.lines.iter().enumerate() {
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let y = relative_y.saturating_add(
+                        u32::try_from(line_index)
+                            .unwrap_or(u32::MAX)
+                            .saturating_mul(u32::from(placed.line_height)),
+                    );
+                    let (x, width) = if shaped {
+                        (u32::from(placed.x), u32::from(placed.width))
+                    } else {
+                        let path = leaf_path(document, placed.node);
+                        let placed_line = cell_line(placed, line, cell_width, grid_cells, &path)?;
+                        (
+                            placed_line.column * cell_width,
+                            placed_line.cells * cell_width,
+                        )
+                    };
+                    let ink = x + width;
+                    if ink > right {
+                        right = ink;
+                        right_leaf = Some(index);
+                    }
+                    let candidate = y + u32::from(placed.line_box);
+                    if candidate > bottom {
+                        bottom = candidate;
+                        bottom_leaf = Some(index);
+                    }
+                }
+            }
+            Node::Divider(_) => {
+                if let Some((_, column, width)) = divider_of[slot] {
+                    let x = column * cell_width;
+                    let ink = x + width;
+                    if ink > right {
+                        right = ink;
+                        right_leaf = Some(index);
+                    }
+                    let candidate = relative_y + u32::from(placed.line_box);
+                    if candidate > bottom {
+                        bottom = candidate;
+                        bottom_leaf = Some(index);
+                    }
+                }
+            }
+            Node::Image(_) => {
+                if image_of[slot].is_some() && placed.width > 0 && placed.height > 0 {
+                    let ink = u32::from(placed.x) + u32::from(placed.width);
+                    if ink > right {
+                        right = ink;
+                        right_leaf = Some(index);
+                    }
+                    let candidate = relative_y + placed.height;
+                    if candidate > bottom {
+                        bottom = candidate;
+                        bottom_leaf = Some(index);
+                    }
+                }
+            }
+            Node::Qr(_) | Node::Barcode(_) => {
+                let ink = u32::from(placed.x) + u32::from(placed.width);
+                if ink > right {
+                    right = ink;
+                    right_leaf = Some(index);
+                }
+                let candidate = relative_y + placed.height;
+                if candidate > bottom {
+                    bottom = candidate;
+                    bottom_leaf = Some(index);
+                }
+            }
+            _ => unreachable!("bands hold content leaves only"),
+        }
+    }
+
+    if right == 0 || bottom == 0 {
+        return Ok(0);
+    }
+    let height = u16::try_from(bottom).map_err(|_| {
+        let leaf = bottom_leaf.expect("a band with ink has a bottom leaf");
+        page_too_tall(leaf_path(document, laid.leaves[leaf].node))
+    })?;
+
+    let mut parts: Vec<BandPart<'_>> = Vec::new();
+    let mut part_leaf: Vec<usize> = Vec::new();
     for (slot, &index) in members.iter().enumerate() {
         let placed = &laid.leaves[index];
         let relative_y = placed.y.saturating_sub(top);
@@ -555,6 +663,7 @@ pub(crate) fn emit_band(
                 } else {
                     TextMode::Cell
                 };
+                let path = leaf_path(document, placed.node);
                 for (line_index, line) in placed.lines.iter().enumerate() {
                     if line.is_empty() {
                         continue;
@@ -567,7 +676,7 @@ pub(crate) fn emit_band(
                     let (x, width) = if shaped {
                         (u32::from(placed.x), u32::from(placed.width))
                     } else {
-                        let placed_line = cell_line(placed, line, cell_width, grid_cells)?;
+                        let placed_line = cell_line(placed, line, cell_width, grid_cells, &path)?;
                         (
                             placed_line.column * cell_width,
                             placed_line.cells * cell_width,
@@ -577,39 +686,28 @@ pub(crate) fn emit_band(
                         text: line.as_str(),
                         style: placed.style,
                         mode,
-                        x: dots(x)?,
-                        y: dots(y)?,
-                        width: dots(width)?,
+                        x: dots(x, || path.clone())?,
+                        y: dots(y, || path.clone())?,
+                        width: dots(width, || path.clone())?,
                         height: placed.line_box,
                     });
                     part_leaf.push(index);
-                    let ink = x + width;
-                    if ink > right {
-                        right = ink;
-                        right_leaf = Some(index);
-                    }
-                    bottom = bottom.max(y + u32::from(placed.line_box));
                 }
             }
             Node::Divider(_) => {
                 if let Some((string, column, width)) = divider_of[slot] {
                     let x = column * cell_width;
+                    let path = leaf_path(document, placed.node);
                     parts.push(BandPart::Text {
                         text: dividers[string].as_str(),
                         style: placed.style,
                         mode: TextMode::Cell,
-                        x: dots(x)?,
-                        y: dots(relative_y)?,
-                        width: dots(width)?,
+                        x: dots(x, || path.clone())?,
+                        y: dots(relative_y, || path.clone())?,
+                        width: dots(width, || path.clone())?,
                         height: placed.line_box,
                     });
                     part_leaf.push(index);
-                    let ink = x + width;
-                    if ink > right {
-                        right = ink;
-                        right_leaf = Some(index);
-                    }
-                    bottom = bottom.max(relative_y + u32::from(placed.line_box));
                 }
             }
             Node::Image(image) => {
@@ -617,46 +715,35 @@ pub(crate) fn emit_band(
                     && placed.width > 0
                     && placed.height > 0
                 {
-                    let x = u32::from(placed.x);
-                    let width = u32::from(placed.width);
+                    let path = leaf_path(document, placed.node);
                     parts.push(BandPart::Image {
                         data: images[position].as_slice(),
                         dither: image.dither.unwrap_or(Dither::FloydSteinberg),
                         x: placed.x,
-                        y: dots(relative_y)?,
+                        y: dots(relative_y, || path.clone())?,
                         width: placed.width,
-                        height: dots(placed.height)?,
+                        height: dots(placed.height, || path.clone())?,
                     });
                     part_leaf.push(index);
-                    let ink = x + width;
-                    if ink > right {
-                        right = ink;
-                        right_leaf = Some(index);
-                    }
-                    bottom = bottom.max(relative_y + placed.height);
                 }
             }
             Node::Qr(qr) => {
+                let path = leaf_path(document, placed.node);
                 parts.push(BandPart::Qr {
                     data: qr.data.as_str(),
                     module: qr.module.unwrap_or(6),
                     ecc: qr.ecc.unwrap_or(Ecc::M),
                     x: placed.x,
-                    y: dots(relative_y)?,
+                    y: dots(relative_y, || path.clone())?,
                     width: placed.width,
-                    height: dots(placed.height)?,
+                    height: dots(placed.height, || path.clone())?,
                 });
                 part_leaf.push(index);
-                let ink = u32::from(placed.x) + u32::from(placed.width);
-                if ink > right {
-                    right = ink;
-                    right_leaf = Some(index);
-                }
-                bottom = bottom.max(relative_y + placed.height);
             }
             Node::Barcode(barcode) => {
                 let bar_height = u8::try_from(barcode.height.unwrap_or(80))
                     .map_err(|_| crate::lower::unsupported("barcode height is outside 1 to 255"))?;
+                let path = leaf_path(document, placed.node);
                 parts.push(BandPart::Barcode {
                     kind: barcode.kind,
                     data: barcode.data.as_str(),
@@ -664,32 +751,23 @@ pub(crate) fn emit_band(
                     hri: barcode.hri.unwrap_or(Hri::Below),
                     module: placed.barcode_module.unwrap_or(3),
                     x: placed.x,
-                    y: dots(relative_y)?,
+                    y: dots(relative_y, || path.clone())?,
                     width: placed.width,
-                    height: dots(placed.height)?,
+                    height: dots(placed.height, || path.clone())?,
                 });
                 part_leaf.push(index);
-                let ink = u32::from(placed.x) + u32::from(placed.width);
-                if ink > right {
-                    right = ink;
-                    right_leaf = Some(index);
-                }
-                bottom = bottom.max(relative_y + placed.height);
             }
             _ => unreachable!("bands hold content leaves only"),
         }
     }
 
-    if right == 0 || bottom == 0 {
-        return Ok(0);
-    }
     let paper = paper_width(draw_profile, laid.width);
     let width = canvas_width(right, paper, || {
-        right_leaf
-            .and_then(|leaf| node_path(document, laid.leaves[leaf].node))
-            .unwrap_or_else(|| String::from("root"))
+        right_leaf.map_or_else(
+            || String::from("root"),
+            |leaf| leaf_path(document, laid.leaves[leaf].node),
+        )
     })?;
-    let height = u16::try_from(bottom).map_err(|_| page_too_tall())?;
 
     if state.align != TextAlign::Left {
         ops.push(Op::Align(TextAlign::Left));
@@ -701,12 +779,13 @@ pub(crate) fn emit_band(
         Ok(bitmap) => bitmap,
         Err(RasterError::Content { part, reason }) => {
             if part >= parts.len() {
-                return Err(Error::Render(String::from(
-                    "the rasterizer reported a part that does not exist",
-                )));
+                return Err(Error::Render {
+                    path: None,
+                    reason: String::from("the rasterizer reported a part that does not exist"),
+                });
             }
             let node = laid.leaves[part_leaf[part]].node;
-            let path = node_path(document, node).unwrap_or_else(|| String::from("root"));
+            let path = leaf_path(document, node);
             let field = match (&parts[part], node) {
                 (BandPart::Text { .. }, Node::Divider(_)) => "char",
                 (BandPart::Text { .. }, _) => "content",
@@ -717,12 +796,15 @@ pub(crate) fn emit_band(
                 reason,
             });
         }
-        Err(RasterError::Render(reason)) => return Err(Error::Render(reason)),
+        Err(RasterError::Render(reason)) => {
+            return Err(Error::Render { path: None, reason });
+        }
     };
     if bitmap.width() != width || bitmap.height() != height {
-        return Err(Error::Render(String::from(
-            "the rasterizer returned a different bitmap size",
-        )));
+        return Err(Error::Render {
+            path: None,
+            reason: String::from("the rasterizer returned a different bitmap size"),
+        });
     }
 
     let row_bytes = usize::from(width / 8);
@@ -751,13 +833,16 @@ fn alloc_none<T>(len: usize) -> Vec<Option<T>> {
 }
 
 /// Converts a dot count into a band position, or rejects a page too tall.
-fn dots(value: u32) -> Result<u16, Error> {
-    u16::try_from(value).map_err(|_| page_too_tall())
+fn dots(value: u32, path: impl FnOnce() -> String) -> Result<u16, Error> {
+    u16::try_from(value).map_err(|_| page_too_tall(path()))
 }
 
 /// Builds the error for a band that does not fit the dot range.
-fn page_too_tall() -> Error {
-    Error::Render(String::from("the page is too tall to draw"))
+fn page_too_tall(path: String) -> Error {
+    Error::Render {
+        path: Some(path),
+        reason: String::from("the page is too tall to draw"),
+    }
 }
 
 /// Returns the printable width in dots for a drawing profile.
@@ -775,15 +860,18 @@ fn canvas_width(right: u32, paper: u32, path: impl FnOnce() -> String) -> Result
     if right > paper {
         return Err(ink_past_media(&path(), right, paper));
     }
-    u16::try_from(right.div_ceil(8) * 8)
-        .map_err(|_| Error::Render(String::from("the page is too wide to draw")))
+    u16::try_from(right.div_ceil(8) * 8).map_err(|_| Error::Render {
+        path: Some(path()),
+        reason: String::from("the page is too wide to draw"),
+    })
 }
 
 /// Builds the error for ink that passes the media's printable width.
 fn ink_past_media(path: &str, ink: u32, paper: u32) -> Error {
-    crate::lower::unsupported(&format!(
-        "{path} ink is {ink} dots wide but the media is {paper} dots wide"
-    ))
+    Error::Unsupported {
+        path: Some(String::from(path)),
+        reason: format!("ink is {ink} dots wide but the media is {paper} dots wide"),
+    }
 }
 
 /// Repeats a divider fill character.
@@ -797,22 +885,31 @@ pub(crate) fn check_symbol(
     natural: u16,
     what: &str,
     module: u8,
+    path: &str,
 ) -> Result<(), Error> {
     if u32::from(natural) > u32::from(box_width) {
-        return Err(crate::lower::unsupported(&format!(
-            "{what} is {natural} dots wide at the {module}-dot module but its box is {box_width} dots"
-        )));
+        return Err(Error::Unsupported {
+            path: Some(String::from(path)),
+            reason: format!(
+                "{what} is {natural} dots wide at the {module}-dot module but its box is {box_width} dots"
+            ),
+        });
     }
     Ok(())
 }
 
 /// Builds an invalid image data error with the node path.
 fn invalid_data(document: &Document, node: &Node, reason: &str) -> Error {
-    let path = node_path(document, node).unwrap_or_else(|| String::from("root"));
+    let path = leaf_path(document, node);
     Error::Invalid {
         path: format!("{path}.data"),
         reason: String::from(reason),
     }
+}
+
+/// Returns the path of `node` inside `document`, or `root` when it has none.
+pub(crate) fn leaf_path(document: &Document, node: &Node) -> String {
+    node_path(document, node).unwrap_or_else(|| String::from("root"))
 }
 
 /// Returns the path of `target` inside `document`, such as `root.children[3]`.
@@ -849,9 +946,12 @@ mod tests {
 
     #[test]
     fn a_band_position_past_the_dot_limit_is_too_tall() {
-        assert_eq!(dots(65_535).unwrap(), 65_535);
-        match dots(65_536).unwrap_err() {
-            Error::Render(reason) => assert_eq!(reason, "the page is too tall to draw"),
+        assert_eq!(dots(65_535, String::new).unwrap(), 65_535);
+        match dots(65_536, || String::from("root.children[1]")).unwrap_err() {
+            Error::Render { path, reason } => {
+                assert_eq!(path.as_deref(), Some("root.children[1]"));
+                assert_eq!(reason, "the page is too tall to draw");
+            }
             other => panic!("expected a render error, got {other:?}"),
         }
     }
@@ -884,10 +984,13 @@ mod tests {
             "paper = grid rejects ink at the media edge"
         );
         match canvas_width(547, paper, || String::from("root.children[1]")) {
-            Err(Error::Unsupported(reason)) => assert_eq!(
-                reason,
-                "root.children[1] ink is 547 dots wide but the media is 546 dots wide"
-            ),
+            Err(Error::Unsupported { path, reason }) => {
+                assert_eq!(path.as_deref(), Some("root.children[1]"));
+                assert_eq!(
+                    reason,
+                    "ink is 547 dots wide but the media is 546 dots wide"
+                );
+            }
             other => panic!("expected an unsupported error, got {other:?}"),
         }
         assert_eq!(paper_width(&profile_without_media(), 540), 540);
@@ -938,10 +1041,13 @@ mod tests {
     #[test]
     fn ink_past_the_media_names_the_node_path_and_both_widths() {
         match ink_past_media("root.children[3]", 600, 576) {
-            Error::Unsupported(reason) => assert_eq!(
-                reason,
-                "root.children[3] ink is 600 dots wide but the media is 576 dots wide"
-            ),
+            Error::Unsupported { path, reason } => {
+                assert_eq!(path.as_deref(), Some("root.children[3]"));
+                assert_eq!(
+                    reason,
+                    "ink is 600 dots wide but the media is 576 dots wide"
+                );
+            }
             other => panic!("expected an unsupported error, got {other:?}"),
         }
     }
@@ -954,13 +1060,16 @@ mod quiet_tests {
 
     #[test]
     fn a_narrow_symbol_box_names_its_module() {
-        match check_symbol(100, 126, "a QR code", 6) {
-            Err(Error::Unsupported(reason)) => assert_eq!(
-                reason,
-                "a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
-            ),
+        match check_symbol(100, 126, "a QR code", 6, "root.children[0]") {
+            Err(Error::Unsupported { path, reason }) => {
+                assert_eq!(path.as_deref(), Some("root.children[0]"));
+                assert_eq!(
+                    reason,
+                    "a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
+                );
+            }
             other => panic!("expected an unsupported error, got {other:?}"),
         }
-        assert!(check_symbol(126, 126, "a QR code", 6).is_ok());
+        assert!(check_symbol(126, 126, "a QR code", 6, "root.children[0]").is_ok());
     }
 }

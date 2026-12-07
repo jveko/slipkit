@@ -29,17 +29,131 @@ pub enum Error {
         reason: String,
     },
 
-    /// The output could not be turned into a page, for example because the page is
-    /// too tall or a font is unavailable.
-    #[error("cannot render: {0}")]
-    Render(String),
+    /// The output could not be turned into a page, for example because the page
+    /// is too tall or a font is unavailable.
+    #[error("{}", render_message(path, reason))]
+    Render {
+        /// Location of the offending node, when the error names one.
+        path: Option<String>,
+        /// What went wrong.
+        reason: String,
+    },
 
     /// The printer cannot print something, or the requested combination is
     /// not implemented.
-    #[error("unsupported: {0}")]
-    Unsupported(String),
+    #[error("{}", unsupported_message(path, reason))]
+    Unsupported {
+        /// Location of the offending node, when the error names one.
+        path: Option<String>,
+        /// What cannot be printed or is not implemented.
+        reason: String,
+    },
 
     /// No profile with this id exists.
     #[error("unknown printer profile `{0}`")]
     UnknownProfile(String),
+}
+
+/// Formats an unsupported error, placing the node path before the kind.
+fn unsupported_message(path: &Option<String>, reason: &str) -> String {
+    match path {
+        Some(path) => alloc::format!("{path}: unsupported: {reason}"),
+        None => alloc::format!("unsupported: {reason}"),
+    }
+}
+
+/// Formats a render error, placing the node path before the kind.
+fn render_message(path: &Option<String>, reason: &str) -> String {
+    match path {
+        Some(path) => alloc::format!("{path}: cannot render: {reason}"),
+        None => alloc::format!("cannot render: {reason}"),
+    }
+}
+
+impl Error {
+    /// Returns the document path an error points at, if it has one.
+    ///
+    /// A path looks like `root.children[2]`, naming the node an error is
+    /// about. Errors about the document as a whole, the profile or an
+    /// operation carry no path.
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Self::Invalid { path, .. } => Some(path),
+            Self::Render { path, .. } | Self::Unsupported { path, .. } => path.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use alloc::string::{String, ToString};
+
+    #[test]
+    fn display_puts_the_path_before_the_kind() {
+        let error = Error::Unsupported {
+            path: Some(String::from("root.children[1]")),
+            reason: String::from("a text line is wider than its box"),
+        };
+        assert_eq!(
+            error.to_string(),
+            "root.children[1]: unsupported: a text line is wider than its box"
+        );
+        let error = Error::Unsupported {
+            path: None,
+            reason: String::from("no raster graphics on x"),
+        };
+        assert_eq!(error.to_string(), "unsupported: no raster graphics on x");
+        let error = Error::Render {
+            path: Some(String::from("root.children[2]")),
+            reason: String::from("the page is too tall to draw"),
+        };
+        assert_eq!(
+            error.to_string(),
+            "root.children[2]: cannot render: the page is too tall to draw"
+        );
+        let error = Error::Render {
+            path: None,
+            reason: String::from("no font is loaded"),
+        };
+        assert_eq!(error.to_string(), "cannot render: no font is loaded");
+    }
+
+    #[test]
+    fn the_path_accessor_reads_each_variant() {
+        assert_eq!(
+            Error::Invalid {
+                path: String::from("root.content"),
+                reason: String::from("x")
+            }
+            .path(),
+            Some("root.content")
+        );
+        assert_eq!(
+            Error::Unsupported {
+                path: Some(String::from("root")),
+                reason: String::from("x")
+            }
+            .path(),
+            Some("root")
+        );
+        assert_eq!(
+            Error::Unsupported {
+                path: None,
+                reason: String::from("x")
+            }
+            .path(),
+            None
+        );
+        assert_eq!(
+            Error::Render {
+                path: Some(String::from("root")),
+                reason: String::from("x")
+            }
+            .path(),
+            Some("root")
+        );
+        assert_eq!(Error::UnknownProfile(String::from("x")).path(), None);
+    }
 }

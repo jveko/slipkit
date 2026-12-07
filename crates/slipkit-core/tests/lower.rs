@@ -374,19 +374,24 @@ fn qr_on_the_left_emits_no_align() {
 fn qr_is_unsupported_without_the_capability() {
     let generic = profile::by_id("generic-80mm").unwrap();
     assert_eq!(
-        unsupported_on(&generic, r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#),
+        error_reason(&unsupported_on(
+            &generic,
+            r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#
+        )),
         "a QR code needs raster output on this printer"
     );
 }
 
 #[test]
 fn qr_off_grid_is_unsupported() {
-    assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"column","style":{"padding":100},"children":[
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"column","style":{"padding":100},"children":[
                 {"type":"qr","data":"hi"}
-            ]}}"#
-        ),
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
         "a code is not left-, centered or right-aligned on the print grid"
     );
 }
@@ -402,12 +407,14 @@ fn a_code_within_half_a_cell_of_the_edge_is_accepted() {
     assert!(printed.iter().any(|op| matches!(op, Op::Qr { .. })));
     assert!(!printed.iter().any(|op| matches!(op, Op::Align(_))));
 
-    assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"column","style":{"padding":7},"children":[
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"column","style":{"padding":7},"children":[
                 {"type":"qr","data":"hi"}
-            ]}}"#
-        ),
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
         "a code is not left-, centered or right-aligned on the print grid"
     );
 }
@@ -495,68 +502,76 @@ fn barcode_without_the_capability_is_unsupported() {
         Vec::new(),
     );
     assert_eq!(
-        unsupported_on(
+        error_reason(&unsupported_on(
             &printer,
             r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"A"}}"#
-        ),
+        )),
         "a barcode needs raster output on this printer"
     );
 }
 
 #[test]
 fn a_narrow_code_box_names_the_symbol_and_box_widths() {
-    assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","style":{"width":30}}}"#
-        ),
-        "root: a barcode is 136 dots wide at the 2-dot module but its box is 30 dots"
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC","style":{"width":30}}}"#,
     );
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"row","style":{"width":100},"children":[
+        error_reason(&error),
+        "a barcode is 136 dots wide at the 2-dot module but its box is 30 dots"
+    );
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","style":{"width":100},"children":[
                 {"type":"qr","data":"hi","style":{"flex_shrink":1}}
-            ]}}"#
-        ),
-        "root.children[0]: a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
+        "a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
     );
 }
 
 #[test]
 fn image_needs_raster_output() {
     assert_eq!(
-        unsupported_message(r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#),
+        error_reason(&unsupported_message(
+            r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#
+        )),
         "an image needs raster output"
     );
 }
 
 #[test]
 fn barcode_wider_than_the_grid_is_unsupported() {
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRST"}}"#,
+    );
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRST"}}"#
-        ),
-        "root: a barcode is 510 dots wide at the 2-dot module but the print area is 504 dots wide"
+        error_reason(&error),
+        "a barcode is 510 dots wide at the 2-dot module but the print area is 504 dots wide"
     );
 }
 
 #[test]
 fn two_codes_or_text_beside_a_code_are_unsupported() {
     assert_eq!(
-        unsupported_message(
+        error_reason(&unsupported_message(
             r#"{"schema":1,"root":{"type":"row","children":[
                 {"type":"qr","data":"hi"},
                 {"type":"qr","data":"hi"}
             ]}}"#
-        ),
+        )),
         "a line contains more than one code"
     );
     assert_eq!(
-        unsupported_message(
+        error_reason(&unsupported_message(
             r#"{"schema":1,"root":{"type":"row","children":[
                 {"type":"text","content":"A"},
                 {"type":"qr","data":"hi"}
             ]}}"#
-        ),
+        )),
         "a line mixes text with another node kind"
     );
 }
@@ -636,7 +651,7 @@ fn raster_mode_and_bad_dpi_are_unsupported() {
     let empty = document(r#"{"schema":1,"root":{"type":"column","children":[]}}"#);
 
     let raster = to_ops(&empty, &tm_t88v(), RenderMode::Raster).unwrap_err();
-    assert!(matches!(raster, Error::Unsupported(message)
+    assert!(matches!(raster, Error::Unsupported { reason: message, .. }
             if message == "raster output needs a rasterizer"));
 
     let bad_dpi = profile_with(
@@ -646,8 +661,10 @@ fn raster_mode_and_bad_dpi_are_unsupported() {
         Vec::new(),
     );
     let dpi_error = to_ops(&empty, &bad_dpi, RenderMode::Auto).unwrap_err();
-    assert!(matches!(dpi_error, Error::Unsupported(message)
-            if message == "printer dpi does not fit the motion-unit command"));
+    assert!(
+        matches!(dpi_error, Error::Unsupported { reason: message, .. }
+            if message == "printer dpi does not fit the motion-unit command")
+    );
 }
 
 #[test]
@@ -690,7 +707,9 @@ fn star_profile_without_slot_zero_selects_a_listed_page() {
 
     profile.code_pages.clear();
     match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
-        Error::Unsupported(message) => {
+        Error::Unsupported {
+            reason: message, ..
+        } => {
             assert_eq!(
                 message,
                 "text cannot be encoded in any code page of this printer"
@@ -715,7 +734,9 @@ fn star_size_over_the_profile_limit_falls_back() {
         let document = document(json);
         let profile = star_profile();
         match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
-            Error::Unsupported(message) => {
+            Error::Unsupported {
+                reason: message, ..
+            } => {
                 assert_eq!(
                     message, "character size needs raster output on this printer",
                     "{size}"
@@ -739,7 +760,9 @@ fn star_qr_module_over_eight_falls_back() {
     let big = document(r#"{"schema":1,"root":{"type":"qr","data":"hi","module":9}}"#);
     let profile = star_profile();
     match to_ops(&big, &profile, RenderMode::Auto).unwrap_err() {
-        Error::Unsupported(message) => {
+        Error::Unsupported {
+            reason: message, ..
+        } => {
             assert_eq!(
                 message,
                 "QR module size needs raster output on this printer"
@@ -807,7 +830,9 @@ fn star_sm_l200_qr_version_over_nine_falls_back() {
     );
     let document = document(&json);
     match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
-        Error::Unsupported(message) => {
+        Error::Unsupported {
+            reason: message, ..
+        } => {
             assert_eq!(
                 message,
                 "QR symbol version needs raster output on this printer"
@@ -831,7 +856,9 @@ fn star_barcode_text_above_the_bars_falls_back() {
         let document = document(&json);
         let profile = star_profile();
         match to_ops(&document, &profile, RenderMode::Auto).unwrap_err() {
-            Error::Unsupported(message) => assert_eq!(
+            Error::Unsupported {
+                reason: message, ..
+            } => assert_eq!(
                 message, "barcode text above the bars needs raster output on this printer",
                 "{hri}"
             ),
@@ -916,7 +943,9 @@ fn star_magnification_is_capped_at_six() {
             r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[7,1]}}}"#,
         );
         match to_ops(&sized, &profile, RenderMode::Auto).unwrap_err() {
-            Error::Unsupported(message) => {
+            Error::Unsupported {
+                reason: message, ..
+            } => {
                 assert_eq!(
                     message,
                     "character size needs raster output on this printer"
@@ -948,16 +977,24 @@ fn a_document_built_in_code_is_validated_before_lowering() {
     assert!(matches!(error, Error::Invalid { .. }));
 }
 
-/// Runs a document on `printer` and returns its unsupported message.
-fn unsupported_on(printer: &Profile, json: &str) -> String {
+/// Returns the reason of an unsupported or render error.
+fn error_reason(error: &Error) -> &str {
+    match error {
+        Error::Unsupported { reason, .. } | Error::Render { reason, .. } => reason,
+        other => panic!("expected an unsupported or render error, got {other:?}"),
+    }
+}
+
+/// Runs a document on `printer` and returns its unsupported error.
+fn unsupported_on(printer: &Profile, json: &str) -> Error {
     match to_ops(&document(json), printer, RenderMode::Auto) {
-        Err(Error::Unsupported(message)) => message,
+        Err(error @ Error::Unsupported { .. }) => error,
         other => panic!("expected an unsupported error, got {other:?}"),
     }
 }
 
-/// Runs a document expected to fail and returns its unsupported message.
-fn unsupported_message(json: &str) -> String {
+/// Runs a document expected to fail and returns its unsupported error.
+fn unsupported_message(json: &str) -> Error {
     unsupported_on(&tm_t88v(), json)
 }
 
@@ -1184,12 +1221,12 @@ fn spacers_are_ignored_by_banding() {
 #[test]
 fn overlapping_rows_after_snapping_are_unsupported() {
     assert_eq!(
-        unsupported_message(
+        error_reason(&unsupported_message(
             r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
                 {"type":"text","content":"1234567890123456789012345","style":{"width":300,"flex_shrink":0}},
                 {"type":"text","content":"12345678901234567890","style":{"width":300,"flex_shrink":0}}
             ]}}"#
-        ),
+        )),
         "text overlaps after snapping to the cell grid"
     );
 }
@@ -1211,7 +1248,9 @@ fn divider_fills_its_row() {
 #[test]
 fn text_without_an_encodable_page_is_unsupported() {
     assert_eq!(
-        unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"☃"}}"#),
+        error_reason(&unsupported_message(
+            r#"{"schema":1,"root":{"type":"text","content":"☃"}}"#
+        )),
         "text cannot be encoded in any code page of this printer"
     );
 }
@@ -1285,31 +1324,31 @@ fn a_no_break_space_prints_as_itself() {
 
 #[test]
 fn an_unbreakable_run_wider_than_its_box_is_unsupported() {
-    assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"text","content":"a\u00A0b","style":{"width":"2ch"}}}"#
-        ),
-        "a text line is wider than its box"
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"text","content":"a\u00A0b","style":{"width":"2ch"}}}"#,
     );
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "a text line is wider than its box");
 }
 
 #[test]
 fn a_single_cluster_wider_than_its_box_is_unsupported() {
-    assert_eq!(
-        unsupported_message(
-            r#"{"schema":1,"root":{"type":"text","content":"漢","style":{"width":"1ch"}}}"#
-        ),
-        "a text line is wider than its box"
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"text","content":"漢","style":{"width":"1ch"}}}"#,
     );
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "a text line is wider than its box");
 }
 
 #[test]
 fn a_line_past_the_right_edge_is_unsupported() {
     let text = "x".repeat(45);
+    let error = unsupported_message(&format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":600,"wrap":false}}}}}}"#
+    ));
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        unsupported_message(&format!(
-            r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":600,"wrap":false}}}}}}"#
-        )),
+        error_reason(&error),
         "a text line is wider than the print grid"
     );
 }
@@ -1317,34 +1356,95 @@ fn a_line_past_the_right_edge_is_unsupported() {
 #[test]
 fn a_line_wider_than_its_box_is_unsupported() {
     let text = "x".repeat(20);
-    assert_eq!(
-        unsupported_message(&format!(
-            r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":"12ch","wrap":false}}}}}}"#
-        )),
-        "a text line is wider than its box"
-    );
+    let error = unsupported_message(&format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":"12ch","wrap":false}}}}}}"#
+    ));
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "a text line is wider than its box");
 }
 
 #[test]
 fn a_wide_box_with_an_overlong_line_uses_the_box_message() {
     let text = "x".repeat(60);
-    assert_eq!(
-        unsupported_message(&format!(
-            r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":600,"wrap":false}}}}}}"#
-        )),
-        "a text line is wider than its box"
+    let error = unsupported_message(&format!(
+        r#"{{"schema":1,"root":{{"type":"text","content":"{text}","style":{{"width":600,"wrap":false}}}}}}"#
+    ));
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "a text line is wider than its box");
+}
+
+#[test]
+fn text_geometry_errors_name_the_nested_node() {
+    let text = "x".repeat(20);
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+            {{"type":"text","content":"ok"}},
+            {{"type":"text","content":"{text}","style":{{"width":"12ch","wrap":false}}}}]}}}}"#
     );
+    let error = error_on("TM-T88V", &json);
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "a text line is wider than its box");
+}
+
+#[test]
+fn code_geometry_errors_name_the_code() {
+    let error = error_on(
+        "TM-T88V",
+        r#"{"schema":1,"root":{"type":"row","style":{"width":100},"children":[
+            {"type":"qr","data":"hi","style":{"flex_shrink":1}}]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(
+        error_reason(&error),
+        "a QR code is 126 dots wide at the 6-dot module but its box is 100 dots"
+    );
+}
+
+#[test]
+fn a_shaped_box_past_the_grid_names_the_text() {
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"spacer","style":{"width":300,"flex_shrink":0}},
+        {"type":"text","content":"مرحبا","style":{"width":300,"flex_shrink":0}}]}}"#;
+    let error = error_on("TM-T88V", json);
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(
+        error_reason(&error),
+        "a text line is wider than the print grid"
+    );
+}
+
+#[test]
+fn a_page_too_wide_to_draw_names_the_rightmost_node() {
+    // In Raster mode the drawing profile has no font columns, so the grid comes
+    // from the 65,535-dot width: 65,532 dots, and the canvas rounds to 65,536.
+    let profile = Profile {
+        media: Media {
+            width_dots: Some(65_535),
+            ..tm_t88v().media.clone()
+        },
+        ..tm_t88v()
+    };
+    let json = r#"{"schema":1,"root":{"type":"text","content":"x","style":{"align":"right"}}}"#;
+    let error = to_ops_with(
+        &document(json),
+        &profile,
+        RenderMode::Raster,
+        &Marker::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert_eq!(error_reason(&error), "the page is too wide to draw");
 }
 
 #[test]
 fn mixed_character_sizes_are_unsupported() {
     assert_eq!(
-        unsupported_message(
+        error_reason(&unsupported_message(
             r#"{"schema":1,"root":{"type":"row","children":[
                 {"type":"text","content":"A"},
                 {"type":"text","content":"B","style":{"size":[2,2]}}
             ]}}"#
-        ),
+        )),
         "a line mixes fonts or character sizes"
     );
 }
@@ -1366,7 +1466,9 @@ fn an_advance_above_255_motion_units_is_unsupported() {
     let text =
         document(r#"{"schema":1,"root":{"type":"text","content":"Hi","style":{"size":[8,8]}}}"#);
     match to_ops(&text, &printer, RenderMode::Auto) {
-        Err(Error::Unsupported(message)) => {
+        Err(Error::Unsupported {
+            reason: message, ..
+        }) => {
             assert_eq!(message, "line advance exceeds 255 motion units");
         }
         other => panic!("expected an unsupported error, got {other:?}"),
@@ -1376,7 +1478,9 @@ fn an_advance_above_255_motion_units_is_unsupported() {
 #[test]
 fn complex_script_text_is_unsupported() {
     assert_eq!(
-        unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"שלום"}}"#),
+        error_reason(&unsupported_message(
+            r#"{"schema":1,"root":{"type":"text","content":"שלום"}}"#
+        )),
         "text in a script that needs shaping needs raster output"
     );
 }
@@ -1385,9 +1489,9 @@ fn complex_script_text_is_unsupported() {
 fn arabic_and_thai_text_are_unsupported() {
     for text in ["مرحبا", "สวัสดี"] {
         assert_eq!(
-            unsupported_message(&format!(
+            error_reason(&unsupported_message(&format!(
                 r#"{{"schema":1,"root":{{"type":"text","content":"{text}"}}}}"#
-            )),
+            ))),
             "text in a script that needs shaping needs raster output",
             "expected {text} to be rejected"
         );
@@ -1585,7 +1689,9 @@ fn nfd_text_is_not_native() {
             r#"{{"schema":1,"root":{{"type":"text","content":"{content}","style":{{"align":"right"}}}}}}"#
         );
         match to_ops(&document(&json), &profile, RenderMode::Auto) {
-            Err(Error::Unsupported(message)) => {
+            Err(Error::Unsupported {
+                reason: message, ..
+            }) => {
                 assert_eq!(message, "text has characters that are not one cell wide");
             }
             other => panic!("expected an unsupported error, got {other:?}"),
@@ -1596,7 +1702,9 @@ fn nfd_text_is_not_native() {
 #[test]
 fn soft_hyphen_text_is_not_native() {
     assert_eq!(
-        unsupported_message(r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#),
+        error_reason(&unsupported_message(
+            r#"{"schema":1,"root":{"type":"text","content":"a\u00ADb"}}"#
+        )),
         "text has characters that are not one cell wide"
     );
 }
@@ -1610,7 +1718,9 @@ fn nfc_text_stays_native() {
 #[test]
 fn a_wide_divider_fill_is_not_native() {
     assert_eq!(
-        unsupported_message(r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#),
+        error_reason(&unsupported_message(
+            r#"{"schema":1,"root":{"type":"divider","char":"漢"}}"#
+        )),
         "text has characters that are not one cell wide"
     );
 }
@@ -1651,7 +1761,7 @@ fn a_layout_past_the_exact_height_limit_is_a_render_error() {
     }));
     let profile = profile::by_id("generic-80mm").unwrap();
     match to_ops(&doc, &profile, RenderMode::Auto) {
-        Err(Error::Render(reason)) => {
+        Err(Error::Render { reason, .. }) => {
             assert!(
                 reason.starts_with("the document is 16785698 dots tall"),
                 "{reason}"
@@ -1750,17 +1860,16 @@ fn right_aligned_price_rows_share_the_same_padding() {
     assert_eq!(paddings[0], paddings[1], "one row pads the price less");
 }
 
-fn message_on(id: &str, json: &str) -> String {
+/// Runs a document on profile `id`, expecting it to fail.
+fn error_on(id: &str, json: &str) -> Error {
     let marker = Marker::new();
-    match to_ops_with(
+    to_ops_with(
         &document(json),
         &profile::by_id(id).unwrap(),
         RenderMode::Auto,
         &marker,
-    ) {
-        Err(Error::Unsupported(message)) => message,
-        other => panic!("expected an unsupported error, got {other:?}"),
-    }
+    )
+    .expect_err("the fixture must fail")
 }
 
 fn tsp600_row() -> &'static str {
@@ -1791,9 +1900,11 @@ fn a_code_past_the_paper_names_the_room_left() {
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"text","content":"x"},
         {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNO"}]}}"#;
+    let error = error_on("POS-5890", json);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
-        message_on("POS-5890", json),
-        "root.children[1]: a barcode is 400 dots wide at the 2-dot module but \
+        error_reason(&error),
+        "a barcode is 400 dots wide at the 2-dot module but \
          the paper is 384 dots wide and only 372 dots remain"
     );
 }
@@ -1802,9 +1913,11 @@ fn a_code_past_the_paper_names_the_room_left() {
 fn a_box_wider_than_the_print_area_names_the_print_area() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
         "data":"ABC","style":{"width":600}}}"#;
+    let error = error_on("TSP600", json);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        message_on("TSP600", json),
-        "root: a barcode box is 600 dots wide but the print area is 546 dots wide"
+        error_reason(&error),
+        "a barcode box is 600 dots wide but the print area is 546 dots wide"
     );
 }
 
@@ -1920,9 +2033,11 @@ fn a_natural_box_wider_than_the_print_area_names_the_print_area() {
     // the 546-dot grid, so it keeps the print-area form.
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code39",
         "data":"ABCDEFGHIJKLMNOPQ"}}"#;
+    let error = error_on("TSP600", json);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        message_on("TSP600", json),
-        "root: a barcode is 549 dots wide at the 2-dot module but the print area is 546 dots wide"
+        error_reason(&error),
+        "a barcode is 549 dots wide at the 2-dot module but the print area is 546 dots wide"
     );
 }
 
@@ -2071,9 +2186,11 @@ fn ord_alone_drops_to_two() {
 fn a_narrow_box_names_the_module_and_box() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
         "data":"ORD000123","style":{"width":30}}}"#;
+    let error = error_on("POS-5890", json);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        message_on("POS-5890", json),
-        "root: a barcode is 268 dots wide at the 2-dot module but its box is 30 dots"
+        error_reason(&error),
+        "a barcode is 268 dots wide at the 2-dot module but its box is 30 dots"
     );
 }
 
@@ -2081,9 +2198,11 @@ fn a_narrow_box_names_the_module_and_box() {
 fn a_code_past_the_paper_names_the_module() {
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
         "data":"ABCDEFGHIJKLMNO"}}"#;
+    let error = error_on("POS-5890", json);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        message_on("POS-5890", json),
-        "root: a barcode is 400 dots wide at the 2-dot module but the paper is 384 dots wide"
+        error_reason(&error),
+        "a barcode is 400 dots wide at the 2-dot module but the paper is 384 dots wide"
     );
 }
 
@@ -2092,9 +2211,11 @@ fn a_code_after_a_spacer_names_the_room() {
     let json = r#"{"schema":1,"root":{"type":"row","children":[
         {"type":"spacer","style":{"width":8,"flex_shrink":0}},
         {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRSTUVWX"}]}}"#;
+    let error = error_on("POS-5890", json);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
-        message_on("POS-5890", json),
-        "root.children[1]: a barcode is 598 dots wide at the 2-dot module but \
+        error_reason(&error),
+        "a barcode is 598 dots wide at the 2-dot module but \
          the paper is 384 dots wide and only 376 dots remain"
     );
 }
@@ -2104,9 +2225,11 @@ fn a_row_fails_every_pass() {
     let json = r#"{"schema":1,"root":{"type":"row","style":{"gap":8},"children":[
         {"type":"qr","data":"hi","module":6},
         {"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRSTUVWX"}]}}"#;
+    let error = error_on("POS-5890", json);
+    assert_eq!(error.path(), Some("root.children[1]"));
     assert_eq!(
-        message_on("POS-5890", json),
-        "root.children[1]: a barcode is 598 dots wide at the 2-dot module but \
+        error_reason(&error),
+        "a barcode is 598 dots wide at the 2-dot module but \
          the paper is 384 dots wide and only 250 dots remain"
     );
 }
@@ -2254,7 +2377,9 @@ fn a_code_alignment_box_stays() {
         &profile::by_id("TM-T20III").unwrap(),
         RenderMode::Auto,
     ) {
-        Err(Error::Unsupported(message)) => assert_eq!(
+        Err(Error::Unsupported {
+            reason: message, ..
+        }) => assert_eq!(
             message,
             "a code is not left-, centered or right-aligned on the print grid"
         ),
@@ -2372,8 +2497,10 @@ fn an_explicit_box_wider_than_the_grid_stays_an_error() {
     // for a smaller module.
     let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128",
         "data":"ABCDEFGHIJKLMN","style":{"width":567}}}"#;
+    let error = error_on("TSP600", json);
+    assert_eq!(error.path(), Some("root"));
     assert_eq!(
-        message_on("TSP600", json),
-        "root: a barcode box is 567 dots wide but the print area is 546 dots wide"
+        error_reason(&error),
+        "a barcode box is 567 dots wide but the print area is 546 dots wide"
     );
 }
