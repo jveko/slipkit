@@ -1,8 +1,10 @@
 //! Receipt document model: the serializable description of what to print.
 //!
-//! A [`Document`] is a tree of [`Node`]s laid out with flexbox rules. It is
-//! independent of any printer; a [`Profile`](crate::Profile) decides later how
-//! each part is printed.
+//! A [`Document`] is a tree of [`Node`]s laid out with flexbox rules. Without a
+//! raw node it is independent of any printer, and a [`Profile`](crate::Profile)
+//! decides later how each part is printed. A raw node carries bytes for one
+//! protocol, so a document with one prints differently per brand, or fails on a
+//! brand it has no bytes for.
 
 mod style;
 mod validate;
@@ -244,6 +246,20 @@ pub enum Node {
     Cut(Cut),
     /// Opens the cash drawer.
     Drawer(Drawer),
+    /// Sends bytes to the printer unchanged. A control node: it takes no
+    /// layout space and cannot be inside a row. The bytes' effect is
+    /// protocol-specific and is not validated. The preview may not show them,
+    /// and a StarPRNT profile has no preview at all. Keep each payload a
+    /// complete command. An incomplete command can absorb the start of the
+    /// reset slipkit sends after the node, so the printer and the preview may
+    /// show stray characters and the first reset setting may not apply.
+    ///
+    /// slipkit resets the settings it tracks. Margins, print area, character
+    /// spacing, upside-down or rotated text, HRI font, page mode, print
+    /// density, speed, two-color mode, the external device drive condition,
+    /// Epson user setup mode, disabled real-time commands and downloaded
+    /// graphics or macros are the caller's to undo.
+    Raw(Raw),
 }
 
 /// Children and style of a [`Node::Column`] or [`Node::Row`].
@@ -489,4 +505,44 @@ pub struct Drawer {
     /// Connector pin driving the drawer: 2 or 5. Defaults to 2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<u8>,
+}
+
+/// Bytes sent unchanged to one printer protocol.
+///
+/// A raw node is a control node: it takes no layout space, cannot be inside a
+/// row, and sends the bytes for the active protocol as they are. slipkit does
+/// not validate what the bytes do. Use it for a printer feature the document
+/// model does not cover, such as a buzzer, a stored logo or a vendor setting.
+///
+/// Raw bytes are protocol-specific, so a document with a raw node is not
+/// brand-independent by construction. The preview draws only the bytes its
+/// ESC/POS decoder recognizes, and other effects draw nothing. A StarPRNT
+/// profile has no preview at all. Keep each payload a complete command. An
+/// incomplete command makes the printer read the bytes slipkit sends next as
+/// its parameters.
+///
+/// slipkit resets the settings it tracks after the node (bold, underline,
+/// invert, size, font, alignment, line spacing, and the code page before the
+/// next text). It does not restore margins, print area width, character
+/// spacing, upside-down or rotated text, the HRI font, page mode, print
+/// density, print speed, two-color mode or the external device drive
+/// condition. It also leaves Epson user setup mode, disabled real-time
+/// commands and downloaded graphics or macros in place. Their defaults vary by
+/// printer or memory switch, so undo them in the bytes you send.
+///
+/// At least one of `escpos` and `starprnt` must be present. Encoding for a
+/// protocol with no bytes is an error.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Raw {
+    /// ESC/POS bytes as standard padded base64. At most 65,536 bytes after
+    /// decoding. Omitted when the document has no ESC/POS command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escpos: Option<String>,
+    /// StarPRNT bytes as standard padded base64. At most 65,536 bytes after
+    /// decoding. Omitted when the document has no StarPRNT command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starprnt: Option<String>,
 }

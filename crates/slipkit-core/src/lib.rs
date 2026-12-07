@@ -34,4 +34,4 @@ pub use lower::{Lowered, Options, RenderMode, encode, lower, to_ops, to_ops_with
 pub use model::{Document, MAX_DEPTH, Node, SCHEMA_VERSION};
 pub use profile::Profile;
 pub use raster::{BandImage, BandPart, RasterError, Rasterize, TextMode};
-pub use report::{RasterBand, Report, Substitution, SubstitutionKind};
+pub use report::{RasterBand, RawCommand, Report, Substitution, SubstitutionKind};

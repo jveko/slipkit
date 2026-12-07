@@ -9,6 +9,10 @@ use crate::Error;
 const MAX_MAGNIFICATION: u8 = 8;
 const MAX_QR_MODULE: u8 = 16;
 const MAX_BARCODE_HEIGHT: u16 = 255;
+const MAX_RAW_BYTES: usize = 65_536;
+/// Base64 text that holds [`MAX_RAW_BYTES`] bytes: four characters per three
+/// bytes, rounded up.
+const MAX_RAW_BASE64: usize = MAX_RAW_BYTES.div_ceil(3) * 4;
 const DRAWER_PINS: [u8; 2] = [2, 5];
 
 pub(super) fn document(document: &Document) -> Result<(), Error> {
@@ -120,6 +124,10 @@ fn node(node: &Node, path: &str, in_row: bool, level: u16) -> Result<(), Error> 
             }
             control(node, path, in_row)
         }
+        Node::Raw(raw) => {
+            self::raw(raw, path)?;
+            control(node, path, in_row)
+        }
     }
 }
 
@@ -130,11 +138,52 @@ fn control(node: &Node, path: &str, in_row: bool) -> Result<(), Error> {
         let kind = match node {
             Node::Feed(_) => "feed",
             Node::Cut(_) => "cut",
+            Node::Raw(_) => "raw",
             _ => "drawer",
         };
         return Err(invalid(path, &format!("{kind} cannot be inside a row")));
     }
     Ok(())
+}
+
+fn raw(raw: &super::Raw, path: &str) -> Result<(), Error> {
+    if raw.escpos.is_none() && raw.starprnt.is_none() {
+        return Err(invalid(path, "a raw node needs escpos or starprnt bytes"));
+    }
+    for (field, payload) in [("escpos", &raw.escpos), ("starprnt", &raw.starprnt)] {
+        let Some(payload) = payload else { continue };
+        let at = format!("{path}.{field}");
+        // A text longer than the largest valid payload is rejected from its
+        // length, before the decoder allocates the bytes.
+        if payload.len() > MAX_RAW_BASE64 {
+            return Err(invalid(&at, &oversize(base64_len(payload))));
+        }
+        let bytes = crate::image::decode(payload).ok_or_else(|| invalid(&at, "must be base64"))?;
+        if bytes.is_empty() {
+            return Err(invalid(&at, "must not be empty"));
+        }
+        if bytes.len() > MAX_RAW_BYTES {
+            return Err(invalid(&at, &oversize(bytes.len())));
+        }
+    }
+    Ok(())
+}
+
+/// Message for a payload above [`MAX_RAW_BYTES`].
+fn oversize(bytes: usize) -> String {
+    format!("is {bytes} bytes. A raw payload holds at most {MAX_RAW_BYTES} bytes")
+}
+
+/// Decoded length of a standard-base64 text, from its length and padding
+/// alone.
+fn base64_len(payload: &str) -> usize {
+    let padding = payload
+        .bytes()
+        .rev()
+        .take_while(|&byte| byte == b'=')
+        .count()
+        .min(2);
+    payload.len() / 4 * 3 - padding
 }
 
 fn style(style: &Style, path: &str) -> Result<(), Error> {

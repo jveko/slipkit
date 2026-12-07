@@ -13,9 +13,10 @@
 //! printed as a raster image. A painter is the font and drawing engine,
 //! `Painter`. With no caller painter the bundled font is used.
 //! `RenderMode::Raster` draws every content band with neutral 12x24 cells
-//! built from the paper width and dpi only, so equal media give equal output
-//! whatever the brand. `RenderMode::Native` prints every band with the native
-//! commands and reports a band that needs drawing as an error.
+//! built from the paper width and dpi only, so for documents without raw
+//! nodes, equal media give equal output whatever the brand.
+//! `RenderMode::Native` prints every band with the native commands and reports
+//! a band that needs drawing as an error.
 //!
 //! [`Encoder`] holds a profile, [`Options`] and an optional painter, and its
 //! `encode` and `preview` use them together. A preview follows the configured
@@ -78,7 +79,7 @@
 pub use slipkit_core::ui;
 pub use slipkit_core::ui::Receipt;
 pub use slipkit_core::{
-    Document, Error, MAX_DEPTH, Node, Options, Profile, RasterBand, RenderMode, Report,
+    Document, Error, MAX_DEPTH, Node, Options, Profile, RasterBand, RawCommand, RenderMode, Report,
     SCHEMA_VERSION, Substitution, SubstitutionKind, model, profile,
 };
 
@@ -248,9 +249,10 @@ impl<'a> Encoder<'a> {
     /// substitutions lowering made.
     ///
     /// In [`RenderMode::Raster`] every content band is drawn with neutral
-    /// 12x24 cells built from the paper width and dpi only, so equal media
-    /// give equal output whatever the brand. In [`RenderMode::Native`] every
-    /// band must print with the profile's own commands.
+    /// 12x24 cells built from the paper width and dpi only, so for documents
+    /// without raw nodes, equal media give equal output whatever the brand. In
+    /// [`RenderMode::Native`] every band must print with the profile's own
+    /// commands.
     ///
     /// # Errors
     ///
@@ -268,7 +270,8 @@ impl<'a> Encoder<'a> {
     ///   command, a text line is wider than the grid, a code box is narrower
     ///   than its symbol, an operation needs a capability the profile does not
     ///   report, a value does not fit its command, the text has no mapping in
-    ///   the profile's code page, or a StarPRNT profile does not use 203 dpi.
+    ///   the profile's code page, a StarPRNT profile does not use 203 dpi, or a
+    ///   raw node has no bytes for the profile's protocol.
     ///
     /// Without the `raster` feature, a band that needs drawing returns
     /// [`Error::Unsupported`] naming that node, whatever the profile's
@@ -343,6 +346,11 @@ impl<'a> Encoder<'a> {
     /// decides both steps. Paper is white and printed dots are black. Nothing
     /// is sent to a printer. A function-B receipt's preview ends at the last
     /// printed line; the printer's own feed to the cutter is not drawn.
+    ///
+    /// A raw node's bytes are sent to the printer. The preview draws them only
+    /// where the ESC/POS decoder recognizes them as commands or text.
+    /// Printer-only effects may not appear. A preview error is a page-level
+    /// render error, not a node error.
     ///
     /// # Errors
     ///

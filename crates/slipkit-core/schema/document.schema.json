@@ -565,6 +565,34 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "description": "Sends bytes to the printer unchanged. A control node: it takes no\nlayout space and cannot be inside a row. The bytes' effect is\nprotocol-specific and is not validated. The preview may not show them,\nand a StarPRNT profile has no preview at all. Keep each payload a\ncomplete command. An incomplete command can absorb the start of the\nreset slipkit sends after the node, so the printer and the preview may\nshow stray characters and the first reset setting may not apply.\n\nslipkit resets the settings it tracks. Margins, print area, character\nspacing, upside-down or rotated text, HRI font, page mode, print\ndensity, speed, two-color mode, the external device drive condition,\nEpson user setup mode, disabled real-time commands and downloaded\ngraphics or macros are the caller's to undo.",
+          "type": "object",
+          "properties": {
+            "escpos": {
+              "description": "ESC/POS bytes as standard padded base64. At most 65,536 bytes after\ndecoding. Omitted when the document has no ESC/POS command.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "starprnt": {
+              "description": "StarPRNT bytes as standard padded base64. At most 65,536 bytes after\ndecoding. Omitted when the document has no StarPRNT command.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "raw"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
         }
       ]
     },

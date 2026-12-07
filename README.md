@@ -25,8 +25,8 @@ a printer.
   Thai or Arabic, is drawn as an image instead.
 - **Raster fallback.** Each horizontal strip of the receipt first tries the printer's own commands.
   When the printer cannot reproduce it exactly, slipkit draws that strip and prints it as an image.
-  A raster mode draws the whole receipt, so printers with the same paper width and dpi print it the
-  same way whatever their brand.
+  A raster mode draws the whole receipt, so for documents without raw nodes, printers with the
+  same paper width and dpi print it the same way whatever their brand.
 - **Printer profiles.** A profile describes the paper width, dpi, fonts, code pages and native
   features of one model. Built-in profiles cover 50 ESC/POS models, 9 Star models (TSP100IV,
   TSP100IV-58, mC-Print2, mC-Print3, mC-Print3-58, mPOP, BSC10II, SM-L200 and SM-L300) and two
@@ -36,6 +36,9 @@ a printer.
   ignoring case, spaces and punctuation and accepting the vendor prefix; a name that matches more
   than one model returns an `AmbiguousProfile` error.
 - **Preview.** `Encoder::preview` renders the bytes for an ESC/POS profile back into a PNG image.
+- **Raw commands.** Send protocol-specific bytes for a printer feature the document model does not
+  cover. A raw command may not appear in the preview and weakens the brand-independence guarantee
+  for that document.
 - **Small core.** `slipkit-core` builds without the standard library, so it can run on embedded
   targets.
 

@@ -30,6 +30,21 @@ pub struct Report {
     /// clear-space entries in document order, then truncation entries in
     /// document order, then cut and drawer entries in print order.
     pub substitutions: Vec<Substitution>,
+    /// Raw nodes that sent bytes, in print order.
+    ///
+    /// A preview cannot draw most of these bytes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub raw_commands: Vec<RawCommand>,
+}
+
+/// One raw node that sent bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct RawCommand {
+    /// Document path of the raw node.
+    pub node: String,
+    /// Decoded bytes sent to the printer.
+    pub bytes: usize,
 }
 
 /// One band that printed as a raster image.
@@ -169,6 +184,7 @@ mod tests {
                     kind: SubstitutionKind::DrawerDropped,
                 },
             ],
+            raw_commands: vec![],
         };
         insta::assert_snapshot!(serde_json::to_string_pretty(&report).unwrap());
     }

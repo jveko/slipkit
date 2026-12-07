@@ -37,7 +37,7 @@ use crate::model::{CutMode, Ecc, Font, Hri, Node, Overflow, TextAlign};
 use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 use crate::raster::{Rasterize, drawing_profile};
-use crate::report::{RasterBand, Report, Substitution, SubstitutionKind};
+use crate::report::{RasterBand, RawCommand, Report, Substitution, SubstitutionKind};
 
 /// Selects how a document becomes printer commands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -56,10 +56,10 @@ pub enum RenderMode {
     /// Draws every content band as a bitmap of dots.
     ///
     /// The drawing profile removes the printer's font, code page and column
-    /// data, so equal media give equal raster bands whatever the brand. Cuts
-    /// and the cash drawer still follow the printer's capabilities. This mode
-    /// needs a rasterizer: [`to_ops`] returns [`Error::Unsupported`], and
-    /// [`to_ops_with`] draws the bands.
+    /// data, so for documents without raw nodes, equal media give equal raster
+    /// bands whatever the brand. Cuts and the cash drawer still follow the
+    /// printer's capabilities. This mode needs a rasterizer: [`to_ops`] returns
+    /// [`Error::Unsupported`], and [`to_ops_with`] draws the bands.
     Raster,
     /// Prints every band with the printer's native commands.
     ///
@@ -308,15 +308,16 @@ struct Run {
 /// [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly.
 /// Returns [`Error::Unsupported`] when the mode is [`RenderMode::Raster`],
 /// when the profile dpi is outside 1 to 255, the range of [`Op::MotionUnits`],
-/// or when a band cannot be printed with the native commands. A band that needs
-/// raster output is always such an error in [`RenderMode::Native`]. Examples
-/// are mixed fonts or sizes, a line wider than the grid, overlapping text,
-/// unencodable text, text with a character that is not one cell wide (such as
-/// a combining mark, a soft hyphen or a wide character), an image, text in a
-/// script that needs shaping (shaping joins, reorders or mirrors letters, and
-/// the native command set cannot do that), and a QR code or barcode that the
-/// profile cannot print. An error about a node names the node in
-/// [`Error::path()`].
+/// when a band cannot be printed with the native commands, or when a raw node
+/// has no bytes for the profile's protocol, which names the protocol in the
+/// reason. A band that needs raster output is always such an error in
+/// [`RenderMode::Native`]. Examples are mixed fonts or sizes, a line wider
+/// than the grid, overlapping text, unencodable text, text with a character
+/// that is not one cell wide (such as a combining mark, a soft hyphen or a wide
+/// character), an image, text in a script that needs shaping (shaping joins,
+/// reorders or mirrors letters, and the native command set cannot do that),
+/// and a QR code or barcode that the profile cannot print. An error about a
+/// node names the node in [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -378,8 +379,9 @@ pub fn to_ops(document: &Document, profile: &Profile, options: &Options) -> Resu
 /// drawn, and [`Error::Render`] when it cannot draw at all. A document taller
 /// than [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly, is
 /// a render error. A band that needs raster output and a profile without raster
-/// graphics also fail with [`Error::Unsupported`]. An error about a node names
-/// the node in [`Error::path()`].
+/// graphics also fail with [`Error::Unsupported`], and so does a raw node with
+/// no bytes for the profile's protocol. An error about a node names the node
+/// in [`Error::path()`].
 ///
 /// # Examples
 ///
@@ -469,9 +471,9 @@ pub struct Lowered {
 /// Returns [`Error::Invalid`] or [`Error::Schema`] when validation fails,
 /// [`Error::Render`] when the document exceeds the dot limit, a band exceeds
 /// the bitmap size, or the rasterizer cannot draw, and [`Error::Unsupported`]
-/// with the node path when a band cannot print. [`RenderMode::Raster`] without
-/// a rasterizer, and any [`RenderMode::Native`] band that would be drawn, are
-/// unsupported.
+/// with the node path when a band cannot print, or when a raw node has no bytes
+/// for the profile's protocol. [`RenderMode::Raster`] without a rasterizer, and
+/// any [`RenderMode::Native`] band that would be drawn, are unsupported.
 ///
 /// # Examples
 ///
@@ -960,6 +962,36 @@ fn lower_layout(
                             });
                         }
                     }
+                    Node::Raw(raw) => {
+                        let path = recorded_path(paths, laid.leaves[index].node);
+                        let (payload, field, label) = match profile.protocol {
+                            Protocol::EscPos => (raw.escpos.as_deref(), "escpos", "ESC/POS"),
+                            Protocol::StarPrnt => (raw.starprnt.as_deref(), "starprnt", "StarPRNT"),
+                        };
+                        let Some(payload) = payload else {
+                            return Err(PassError {
+                                error: unsupported_at(
+                                    path,
+                                    &format!("the document has no raw bytes for {label}"),
+                                ),
+                                retry: false,
+                            });
+                        };
+                        let bytes = crate::image::decode(payload).ok_or_else(|| PassError {
+                            error: Error::Invalid {
+                                path: format!("{path}.{field}"),
+                                reason: String::from("must be base64"),
+                            },
+                            retry: false,
+                        })?;
+                        let len = bytes.len();
+                        ops.push(Op::Unknown(bytes));
+                        report.raw_commands.push(RawCommand {
+                            node: path,
+                            bytes: len,
+                        });
+                        restore_after_raw(&mut ops, &mut state, profile, dpi);
+                    }
                     _ => unreachable!("controls are the only leaves outside a band"),
                 }
                 cursor = advance_cursor(cursor, y, 0);
@@ -982,7 +1014,8 @@ fn lower_layout(
 /// # Errors
 ///
 /// Returns the same errors as [`to_ops`], plus the encoder errors of
-/// [`crate::protocol::encode`]. A document taller than
+/// [`crate::protocol::encode`]. That includes [`Error::Unsupported`] for a raw
+/// node with no bytes for the profile's protocol. A document taller than
 /// [`MAX_DOTS`](layout::MAX_DOTS), the limit the layout places exactly, is a
 /// render error. Both encoders return [`Error::Unsupported`] when an operation
 /// needs a capability the profile does not report or a value does not fit its
@@ -1088,7 +1121,10 @@ fn collect_emissions(leaves: &[PlacedLeaf<'_>]) -> Vec<Emission> {
     }
 
     for (index, placed) in leaves.iter().enumerate() {
-        if matches!(placed.node, Node::Feed(_) | Node::Cut(_) | Node::Drawer(_)) {
+        if matches!(
+            placed.node,
+            Node::Feed(_) | Node::Cut(_) | Node::Drawer(_) | Node::Raw(_)
+        ) {
             emissions.push(Emission::Control { y: placed.y, index });
         }
     }
@@ -1651,6 +1687,31 @@ fn restore_spacing(ops: &mut Vec<Op>, state: &mut State) {
     if state.advance.take().is_some() {
         ops.push(Op::LineSpacingDefault);
     }
+}
+
+/// Restores the settings a raw command can change that lowering tracks.
+fn restore_after_raw(ops: &mut Vec<Op>, state: &mut State, profile: &Profile, dpi: u8) {
+    ops.push(Op::KanjiMode(false));
+    ops.push(Op::InternationalCharacterSet(0));
+    ops.push(Op::MotionUnits {
+        horizontal: dpi,
+        vertical: dpi,
+    });
+    ops.push(Op::Bold(false));
+    ops.push(Op::Underline(false));
+    ops.push(Op::Invert(false));
+    ops.push(Op::Size {
+        width: 1,
+        height: 1,
+    });
+    ops.push(Op::Font(Font::A));
+    ops.push(Op::Align(TextAlign::Left));
+    ops.push(Op::LineSpacingDefault);
+    match profile.protocol {
+        Protocol::EscPos => {}
+        Protocol::StarPrnt => ops.push(Op::Unknown(alloc::vec![0x1B, b'z', 1])),
+    }
+    *state = State::default();
 }
 
 /// Error message for text in a script that needs shaped output.

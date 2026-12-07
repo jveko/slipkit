@@ -48,7 +48,7 @@ pub(super) fn node_style(node: &Node) -> Option<&Style> {
         Node::Image(image) => Some(&image.style),
         Node::Qr(qr) => Some(&qr.style),
         Node::Barcode(barcode) => Some(&barcode.style),
-        Node::Feed(_) | Node::Cut(_) | Node::Drawer(_) => None,
+        Node::Feed(_) | Node::Cut(_) | Node::Drawer(_) | Node::Raw(_) => None,
     }
 }
 

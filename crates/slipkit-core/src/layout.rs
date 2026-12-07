@@ -23,9 +23,9 @@
 //! document reachable through public fields produces a result. Containers are
 //! sized by the taffy flexbox engine, which stays out of the public API.
 //!
-//! Control nodes (feed, cut, drawer) take no space. They appear in the output
-//! as zero-size leaves at x = 0, at the bottom of the previous sibling, or at
-//! the top of the container's content when no sibling comes before them.
+//! Control nodes (feed, cut, drawer, raw) take no space. They appear in the
+//! output as zero-size leaves at x = 0, at the bottom of the previous sibling,
+//! or at the top of the container's content when no sibling comes before them.
 //!
 //! A text leaf wraps at its box. When its `overflow` is a clip or an ellipsis,
 //! each paragraph stays on one line and the line is trimmed to the box
@@ -731,7 +731,7 @@ pub(crate) fn layout_pass<'a>(
 fn ink_bearing(node: &Node) -> bool {
     !matches!(
         node,
-        Node::Spacer(_) | Node::Feed(_) | Node::Cut(_) | Node::Drawer(_)
+        Node::Spacer(_) | Node::Feed(_) | Node::Cut(_) | Node::Drawer(_) | Node::Raw(_)
     )
 }
 
