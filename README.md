@@ -15,9 +15,10 @@ a printer.
   `...` via the `overflow` style.
 - **Building blocks for receipts.** Text, dividers, spacers, images, QR codes, barcodes (EAN-13,
   EAN-8, UPC-A, Code 39, ITF and Code 128), paper feeds, cuts and cash drawer pulses. A cut uses the
-  model's own cut form: models whose cut command feeds the paper, so the cut lands at the last
-  printed line, and other ESC/POS models feed three blank lines first.
-  `Options::cut_feed_lines` sets that margin.
+  model's own cut form. When the model's cut command feeds the paper, the cut lands at the last
+  printed line. Other ESC/POS models feed three blank lines before the cut. The `cut_feed_lines`
+  option sets that margin. A drawer pulse uses the standard command, and the `drawer_on_ms` and
+  `drawer_off_ms` options set its timings.
 - **Any language.** Text is sent in a code page the printer has. A code page is the table that maps
   bytes to characters on the printer. Text that no code page covers, or that needs shaping such as
   Thai or Arabic, is drawn as an image instead.

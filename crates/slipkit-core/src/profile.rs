@@ -155,6 +155,10 @@ pub struct Capabilities {
     /// Cash drawer pulse via the standard command.
     pub pulse_standard: bool,
     /// Cash drawer pulse via the BEL character.
+    ///
+    /// Lowering does not send BEL: a drawer on a profile without
+    /// [`pulse_standard`](Self::pulse_standard) is dropped and reported as
+    /// [`SubstitutionKind::DrawerDropped`](crate::report::SubstitutionKind::DrawerDropped).
     pub pulse_bel: bool,
     /// Understands Star commands while in ESC/POS mode.
     pub star_commands: bool,

@@ -486,6 +486,185 @@ fn drawer_without_pulse_is_skipped() {
 }
 
 #[test]
+fn drawer_timings_reach_the_encoder() {
+    let doc = document(r#"{"schema":1,"root":{"type":"drawer","pin":5}}"#);
+    let profile = profile_with(
+        Capabilities {
+            pulse_standard: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let mut options = Options::default();
+    options.drawer_on_ms = 200;
+    options.drawer_off_ms = 400;
+    let ops = to_ops(&doc, &profile, &options).unwrap();
+    assert!(ops.contains(&Op::Drawer {
+        pin: 5,
+        on_ms: 200,
+        off_ms: 400
+    }));
+    let bytes = encode(&doc, &profile, &options).unwrap();
+    assert!(bytes.windows(5).any(|w| w == [0x1B, 0x70, 1, 100, 200]));
+}
+
+#[test]
+fn drawer_pulse_bounds_follow_the_protocol() {
+    let esc = profile_with(
+        Capabilities {
+            pulse_standard: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let star = star_profile();
+    let doc = document(r#"{"schema":1,"root":{"type":"drawer","pin":2}}"#);
+    for (profile, on, ok) in [
+        (&esc, 510u16, true),
+        (&esc, 512, false),
+        (&esc, 0, true),
+        (&esc, 101, false),
+    ] {
+        let mut options = Options::default();
+        options.drawer_on_ms = on;
+        assert_eq!(to_ops(&doc, profile, &options).is_ok(), ok, "esc {on}");
+    }
+    for (on, ok) in [
+        (10u16, true),
+        (1270, true),
+        (0, false),
+        (1280, false),
+        (15, false),
+    ] {
+        let mut options = Options::default();
+        options.drawer_on_ms = on;
+        assert_eq!(to_ops(&doc, &star, &options).is_ok(), ok, "star {on}");
+    }
+}
+
+#[test]
+fn the_off_time_is_validated_and_named() {
+    let profile = profile_with(
+        Capabilities {
+            pulse_standard: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let doc = document(r#"{"schema":1,"root":{"type":"drawer"}}"#);
+    let mut options = Options::default();
+    options.drawer_off_ms = 101;
+    let error = to_ops(&doc, &profile, &options).unwrap_err();
+    assert_eq!(error.path(), Some("options.drawer_off_ms"));
+    assert!(matches!(error, Error::Invalid { .. }));
+}
+
+#[test]
+fn star_drawer_bytes_follow_the_option() {
+    let doc = document(r#"{"schema":1,"root":{"type":"drawer","pin":5}}"#);
+    let mut options = Options::default();
+    options.drawer_on_ms = 200;
+    options.drawer_off_ms = 400;
+    let bytes = encode(&doc, &star_profile(), &options).unwrap();
+    assert!(bytes.windows(5).any(|w| w == [0x1B, 0x07, 20, 40, 0x1A]));
+}
+
+#[test]
+fn a_drawer_error_does_not_retry_the_layout() {
+    let json = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"row","children":[
+            {"type":"text","content":"ร้าน"},
+            {"type":"qr","data":"hi","module":6}]},
+        {"type":"drawer","pin":2}]}}"#;
+    let doc = document(json);
+    let profile = profile_with(
+        Capabilities {
+            qr: true,
+            bit_image_raster: true,
+            pulse_standard: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let counter = Counter::new();
+    let _ = to_ops_with(&doc, &profile, &Options::default(), &counter).unwrap();
+    let once = counter.measures.get();
+    let counter = Counter::new();
+    let mut options = Options::default();
+    options.drawer_on_ms = 101;
+    let error = to_ops_with(&doc, &profile, &options, &counter).unwrap_err();
+    assert_eq!(error.path(), Some("options.drawer_on_ms"));
+    assert_eq!(counter.measures.get(), once);
+}
+
+#[test]
+fn pulse_bel_is_not_emitted() {
+    let profile = profile_with(
+        Capabilities {
+            pulse_bel: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let doc = document(r#"{"schema":1,"root":{"type":"drawer"}}"#);
+    let lowered = slipkit_core::lower(&doc, &profile, &Options::default(), None).unwrap();
+    assert!(
+        lowered
+            .report
+            .substitutions
+            .iter()
+            .any(|s| matches!(s.kind, SubstitutionKind::DrawerDropped))
+    );
+    let bytes = encode(&doc, &profile, &Options::default()).unwrap();
+    assert!(!bytes.contains(&0x07));
+}
+
+#[test]
+fn an_invalid_pulse_name_the_option_path() {
+    let doc = document(r#"{"schema":1,"root":{"type":"drawer"}}"#);
+    let profile = profile_with(
+        Capabilities {
+            pulse_standard: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let mut options = Options::default();
+    options.drawer_on_ms = 101;
+    let error = to_ops(&doc, &profile, &options).unwrap_err();
+    assert_eq!(error.path(), Some("options.drawer_on_ms"));
+}
+
+#[test]
+fn an_invalid_pulse_setting_is_ignored_without_a_pulse() {
+    let doc = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
+    let profile = profile_with(
+        Capabilities {
+            pulse_standard: true,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(180),
+        Vec::new(),
+    );
+    let mut options = Options::default();
+    options.drawer_on_ms = 101;
+    assert!(to_ops(&doc, &profile, &options).is_ok());
+}
+
+#[test]
 fn qr_prints_natively_and_restores_alignment() {
     assert_eq!(
         ops(r#"{"schema":1,"root":{"type":"qr","data":"hi","style":{"align_self":"center"}}}"#),
@@ -3547,8 +3726,20 @@ fn options_read_the_mode_and_reject_unknown_fields() {
 fn options_round_trip_through_json() {
     let options = Options::default().mode(RenderMode::Raster);
     let json = serde_json::to_string(&options).unwrap();
-    assert_eq!(json, r#"{"mode":"raster"}"#);
+    assert_eq!(
+        json,
+        r#"{"mode":"raster","drawer_on_ms":100,"drawer_off_ms":500}"#
+    );
     assert_eq!(Options::from_json(&json).unwrap(), options);
+
+    let json = serde_json::to_string(&Options::default()).unwrap();
+    assert!(!json.contains("cut_feed_lines"), "{json}");
+    assert!(!json.contains("null"), "{json}");
+
+    let mut options = Options::default();
+    options.cut_feed_lines = Some(0);
+    let json = serde_json::to_string(&options).unwrap();
+    assert!(json.contains(r#""cut_feed_lines":0"#), "{json}");
 }
 
 #[test]

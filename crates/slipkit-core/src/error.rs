@@ -21,8 +21,8 @@ pub enum Error {
         supported: u32,
     },
 
-    /// The input parsed but breaks a rule of the format, either a document
-    /// rule or a profile rule that would make printing fail.
+    /// The input parsed but breaks a rule of the format that would make
+    /// printing fail: a document rule, a profile rule or an option rule.
     #[error("{path}: {reason}")]
     Invalid {
         /// Location of the offending value, e.g. `root.children[2].style.size`.
@@ -90,11 +90,13 @@ fn render_message(path: &Option<String>, reason: &str) -> String {
 }
 
 impl Error {
-    /// Returns the document path an error points at, if it has one.
+    /// Returns the location an error points at, if it has one.
     ///
-    /// A path looks like `root.children[2]`, naming the node an error is
-    /// about. Errors about the document as a whole, the profile or an
-    /// operation carry no path.
+    /// A document path looks like `root.children[2]`, naming the node an error
+    /// is about. A profile path names the value, such as `media.dpi` or
+    /// `media.width_dots`, and an option path looks like
+    /// `options.drawer_on_ms`. Errors about the document as a whole or an
+    /// operation with no node carry no path.
     pub fn path(&self) -> Option<&str> {
         match self {
             Self::Invalid { path, .. } => Some(path),

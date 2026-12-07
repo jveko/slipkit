@@ -75,16 +75,24 @@ pub enum RenderMode {
 /// The options form a JSON object. [`Options::from_json`] reads them from a
 /// string, and the derived [`Deserialize`] reads them from any deserializer.
 /// An unknown field is an error, so a misspelled option is reported instead of
-/// ignored.
+/// ignored. A field left out keeps its default: [`RenderMode::Auto`], three
+/// blank lines before a cut on a profile whose cut command cuts at the current
+/// position and none on a profile whose cut command feeds to the cutter, and a
+/// 100 ms on, 500 ms off drawer pulse.
 ///
 /// # Examples
 ///
 /// ```
-/// let options = slipkit_core::Options::from_json(r#"{"mode":"native"}"#)?;
+/// let options = slipkit_core::Options::from_json(
+///     r#"{"mode":"native","cut_feed_lines":2,"drawer_on_ms":150,"drawer_off_ms":400}"#,
+/// )?;
 /// assert_eq!(options.mode, slipkit_core::RenderMode::Native);
+/// assert_eq!(options.cut_feed_lines, Some(2));
+/// assert_eq!(options.drawer_on_ms, 150);
+/// assert_eq!(options.drawer_off_ms, 400);
 /// # Ok::<(), slipkit_core::Error>(())
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Options {
@@ -99,6 +107,21 @@ pub struct Options {
     /// cut that reaches a cutter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_feed_lines: Option<u8>,
+    /// Cash drawer pulse on time in milliseconds. Default 100.
+    pub drawer_on_ms: u16,
+    /// Cash drawer pulse off time in milliseconds. Default 500.
+    pub drawer_off_ms: u16,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            mode: RenderMode::Auto,
+            cut_feed_lines: None,
+            drawer_on_ms: 100,
+            drawer_off_ms: 500,
+        }
+    }
 }
 
 impl Options {
@@ -616,7 +639,8 @@ pub fn lower(
                     quiet = layout::Quiet::Reduced;
                     continue;
                 }
-                if module_plan.is_empty()
+                if failure.retry
+                    && module_plan.is_empty()
                     && let Some(plan) = thin_plan(document, draw_profile, &run.layout)
                 {
                     module_plan = plan;
@@ -923,10 +947,11 @@ fn lower_layout(
                     }
                     Node::Drawer(drawer) => {
                         if profile.caps.pulse_standard {
+                            validate_drawer(profile, options)?;
                             ops.push(Op::Drawer {
                                 pin: drawer.pin.unwrap_or(2),
-                                on_ms: 100,
-                                off_ms: 500,
+                                on_ms: options.drawer_on_ms,
+                                off_ms: options.drawer_off_ms,
                             });
                         } else {
                             report.substitutions.push(Substitution {
@@ -1655,6 +1680,39 @@ fn feed_dots(ops: &mut Vec<Op>, mut dots: u32) {
         ops.push(Op::FeedDots(chunk));
         dots -= u32::from(chunk);
     }
+}
+
+/// Checks the drawer pulse timings against the profile's protocol.
+///
+/// ESC/POS sends each time in 2 ms units, so it must be even and at most
+/// 510 ms; 0 sends no pulse. StarPRNT sends them in 10 ms units, so each must
+/// be a multiple of 10 from 10 to 1270 ms. The encoders repeat these checks for
+/// callers that build operations themselves.
+fn validate_drawer(profile: &Profile, options: &Options) -> Result<(), PassError> {
+    let check = |path: &'static str, ms: u16| -> Result<(), PassError> {
+        let (valid, rule) = match profile.protocol {
+            Protocol::EscPos => (
+                ms <= 510 && ms.is_multiple_of(2),
+                "must be even, at most 510",
+            ),
+            Protocol::StarPrnt => (
+                (10..=1270).contains(&ms) && ms.is_multiple_of(10),
+                "must be a multiple of 10, from 10 to 1270",
+            ),
+        };
+        if valid {
+            return Ok(());
+        }
+        Err(PassError {
+            error: Error::Invalid {
+                path: String::from(path),
+                reason: format!("drawer pulse of {ms} ms ({rule})"),
+            },
+            retry: false,
+        })
+    };
+    check("options.drawer_on_ms", options.drawer_on_ms)?;
+    check("options.drawer_off_ms", options.drawer_off_ms)
 }
 
 /// Emits a cut, falling back to the mode the profile supports.
