@@ -349,6 +349,15 @@ fn star_rasters_rejects_a_truncated_block() {
 }
 
 #[test]
+fn star_rasters_skips_a_noop_header() {
+    let mut stream = Vec::new();
+    stream.extend([
+        0x1B, 0x1D, 0x58, 1, 1, 0, 8, 0, 3, 0, 0, 0, 0, 0x80, 0xF9, 0x00,
+    ]);
+    assert_eq!(star_rasters(&stream), vec![vec![0x00; 8]]);
+}
+
+#[test]
 #[should_panic(expected = "truncated")]
 fn star_rasters_rejects_a_truncated_header() {
     let stream = [0x1B, 0x1D, 0x53];
