@@ -1921,3 +1921,90 @@ fn a_non_monotonic_measurer_still_yields_a_line_that_fits() {
             <= 40
     );
 }
+
+#[test]
+fn a_narrow_shaped_clip_row_uses_the_first_cluster_as_min_content() {
+    let doc = Document::new(Node::Row(Container {
+        style: Style {
+            width: Some(Length::Chars(6)),
+            ..Default::default()
+        },
+        children: vec![
+            styled(
+                "مرحبا بالعالم",
+                Style {
+                    overflow: Some(Overflow::Clip),
+                    ..Default::default()
+                },
+            ),
+            styled(
+                "9",
+                Style {
+                    width: Some(Length::Chars(4)),
+                    flex_shrink: Some(0),
+                    ..Default::default()
+                },
+            ),
+        ],
+    }));
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].width, 24);
+    assert_eq!(laid.leaves[0].lines, ["مر"]);
+}
+
+#[test]
+fn a_narrow_shaped_ellipsis_row_uses_the_marker_as_min_content() {
+    let doc = Document::new(Node::Row(Container {
+        style: Style {
+            width: Some(Length::Chars(6)),
+            ..Default::default()
+        },
+        children: vec![
+            styled(
+                "مرحبا بالعالم",
+                Style {
+                    overflow: Some(Overflow::Ellipsis),
+                    ..Default::default()
+                },
+            ),
+            styled(
+                "9",
+                Style {
+                    width: Some(Length::Chars(5)),
+                    flex_shrink: Some(0),
+                    ..Default::default()
+                },
+            ),
+        ],
+    }));
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].width, 30);
+    assert_eq!(laid.leaves[0].lines, ["..."]);
+}
+
+#[test]
+fn a_shaped_ellipsis_with_trailing_spaces_trims_without_panicking() {
+    let doc = column_document(vec![styled(
+        "مرحبا    ",
+        Style {
+            width: Some(Length::Dots(85)),
+            overflow: Some(Overflow::Ellipsis),
+            ..Default::default()
+        },
+    )]);
+    let stub = StubMeasurer {
+        line_height: 26,
+        ..Default::default()
+    };
+    let laid = layout_with(&doc, &tm_t20iii(), &stub);
+    assert_eq!(laid.leaves[0].lines, ["مرحبا..."]);
+    assert!(laid.leaves[0].truncated);
+}

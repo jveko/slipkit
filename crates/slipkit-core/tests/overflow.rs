@@ -201,3 +201,57 @@ fn a_clip_box_past_the_grid_is_still_an_error() {
             .contains("a text box is wider than the print grid")
     );
 }
+
+#[test]
+fn text_exactly_at_its_box_is_not_truncated() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"text",
+        "content":"Kopi Senja","style":{"width":"10ch","overflow":"ellipsis"}}}"#,
+    )
+    .unwrap();
+    let laid = layout(&doc, &tm());
+    assert_eq!(laid.leaves[0].lines, ["Kopi Senja"]);
+    assert!(!laid.leaves[0].truncated);
+    let lowered =
+        slipkit_core::lower(&doc, &tm(), &slipkit_core::Options::default(), None).unwrap();
+    assert!(lowered.report.substitutions.is_empty());
+}
+
+#[test]
+fn an_ellipsis_box_past_the_grid_is_still_an_error() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"text","content":"abc",
+        "style":{"width":600,"overflow":"ellipsis"}}}"#,
+    )
+    .unwrap();
+    let error = slipkit_core::to_ops(&doc, &tm(), &slipkit_core::Options::default()).unwrap_err();
+    assert_eq!(error.path(), Some("root"));
+    assert!(
+        error
+            .to_string()
+            .contains("a text box is wider than the print grid")
+    );
+}
+
+#[test]
+fn a_full_width_clipped_box_prints() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"text",
+        "content":"Kopi","style":{"width":"42ch","overflow":"clip"}}}"#,
+    )
+    .unwrap();
+    slipkit_core::to_ops(&doc, &tm(), &slipkit_core::Options::default()).unwrap();
+}
+
+#[test]
+fn a_narrow_ellipsis_row_keeps_the_marker_as_min_content() {
+    let doc = Document::from_json(
+        r#"{"schema":1,"root":{"type":"row","style":{"width":"2ch"},"children":[
+        {"type":"text","content":"Kopi Senja","style":{"overflow":"ellipsis"}},
+        {"type":"text","content":"x","style":{"width":"1ch","flex_shrink":0}}]}}"#,
+    )
+    .unwrap();
+    let laid = layout(&doc, &tm());
+    assert_eq!(laid.leaves[0].width, 36);
+    assert_eq!(laid.leaves[0].lines, ["..."]);
+}
