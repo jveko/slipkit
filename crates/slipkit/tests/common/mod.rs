@@ -274,10 +274,19 @@ pub fn elided_hexdump_with_header(
             );
         };
         let start = search_from + found + header.len();
-        ranges.push((start, start + payload.len(), index));
+        ranges.push((start, start + payload.len(), *raster));
         search_from = start + payload.len();
     }
 
+    elided_hexdump_ranges(bytes, &ranges)
+}
+
+/// Formats a hex dump with each `(start, end, raster)` payload range replaced
+/// by one summary line.
+///
+/// The first line holds the SHA-256 of the whole stream. The dump is 16 bytes
+/// per line, lowercase and space separated.
+fn elided_hexdump_ranges(bytes: &[u8], ranges: &[(usize, usize, &Bitmap)]) -> String {
     let mut out = String::with_capacity(bytes.len() * 3);
     let _ = writeln!(out, "sha256: {}", hex(&sha256(bytes)));
 
@@ -286,7 +295,7 @@ pub fn elided_hexdump_with_header(
     let mut position = 0;
     let mut next = 0;
     while position < bytes.len() {
-        if let Some(&(start, end, index)) = ranges.get(next)
+        if let Some(&(start, end, raster)) = ranges.get(next)
             && position == start
         {
             if !line.is_empty() {
@@ -294,7 +303,6 @@ pub fn elided_hexdump_with_header(
                 line.clear();
                 line_bytes = 0;
             }
-            let raster = rasters[index];
             let _ = writeln!(
                 out,
                 "<raster {}x{}, {} bytes, sha256: {}>",
@@ -323,6 +331,146 @@ pub fn elided_hexdump_with_header(
         let _ = writeln!(out, "{line}");
     }
     out
+}
+
+/// The payload offsets and decompressed bytes of every Star raster image.
+///
+/// A Star raster starts with `1B 1D 53` (a nine-byte header and the packed
+/// rows) or `1B 1D 58` (a 13-byte header and a packed stream). The parser jumps
+/// from header to header with the length fields, so it never looks for a
+/// header inside a payload.
+///
+/// # Panics
+///
+/// Panics with `truncated` when a payload ends early and with `length` when a
+/// decompressed payload is not `x * y` bytes.
+fn star_ranges(bytes: &[u8]) -> Vec<(usize, usize, Vec<u8>)> {
+    const RAW: [u8; 3] = [0x1B, 0x1D, b'S'];
+    const COMPRESSED: [u8; 3] = [0x1B, 0x1D, b'X'];
+    let mut ranges = Vec::new();
+    let mut at = 0;
+    while at + 4 <= bytes.len() {
+        let header_len = if bytes[at..at + 3] == RAW {
+            9
+        } else if bytes[at..at + 3] == COMPRESSED {
+            13
+        } else {
+            at += 1;
+            continue;
+        };
+        let Some(header) = bytes.get(at..at + header_len) else {
+            panic!("truncated raster header at {at}");
+        };
+        let width = usize::from(u16::from_le_bytes([header[4], header[5]]));
+        let height = usize::from(u16::from_le_bytes([header[6], header[7]]));
+        let expected = width * height;
+        let start = at + header_len;
+        let (payload, consumed) = if header_len == 9 {
+            let Some(payload) = bytes.get(start..start + expected) else {
+                panic!("truncated raster payload at {start}");
+            };
+            (payload.to_vec(), expected)
+        } else {
+            let k = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
+            let Some(stream) = bytes.get(start..start + k) else {
+                panic!("truncated raster payload at {start}");
+            };
+            let (payload, consumed) = star_decompress(stream, expected);
+            assert_eq!(
+                consumed, k,
+                "decompressor consumed {consumed} bytes, header declares {k}"
+            );
+            (payload, consumed)
+        };
+        ranges.push((start, start + consumed, payload));
+        at = start + consumed;
+    }
+    ranges
+}
+
+/// Decompresses one Star compressed raster payload of `expected` bytes.
+///
+/// Returns the bytes and the length of the stream it consumed. A repeat header
+/// is `257 - run` and a literal header is `len - 1`.
+///
+/// # Panics
+///
+/// Panics with `truncated` when the stream ends inside a run and with `length`
+/// when the runs do not decode to exactly `expected` bytes.
+fn star_decompress(stream: &[u8], expected: usize) -> (Vec<u8>, usize) {
+    let mut out = Vec::with_capacity(expected);
+    let mut at = 0;
+    while out.len() < expected {
+        let Some(&header) = stream.get(at) else {
+            panic!("truncated raster payload at {at}");
+        };
+        at += 1;
+        match header as i8 {
+            0..=127 => {
+                let count = usize::from(header) + 1;
+                let Some(literals) = stream.get(at..at + count) else {
+                    panic!("truncated raster payload at {at}");
+                };
+                if out.len() + count > expected {
+                    panic!("raster payload length is not {expected} bytes");
+                }
+                out.extend_from_slice(literals);
+                at += count;
+            }
+            -127..=-1 => {
+                let count = (1 - i16::from(header as i8)) as usize;
+                let Some(&byte) = stream.get(at) else {
+                    panic!("truncated raster payload at {at}");
+                };
+                if out.len() + count > expected {
+                    panic!("raster payload length is not {expected} bytes");
+                }
+                out.extend(std::iter::repeat_n(byte, count));
+                at += 1;
+            }
+            -128 => {}
+        }
+    }
+    (out, at)
+}
+
+/// The decompressed payload of every Star raster image in `bytes`.
+///
+/// Both `ESC GS S` and `ESC GS X` are read.
+pub fn star_rasters(bytes: &[u8]) -> Vec<Vec<u8>> {
+    star_ranges(bytes)
+        .into_iter()
+        .map(|(_, _, payload)| payload)
+        .collect()
+}
+
+/// Formats a hex dump of a Star stream with every raster payload, raw or
+/// compressed, replaced by one summary line.
+///
+/// # Panics
+///
+/// Panics when the payloads and `rasters` do not line up.
+pub fn star_hexdump(bytes: &[u8], rasters: &[&Bitmap]) -> String {
+    let ranges = star_ranges(bytes);
+    assert_eq!(
+        ranges.len(),
+        rasters.len(),
+        "expected {} rasters",
+        rasters.len()
+    );
+    let ranges = ranges
+        .iter()
+        .zip(rasters)
+        .map(|((start, end, payload), raster)| {
+            assert_eq!(
+                payload.as_slice(),
+                raster.data(),
+                "a raster payload does not match its bitmap"
+            );
+            (*start, *end, *raster)
+        })
+        .collect::<Vec<_>>();
+    elided_hexdump_ranges(bytes, &ranges)
 }
 
 /// Formats a hex dump of an ESC/POS stream with every raster payload replaced

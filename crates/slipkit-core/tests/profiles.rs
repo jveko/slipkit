@@ -216,9 +216,10 @@ fn star_profiles_are_starprnt() {
         max_magnification,
         max_qr_version,
         tear_bar,
+        raster_compressed,
     ) in [
         (
-            "TSP100IV", 576, 72.0, 48, 64, false, true, true, 6, 40, false,
+            "TSP100IV", 576, 72.0, 48, 64, false, true, true, 6, 40, false, false,
         ),
         (
             "mC-Print3",
@@ -232,13 +233,16 @@ fn star_profiles_are_starprnt() {
             6,
             40,
             false,
-        ),
-        ("mPOP", 384, 48.0, 32, 42, true, true, true, 6, 40, false),
-        (
-            "SM-L200", 384, 48.0, 32, 42, false, false, false, 3, 9, true,
+            false,
         ),
         (
-            "SM-L300", 576, 72.0, 48, 64, false, false, false, 6, 40, true,
+            "mPOP", 384, 48.0, 32, 42, true, true, true, 6, 40, false, false,
+        ),
+        (
+            "SM-L200", 384, 48.0, 32, 42, false, false, false, 3, 9, true, true,
+        ),
+        (
+            "SM-L300", 576, 72.0, 48, 64, false, false, false, 6, 40, true, true,
         ),
         (
             "mC-Print2",
@@ -251,6 +255,7 @@ fn star_profiles_are_starprnt() {
             true,
             6,
             40,
+            false,
             false,
         ),
         (
@@ -265,6 +270,7 @@ fn star_profiles_are_starprnt() {
             6,
             40,
             false,
+            false,
         ),
         (
             "mC-Print3-58",
@@ -278,9 +284,10 @@ fn star_profiles_are_starprnt() {
             6,
             40,
             false,
+            false,
         ),
         (
-            "BSC10II", 576, 72.0, 48, 64, false, true, true, 6, 40, false,
+            "BSC10II", 576, 72.0, 48, 64, false, true, true, 6, 40, false, false,
         ),
     ] {
         let profile = profile::by_id(id).unwrap();
@@ -319,6 +326,7 @@ fn star_profiles_are_starprnt() {
             pulse_standard,
             max_magnification,
             max_qr_version,
+            raster_compressed,
             ..Capabilities::default()
         };
         assert_eq!(profile.caps, expected, "{id}");

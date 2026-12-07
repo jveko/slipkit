@@ -14,6 +14,7 @@ mod common;
 
 use common::{
     crop_rows, elided_hexdump, elided_hexdump_with_header, fallback_painter, ops_summary, rasters,
+    star_hexdump,
 };
 use slipkit::{Document, Painter, Profile, RenderMode, encode_with, profile};
 use slipkit_core::protocol::{Bitmap, escpos};
@@ -246,6 +247,6 @@ fn star_sm_l200_fallback_golden() {
     insta::assert_snapshot!("star_sm_l200_fallback_ops", ops_summary(&ops));
     insta::assert_snapshot!(
         "star_sm_l200_fallback_bytes",
-        elided_hexdump_with_header(&bytes, &rasters(&ops), star_header)
+        star_hexdump(&bytes, &rasters(&ops))
     );
 }

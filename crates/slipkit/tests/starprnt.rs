@@ -42,6 +42,23 @@ fn cjk_falls_back_to_raster_on_a_star_profile() {
 }
 
 #[test]
+fn sm_l200_prints_compressed_raster() {
+    let profile = profile::by_id("SM-L200").unwrap();
+    let document = document(r#"{"schema":1,"root":{"type":"text","content":"漢字"}}"#);
+    let bytes = encode_with(
+        &document,
+        &profile,
+        RenderMode::Auto,
+        &common::fallback_painter(),
+    )
+    .unwrap();
+    assert!(
+        contains(&bytes, &[0x1B, 0x1D, 0x58]),
+        "the band uses ESC GS X"
+    );
+}
+
+#[test]
 fn a_star_document_with_native_codes_encodes() {
     let profile = profile::by_id("TSP100IV").unwrap();
     let document = document(

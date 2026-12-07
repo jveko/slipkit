@@ -313,38 +313,65 @@ fn tsp100iv() -> Profile {
     profile::by_id("TSP100IV").unwrap()
 }
 
+fn sm_l300() -> Profile {
+    profile::by_id("SM-L300").unwrap()
+}
+
 /// Returns the payload of every Star raster image in `bytes`.
 ///
-/// A Star raster starts with `1B 1D 53 01`, then a byte width and a row count
-/// as little-endian `u16` values, then one page byte. The parser jumps from
-/// header to header with the length fields, so it never looks for a header
-/// inside a payload.
+/// It reads both raster forms: `ESC GS S` with the packed rows after a
+/// nine-byte header, and `ESC GS X` with a compressed stream after a 13-byte
+/// header. The compressed stream is decompressed before it is returned.
+///
+/// The parser jumps from header to header with the length fields, so it never
+/// looks for a header inside a payload.
 fn star_rasters(bytes: &[u8]) -> Vec<Vec<u8>> {
-    const HEADER: [u8; 4] = [0x1B, 0x1D, b'S', 1];
-    let mut payloads = Vec::new();
-    let mut at = 0;
-    while at + 9 <= bytes.len() {
-        if bytes[at..at + 4] != HEADER {
-            at += 1;
-            continue;
-        }
-        let width = usize::from(u16::from_le_bytes([bytes[at + 4], bytes[at + 5]]));
-        let height = usize::from(u16::from_le_bytes([bytes[at + 6], bytes[at + 7]]));
-        let size = width * height;
-        let start = at + 9;
-        let Some(payload) = bytes.get(start..start + size) else {
-            break;
-        };
-        payloads.push(payload.to_vec());
-        at = start + size;
-    }
-    payloads
+    common::star_rasters(bytes)
+}
+
+#[test]
+fn star_rasters_reads_both_forms() {
+    let mut stream = Vec::new();
+    stream.extend([0x1B, 0x1D, 0x53, 1, 1, 0, 8, 0, 0]);
+    stream.extend([0xAA; 8]);
+    stream.extend([0x1B, 0x1D, 0x58, 1, 1, 0, 8, 0, 2, 0, 0, 0, 0, 0xF9, 0x00]);
+    let payloads = star_rasters(&stream);
+    assert_eq!(payloads.len(), 2);
+    assert_eq!(payloads[0], vec![0xAA; 8]);
+    assert_eq!(payloads[1], vec![0x00; 8]);
+}
+
+#[test]
+#[should_panic(expected = "truncated")]
+fn star_rasters_rejects_a_truncated_block() {
+    let stream = [0x1B, 0x1D, 0x58, 1, 1, 0, 8, 0, 1, 0, 0, 0, 0, 0xF1];
+    let _ = star_rasters(&stream);
+}
+
+#[test]
+#[should_panic(expected = "length")]
+fn star_rasters_rejects_a_length_mismatch() {
+    let stream = [0x1B, 0x1D, 0x58, 1, 1, 0, 8, 0, 2, 0, 0, 0, 0, 0xF1, 0x00];
+    let _ = star_rasters(&stream);
+}
+
+#[test]
+#[should_panic(expected = "decompressor consumed")]
+fn star_rasters_rejects_a_declared_length_past_the_stream() {
+    let mut stream = Vec::new();
+    stream.extend([0x1B, 0x1D, 0x58, 1, 1, 0, 1, 0, 4, 0, 0, 0, 0]);
+    stream.extend([0x00, 0xAB, 0x00, 0xCD]);
+    let _ = star_rasters(&stream);
 }
 
 /// Asserts that the Star and ESC/POS raster payloads match for every document.
 ///
 /// Both brands rasterize to the same bitmap, so the payloads agree byte for
 /// byte. A document that fails to draw fails on both with the same reason.
+///
+/// The comparison runs on TSP100IV, which emits raw raster blocks, and on
+/// SM-L300, whose blocks compress when the compressed form is smaller, so the
+/// decompressed stream is compared too.
 ///
 /// The feed difference is framing, not payload: Star `FeedLines` is `n * 32`
 /// dots and the Star cut feed is firmware-defined, against about `n * 34` on
@@ -353,59 +380,72 @@ fn star_rasters(bytes: &[u8]) -> Vec<Vec<u8>> {
 fn raster_payloads_match_between_star_and_escpos() {
     let painter = fallback_painter();
     let epson = profile::by_id("generic-80mm").unwrap();
-    let star = tsp100iv();
+    let stars = [tsp100iv(), sm_l300()];
     let mut failures = 0;
 
-    for json in documents() {
-        let document = document(&json);
-        let epson_outcome = encoded(&document, &epson, RenderMode::Raster, &painter);
-        let star_outcome = encoded(&document, &star, RenderMode::Raster, &painter);
-        match (epson_outcome, star_outcome) {
-            (Ok(epson_bytes), Ok(star_bytes)) => {
-                let epson_ops = escpos::decode(&epson_bytes, &epson);
-                let epson_payloads: Vec<&[u8]> = rasters(&epson_ops)
-                    .iter()
-                    .map(|bitmap| bitmap.data())
-                    .collect();
-                let star_payloads = star_rasters(&star_bytes);
-                assert_eq!(
-                    epson_payloads.len(),
-                    star_payloads.len(),
-                    "the raster counts differ on {json}"
-                );
-                assert!(
-                    !star_payloads.is_empty(),
-                    "the document prints raster images: {json}"
-                );
-                for (index, (epson_payload, star_payload)) in
-                    epson_payloads.iter().zip(&star_payloads).enumerate()
-                {
+    for star in &stars {
+        for json in documents() {
+            let document = document(&json);
+            let epson_outcome = encoded(&document, &epson, RenderMode::Raster, &painter);
+            let star_outcome = encoded(&document, star, RenderMode::Raster, &painter);
+            match (epson_outcome, star_outcome) {
+                (Ok(epson_bytes), Ok(star_bytes)) => {
+                    let epson_ops = escpos::decode(&epson_bytes, &epson);
+                    let epson_payloads: Vec<&[u8]> = rasters(&epson_ops)
+                        .iter()
+                        .map(|bitmap| bitmap.data())
+                        .collect();
+                    let star_payloads = star_rasters(&star_bytes);
                     assert_eq!(
-                        *epson_payload,
-                        star_payload.as_slice(),
-                        "raster {index} payloads differ on {json}"
+                        epson_payloads.len(),
+                        star_payloads.len(),
+                        "the raster counts differ on {json} on {}",
+                        star.id
+                    );
+                    assert!(
+                        !star_payloads.is_empty(),
+                        "the document prints raster images: {json} on {}",
+                        star.id
+                    );
+                    for (index, (epson_payload, star_payload)) in
+                        epson_payloads.iter().zip(&star_payloads).enumerate()
+                    {
+                        assert_eq!(
+                            *epson_payload,
+                            star_payload.as_slice(),
+                            "raster {index} payloads differ on {json} on {}",
+                            star.id
+                        );
+                    }
+                }
+                (Err(epson_reason), Err(star_reason)) => {
+                    failures += 1;
+                    assert_eq!(
+                        epson_reason, star_reason,
+                        "the reasons differ on {json} on {}",
+                        star.id
                     );
                 }
-            }
-            (Err(epson_reason), Err(star_reason)) => {
-                failures += 1;
-                assert_eq!(epson_reason, star_reason, "the reasons differ on {json}");
-            }
-            (epson_outcome, star_outcome) => {
-                let describe = |outcome: &Result<Vec<u8>, String>| match outcome {
-                    Ok(_) => String::from("ok"),
-                    Err(reason) => reason.clone(),
-                };
-                panic!(
-                    "{} and {} disagree on {json}: epson {}, star {}",
-                    epson.id,
-                    star.id,
-                    describe(&epson_outcome),
-                    describe(&star_outcome)
-                )
+                (epson_outcome, star_outcome) => {
+                    let describe = |outcome: &Result<Vec<u8>, String>| match outcome {
+                        Ok(_) => String::from("ok"),
+                        Err(reason) => reason.clone(),
+                    };
+                    panic!(
+                        "{} and {} disagree on {json}: epson {}, star {}",
+                        epson.id,
+                        star.id,
+                        describe(&epson_outcome),
+                        describe(&star_outcome)
+                    )
+                }
             }
         }
     }
 
-    assert_eq!(failures, 2, "the table holds two failing documents");
+    assert_eq!(
+        failures,
+        2 * stars.len(),
+        "the table holds two failing documents per profile"
+    );
 }
