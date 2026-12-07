@@ -23,6 +23,7 @@ slipkit-render = { workspace = true, optional = true, default-features = false }
 slipkit-core = { workspace = true, features = ["std", "builtin-profiles"] }
 image.workspace = true
 insta.workspace = true
+proptest = "1.12"
 
 [lints]
 workspace = true

@@ -12,7 +12,39 @@ use slipkit_core::protocol::Bitmap;
 use slipkit_core::protocol::Op;
 
 pub mod advance;
+pub mod docgen;
 pub mod star_walker;
+
+/// The number of proptest cases to run.
+///
+/// Reads `SLIPKIT_PROP_CASES` when it is set and uses `default` otherwise. Use
+/// the variable to raise the counts; a value below a test's coverage needs may
+/// fail that test.
+///
+/// # Panics
+///
+/// Panics when `SLIPKIT_PROP_CASES` is not a positive integer.
+pub fn cases(default: u32) -> u32 {
+    std::env::var("SLIPKIT_PROP_CASES")
+        .ok()
+        .map_or(default, |value| parse_cases(&value))
+}
+
+/// Parses one `SLIPKIT_PROP_CASES` value.
+///
+/// # Panics
+///
+/// Panics when the value is not a positive integer.
+fn parse_cases(value: &str) -> u32 {
+    let count: u32 = value
+        .parse()
+        .unwrap_or_else(|_| panic!("SLIPKIT_PROP_CASES must be a positive integer, got {value:?}"));
+    assert!(
+        count > 0,
+        "SLIPKIT_PROP_CASES must be a positive integer, got 0"
+    );
+    count
+}
 
 /// The Arabic subset checked in by `slipkit-render`.
 pub fn naskh_data() -> Vec<u8> {
@@ -503,7 +535,24 @@ pub fn elided_hexdump(bytes: &[u8], rasters: &[&Bitmap]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::sha256;
+    use super::{parse_cases, sha256};
+
+    #[test]
+    fn cases_reads_a_positive_integer() {
+        assert_eq!(parse_cases("7"), 7);
+    }
+
+    #[test]
+    #[should_panic(expected = "SLIPKIT_PROP_CASES must be a positive integer")]
+    fn cases_rejects_text() {
+        parse_cases("many");
+    }
+
+    #[test]
+    #[should_panic(expected = "SLIPKIT_PROP_CASES must be a positive integer")]
+    fn cases_rejects_zero() {
+        parse_cases("0");
+    }
 
     fn hex(bytes: [u8; 32]) -> String {
         bytes.iter().map(|byte| format!("{byte:02x}")).collect()
