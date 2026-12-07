@@ -17,6 +17,10 @@
 //! whatever the brand. `RenderMode::Native` prints every band with the native
 //! commands and reports a band that needs drawing as an error.
 //!
+//! [`Encoder`] holds a profile, [`Options`] and an optional painter, and its
+//! `encode` and `preview` use them together. A preview follows the configured
+//! mode, and the same painter decides the printer bytes and the drawing.
+//!
 //! # Features
 //!
 //! Enabled by default: `builtin-profiles`, `preview`, `bundled-font`.
@@ -63,7 +67,8 @@
 //! ```
 
 pub use slipkit_core::{
-    Document, Error, MAX_DEPTH, Node, Options, Profile, RenderMode, SCHEMA_VERSION, model, profile,
+    Document, Error, MAX_DEPTH, Node, Options, Profile, RasterBand, RenderMode, Report,
+    SCHEMA_VERSION, Substitution, SubstitutionKind, model, profile,
 };
 
 #[cfg(feature = "raster")]
@@ -355,6 +360,323 @@ pub fn preview_with(
         path: None,
         reason: error.to_string(),
     })
+}
+
+/// An encoder that keeps a profile, options and an optional painter together.
+///
+/// [`Encoder::new`] selects the profile and starts with the default
+/// [`Options`] and no painter. [`Encoder::options`], [`Encoder::mode`] and
+/// [`Encoder::painter`] replace each part, and [`Encoder::encode`] and
+/// [`Encoder::preview`] use the result. One encoder therefore gives the bytes
+/// and the preview of a document from the same configuration, and one painter
+/// decides both.
+///
+/// Without a caller painter the bundled font is used, as in [`encode`]. In
+/// [`RenderMode::Raster`] the bundled painter is created before lowering, so a
+/// font that cannot be loaded is reported as [`Error::Render`] even for a
+/// document that would print natively.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(all(feature = "raster", feature = "builtin-profiles", feature = "bundled-font"))]
+/// # {
+/// let document = slipkit::Document::from_json(
+///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+/// )?;
+/// let profile = slipkit::profile::by_id("TM-T88V")?;
+/// let output = slipkit::Encoder::new(&profile).encode(&document)?;
+/// assert!(output.bytes.starts_with(b"\x1B@"));
+/// assert!(output.report.raster_bands.is_empty());
+/// # }
+/// # Ok::<(), slipkit::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct Encoder<'a> {
+    profile: &'a Profile,
+    options: Options,
+    #[cfg(feature = "raster")]
+    painter: Option<&'a Painter>,
+}
+
+impl<'a> Encoder<'a> {
+    /// Creates an encoder for `profile` with the default options and no
+    /// painter.
+    ///
+    /// The options select [`RenderMode::Auto`]. Without a painter the bundled
+    /// font draws the bands the profile cannot print natively.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "builtin-profiles")]
+    /// # {
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let encoder = slipkit::Encoder::new(&profile);
+    /// let _ = encoder.options(slipkit::Options::default());
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    pub fn new(profile: &'a Profile) -> Self {
+        Self {
+            profile,
+            options: Options::default(),
+            #[cfg(feature = "raster")]
+            painter: None,
+        }
+    }
+
+    /// Uses `options` instead of the defaults.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "builtin-profiles")]
+    /// # {
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let options = slipkit::Options::from_json(r#"{"mode":"native"}"#)?;
+    /// let encoder = slipkit::Encoder::new(&profile).options(options);
+    /// let _ = encoder.mode(slipkit::RenderMode::Auto);
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    #[must_use]
+    pub fn options(mut self, options: Options) -> Self {
+        self.options = options;
+        self
+    }
+
+    /// Sets the render mode and keeps the other options.
+    ///
+    /// This sets [`Options::mode`] on the options the encoder holds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "builtin-profiles")]
+    /// # {
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let encoder = slipkit::Encoder::new(&profile).mode(slipkit::RenderMode::Native);
+    /// let _ = encoder.options(slipkit::Options::default());
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    #[must_use]
+    pub fn mode(mut self, mode: RenderMode) -> Self {
+        self.options.mode = mode;
+        self
+    }
+
+    /// Draws with `painter` instead of the bundled font.
+    ///
+    /// The painter measures shaped text and draws every band the native
+    /// command set cannot reproduce, so it decides which characters the output
+    /// can hold. [`Encoder::preview`] draws with the same painter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(all(feature = "raster", feature = "builtin-profiles", feature = "bundled-font"))]
+    /// # {
+    /// let painter = slipkit::Painter::new().expect("the bundled font loads");
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let encoder = slipkit::Encoder::new(&profile).painter(&painter);
+    /// let _ = encoder.mode(slipkit::RenderMode::Auto);
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    #[cfg(feature = "raster")]
+    #[must_use]
+    pub fn painter(mut self, painter: &'a Painter) -> Self {
+        self.painter = Some(painter);
+        self
+    }
+
+    /// Encodes a document as printer bytes and reports what lowering did.
+    ///
+    /// The document prints natively where the profile's command set
+    /// reproduces it. A band it cannot reproduce is drawn by the painter and
+    /// printed as a raster image. [`Output::report`] lists those bands and the
+    /// substitutions lowering made.
+    ///
+    /// In [`RenderMode::Raster`] every content band is drawn with neutral
+    /// 12x24 cells built from the paper width and dpi only, so equal media
+    /// give equal output whatever the brand. In [`RenderMode::Native`] every
+    /// band must print with the profile's own commands.
+    ///
+    /// # Errors
+    ///
+    /// Returns the validation and lowering errors of applying the document to
+    /// the profile, plus:
+    ///
+    /// - [`Error::Invalid`] when the painter cannot draw part of the document:
+    ///   a missing glyph, a shaped line wider than its box, shaped ink outside
+    ///   the box, or an image or symbol the painter rejects;
+    /// - [`Error::Render`] when it cannot draw at all, for example because the
+    ///   page is too tall or wide to draw or the bundled font cannot be
+    ///   loaded;
+    /// - [`Error::Unsupported`] when the profile has no raster graphics and a
+    ///   band must be drawn, the printer dpi does not fit the motion-unit
+    ///   command, a text line is wider than the grid, a code box is narrower
+    ///   than its symbol, an operation needs a capability the profile does not
+    ///   report, a value does not fit its command, the text has no mapping in
+    ///   the profile's code page, or a StarPRNT profile does not use 203 dpi.
+    ///
+    /// Without the `raster` feature, a band that needs drawing returns
+    /// [`Error::Unsupported`] naming that node, whatever the profile's
+    /// capabilities.
+    ///
+    /// An error about a node names the node in [`Error::path()`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(all(feature = "raster", feature = "builtin-profiles", feature = "bundled-font"))]
+    /// # {
+    /// let document = slipkit::Document::from_json(
+    ///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+    /// )?;
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let output = slipkit::Encoder::new(&profile)
+    ///     .mode(slipkit::RenderMode::Native)
+    ///     .encode(&document)?;
+    /// assert!(output.bytes.starts_with(b"\x1B@"));
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    pub fn encode(&self, document: &Document) -> Result<Output, Error> {
+        let lowered = self.lower(document)?;
+        let bytes = slipkit_core::protocol::encode(&lowered.ops, self.profile)?;
+        Ok(Output {
+            bytes,
+            report: lowered.report,
+        })
+    }
+
+    /// Lowers the document with this encoder's painter.
+    #[cfg(feature = "raster")]
+    fn lower(&self, document: &Document) -> Result<slipkit_core::Lowered, Error> {
+        match self.painter {
+            Some(painter) => slipkit_core::lower(
+                document,
+                self.profile,
+                &self.options,
+                Some(&slipkit_render::Rasterizer::new(painter)),
+            ),
+            None if self.options.mode == RenderMode::Raster => with_default_painter(|painter| {
+                slipkit_core::lower(
+                    document,
+                    self.profile,
+                    &self.options,
+                    Some(&slipkit_render::Rasterizer::new(painter)),
+                )
+            })
+            .map_err(|reason| Error::Render { path: None, reason })?,
+            None => slipkit_core::lower(
+                document,
+                self.profile,
+                &self.options,
+                Some(&DefaultRasterizer),
+            ),
+        }
+    }
+
+    /// Lowers the document without a rasterizer.
+    #[cfg(not(feature = "raster"))]
+    fn lower(&self, document: &Document) -> Result<slipkit_core::Lowered, Error> {
+        slipkit_core::lower(document, self.profile, &self.options, None)
+    }
+
+    /// Draws a document as a PNG preview with this encoder's configuration.
+    ///
+    /// The document is encoded by [`Encoder::encode`], the printer bytes are
+    /// decoded back into operations, and the operations are drawn into a
+    /// one-bit PNG. The configured mode decides the bytes and the painter
+    /// decides both steps. Paper is white and printed dots are black. Nothing
+    /// is sent to a printer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Encoder::encode`] when the document cannot be
+    /// printed, [`Error::Unsupported`] when the profile is not ESC/POS,
+    /// because the preview needs an ESC/POS profile, and [`Error::Render`]
+    /// when the operations cannot be drawn, for example because the page is
+    /// too tall for a bitmap.
+    ///
+    /// An error about a node names the node in [`Error::path()`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(all(
+    /// #     feature = "raster",
+    /// #     feature = "preview",
+    /// #     feature = "builtin-profiles",
+    /// #     feature = "bundled-font"
+    /// # ))]
+    /// # {
+    /// let document = slipkit::Document::from_json(
+    ///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+    /// )?;
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let png = slipkit::Encoder::new(&profile).preview(&document)?;
+    /// assert_eq!(&png[..4], b"\x89PNG");
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    #[cfg(feature = "preview")]
+    pub fn preview(&self, document: &Document) -> Result<Vec<u8>, Error> {
+        let bytes = self.encode(document)?.bytes;
+        if self.profile.protocol != slipkit_core::profile::Protocol::EscPos {
+            return Err(Error::Unsupported {
+                path: None,
+                reason: String::from("preview needs an ESC/POS profile"),
+            });
+        }
+        let ops = slipkit_core::protocol::escpos::decode(&bytes, self.profile);
+        match self.painter {
+            Some(painter) => slipkit_render::render_png_with(painter, &ops, self.profile),
+            None => with_default_painter(|painter| {
+                slipkit_render::render_png_with(painter, &ops, self.profile)
+            })
+            .map_err(|reason| Error::Render { path: None, reason })?,
+        }
+        .map_err(|error| Error::Render {
+            path: None,
+            reason: error.to_string(),
+        })
+    }
+}
+
+/// The printer bytes of a document and a report of how they were made.
+///
+/// [`Encoder::encode`] returns this. The bytes print the document on the
+/// encoder's profile. The report lists the bands printed as raster images and
+/// the substitutions lowering made, so a caller can explain an output that
+/// differs from the document.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(all(feature = "raster", feature = "builtin-profiles", feature = "bundled-font"))]
+/// # {
+/// let document = slipkit::Document::from_json(
+///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+/// )?;
+/// let profile = slipkit::profile::by_id("TM-T88V")?;
+/// let slipkit::Output { bytes, report, .. } = slipkit::Encoder::new(&profile).encode(&document)?;
+/// assert!(bytes.starts_with(b"\x1B@"));
+/// assert!(report.raster_bands.is_empty());
+/// # }
+/// # Ok::<(), slipkit::Error>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Output {
+    /// The printer bytes.
+    pub bytes: Vec<u8>,
+    /// What lowering changed to print the document.
+    pub report: Report,
 }
 
 /// Draws fallback bands with the thread's bundled-font painter.
