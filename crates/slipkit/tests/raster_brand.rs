@@ -349,6 +349,13 @@ fn star_rasters_rejects_a_truncated_block() {
 }
 
 #[test]
+fn star_rasters_reads_a_literal_run_that_fills_the_image() {
+    let mut stream = Vec::new();
+    stream.extend([0x1B, 0x1D, 0x58, 1, 1, 0, 1, 0, 2, 0, 0, 0, 0, 0x00, 0xAB]);
+    assert_eq!(star_rasters(&stream), vec![vec![0xAB]]);
+}
+
+#[test]
 fn star_rasters_skips_a_noop_header() {
     let mut stream = Vec::new();
     stream.extend([
