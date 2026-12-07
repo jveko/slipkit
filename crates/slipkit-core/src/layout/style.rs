@@ -11,9 +11,7 @@ use taffy::{Rect as TaffyRect, Size as TaffySize};
 
 use super::TextStyle;
 use crate::Profile;
-use crate::model::{
-    AlignItems, Barcode, BarcodeKind, Ecc, Font, Hri, Justify, Length, Node, Style,
-};
+use crate::model::{AlignItems, Barcode, Ecc, Font, Hri, Justify, Length, Node, Style};
 
 /// Returns the native grid width for a profile, in dots.
 ///
@@ -188,33 +186,18 @@ pub(super) fn taffy_style(
     if let Node::Barcode(barcode) = node {
         mapped.size.width = match barcode.style.width {
             Some(width) => dimension(width, &style, profile),
-            None => Dimension::length(f32::from(barcode_width(barcode.kind, &barcode.data))),
+            None => Dimension::length(f32::from(crate::barcode::barcode_width(
+                barcode.kind,
+                &barcode.data,
+                3,
+                profile,
+            ))),
         };
         mapped.size.height = Dimension::length(f32::from(barcode_height(barcode, profile)));
         mapped.flex_shrink = barcode.style.flex_shrink.map(f32::from).unwrap_or(0.0);
     }
 
     mapped
-}
-
-/// Estimates the symbol width of a barcode in dots.
-pub(crate) fn barcode_width(kind: BarcodeKind, data: &str) -> u16 {
-    let chars = u32::try_from(data.chars().count()).unwrap_or(u32::MAX);
-    let modules = match kind {
-        BarcodeKind::Upca | BarcodeKind::Ean13 => 95,
-        BarcodeKind::Ean8 => 67,
-        BarcodeKind::Code39 => chars.saturating_add(2).saturating_mul(16).saturating_sub(1),
-        BarcodeKind::Itf => chars
-            .saturating_add(1)
-            .saturating_div(2)
-            .saturating_mul(18)
-            .saturating_add(9),
-        BarcodeKind::Code128 => chars
-            .saturating_add(2)
-            .saturating_mul(11)
-            .saturating_add(13),
-    };
-    modules.saturating_mul(3).min(u32::from(u16::MAX)) as u16
 }
 
 /// Returns the side length of a square QR symbol in dots.

@@ -20,8 +20,12 @@
 //! - Text still pending when the operation list ends is dropped.
 //! - A line feeds at least the tallest character height, so taller characters
 //!   keep their full height, and mixed sizes on one line share a baseline.
-//! - A foreign Code 128 stream that switches sets with `{A` or `{C` draws the
-//!   switch as literal set B data.
+//! - A Code 128 symbol draws in set C for a non-empty, even, all-digit
+//!   payload and in set B otherwise. The decoder expands a leading `{C` back
+//!   to digits; a foreign `{B` payload of even digits is drawn in set C, so it
+//!   is narrower than the printer's set B.
+//! - A foreign Code 128 stream that switches sets with `{A` draws the switch as
+//!   literal set B data.
 //! - An overlong foreign text line is clipped at the page edge. A printer
 //!   wraps it.
 

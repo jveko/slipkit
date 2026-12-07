@@ -458,7 +458,7 @@ fn image_needs_raster_output() {
 fn barcode_wider_than_the_grid_is_unsupported() {
     assert_eq!(
         unsupported_message(
-            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"12345678901234567890"}}"#
+            r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABCDEFGHIJKLMNOPQRST"}}"#
         ),
         "a code is not left-, centered or right-aligned on the print grid"
     );

@@ -903,7 +903,7 @@ fn emit_code_band(
         Node::Barcode(barcode) => {
             crate::raster::check_symbol(
                 placed.width,
-                crate::layout::barcode_width(barcode.kind, &barcode.data),
+                crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
                 "a barcode",
             )
             .map_err(NativeError::Fatal)?;

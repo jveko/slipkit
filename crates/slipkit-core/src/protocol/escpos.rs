@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 use super::{Bitmap, Op};
 use crate::Error;
+use crate::barcode::{Code128Set, code128_set};
 use crate::codepage;
 use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 use crate::profile::Profile;
@@ -61,6 +62,9 @@ pub(crate) fn hri_byte(hri: Hri) -> u8 {
 
 /// Code 128 data starts with a code set selector. A literal `{` is doubled.
 pub(crate) const CODE128_SET_B: &[u8] = b"{B";
+
+/// Code 128 set C data starts with this selector and then one byte per pair.
+pub(crate) const CODE128_SET_C: &[u8] = b"{C";
 
 /// Serializes operations to ESC/POS bytes for `profile`.
 ///
@@ -252,11 +256,21 @@ fn barcode(
     }
     let mut payload = Vec::with_capacity(data.len() + 2);
     if kind == BarcodeKind::Code128 {
-        payload.extend(CODE128_SET_B);
-        for byte in data.bytes() {
-            payload.push(byte);
-            if byte == b'{' {
-                payload.push(b'{');
+        match code128_set(data) {
+            Code128Set::C => {
+                payload.extend(CODE128_SET_C);
+                for pair in data.as_bytes().as_chunks::<2>().0 {
+                    payload.push((pair[0] - b'0') * 10 + (pair[1] - b'0'));
+                }
+            }
+            Code128Set::B => {
+                payload.extend(CODE128_SET_B);
+                for byte in data.bytes() {
+                    payload.push(byte);
+                    if byte == b'{' {
+                        payload.push(b'{');
+                    }
+                }
             }
         }
     } else {
@@ -629,18 +643,30 @@ impl<'a> Decoder<'a> {
             return self.unknown(self.bytes.len() - self.at);
         };
         let mut data = String::new();
-        let mut bytes = payload;
         if kind == BarcodeKind::Code128 {
-            bytes = bytes.strip_prefix(CODE128_SET_B).unwrap_or(bytes);
-            let mut iter = bytes.iter().copied().peekable();
-            while let Some(byte) = iter.next() {
-                if byte == b'{' && iter.peek() == Some(&b'{') {
-                    iter.next();
+            if let Some(rest) = payload.strip_prefix(CODE128_SET_C) {
+                let mut raw = false;
+                for &byte in rest {
+                    if raw || byte > 99 {
+                        raw = true;
+                        data.push(char::from(byte));
+                    } else {
+                        data.push(char::from(b'0' + byte / 10));
+                        data.push(char::from(b'0' + byte % 10));
+                    }
                 }
-                data.push(char::from(byte));
+            } else {
+                let bytes = payload.strip_prefix(CODE128_SET_B).unwrap_or(payload);
+                let mut iter = bytes.iter().copied().peekable();
+                while let Some(byte) = iter.next() {
+                    if byte == b'{' && iter.peek() == Some(&b'{') {
+                        iter.next();
+                    }
+                    data.push(char::from(byte));
+                }
             }
         } else {
-            data.extend(bytes.iter().copied().map(char::from));
+            data.extend(payload.iter().copied().map(char::from));
         }
         let op = Op::Barcode {
             kind,
@@ -761,6 +787,22 @@ mod tests {
             0x1D, 0x68, 80, 0x1D, 0x48, 2, 0x1D, 0x6B, 73, 6, b'{', b'B', b'A', b'{', b'{', b'1',
         ];
         assert_eq!(bytes(&ops), expected);
+    }
+
+    #[test]
+    fn code128_uses_set_c_pairs() {
+        let expected = [
+            0x1D, 0x68, 80, 0x1D, 0x48, 2, 0x1D, 0x6B, 73, 5, b'{', b'C', 12, 34, 56,
+        ];
+        assert_eq!(
+            bytes(&[Op::Barcode {
+                kind: BarcodeKind::Code128,
+                data: "123456".into(),
+                height: 80,
+                hri: Hri::Below,
+            }]),
+            expected
+        );
     }
 
     #[test]

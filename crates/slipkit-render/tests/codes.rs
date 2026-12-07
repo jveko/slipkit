@@ -150,7 +150,7 @@ fn every_symbology_scans_back() {
         let (bitmap, size) = barcode_bitmap(&painter, kind, data, Hri::None).unwrap();
         assert_eq!(size.height, 80);
         if data == "12345678" {
-            assert_eq!(size.width, 369);
+            assert_eq!(size.width, 237);
         }
         assert_eq!(
             scan_bitmap(&bitmap, &[barcode_format(kind)]).unwrap(),
@@ -176,7 +176,7 @@ fn drawn_width_equals_the_layout_box() {
         let (_, size) = barcode_bitmap(&painter, kind, data, Hri::None).unwrap();
         assert_eq!(size.width, layout_width(kind, data), "{kind:?} {data}");
         if data == "12345678" {
-            assert_eq!(size.width / 3, 123);
+            assert_eq!(size.width / 3, 79);
         }
     }
 }

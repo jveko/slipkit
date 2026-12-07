@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use super::escpos::align_byte;
 use super::{Bitmap, Op};
 use crate::Error;
+use crate::barcode::{Code128Set, code128_set};
 use crate::codepage;
 use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri};
 use crate::profile::Profile;
@@ -328,11 +329,19 @@ fn barcode(
     // limit. Star has no byte limit, but documents keep the same budget so
     // they stay portable.
     if kind == BarcodeKind::Code128 {
-        out.extend(*b"%7");
-        for byte in data.bytes() {
-            out.push(byte);
-            if byte == b'%' {
-                out.push(b'0');
+        match code128_set(data) {
+            Code128Set::C => {
+                out.extend(*b"%8");
+                out.extend(data.bytes());
+            }
+            Code128Set::B => {
+                out.extend(*b"%7");
+                for byte in data.bytes() {
+                    out.push(byte);
+                    if byte == b'%' {
+                        out.push(b'0');
+                    }
+                }
             }
         }
     } else {
@@ -360,7 +369,7 @@ fn unsupported(what: String) -> Error {
 mod tests {
     use super::encode;
     use crate::Error;
-    use crate::layout::barcode_width;
+    use crate::barcode::barcode_width;
     use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
     use crate::profile::{
         Capabilities, CodePageSlot, Media, MediaKind, PrinterFont, Profile, Protocol,
@@ -728,6 +737,17 @@ mod tests {
     }
 
     #[test]
+    fn code128_set_c_bytes() {
+        assert_eq!(
+            star_barcode(BarcodeKind::Code128, "123456", 80, Hri::Below),
+            [
+                0x1B, 0x62, 0x06, 0x02, 0x02, 0x50, 0x25, 0x38, b'1', b'2', b'3', b'4', b'5', b'6',
+                0x1E
+            ]
+        );
+    }
+
+    #[test]
     fn barcode_symbology_codes() {
         assert_eq!(
             star_barcode(BarcodeKind::Upca, "03600029145", 80, Hri::None),
@@ -763,11 +783,12 @@ mod tests {
 
     #[test]
     fn itf_width_matches_the_star_mode() {
+        let profile = star_profile();
         for digits in [2usize, 4, 10] {
             let data = "1".repeat(digits);
             let pairs = u16::try_from(digits / 2).unwrap();
             let width = (6 * 3 + 4 * 9) * pairs + 6 * 3 + 9;
-            assert_eq!(width, barcode_width(BarcodeKind::Itf, &data));
+            assert_eq!(width, barcode_width(BarcodeKind::Itf, &data, 3, &profile));
         }
     }
 

@@ -42,6 +42,33 @@ fn decodes_text_in_the_selected_code_page() {
 }
 
 #[test]
+fn code128_set_c_round_trips() {
+    let ops = [Op::Barcode {
+        kind: BarcodeKind::Code128,
+        data: "123456".into(),
+        height: 80,
+        hri: Hri::Below,
+    }];
+    let bytes = encode(&ops, &tm_t88v()).unwrap();
+    assert_eq!(decode(&bytes, &tm_t88v()), ops);
+    assert_eq!(bytes[10..], [b'{', b'C', 12, 34, 56]);
+}
+
+#[test]
+fn a_foreign_c_pair_above_99_stops_expansion() {
+    let bytes = [0x1D, 0x6B, 73, 7, b'{', b'C', 12, b'{', b'B', b'A', b'B'];
+    let ops = decode(&bytes, &tm_t88v());
+    assert!(matches!(&ops[..], [Op::Barcode { data, .. }] if data == "12{BAB"));
+}
+
+#[test]
+fn a_foreign_c_odd_trailing_code_word_expands() {
+    let bytes = [0x1D, 0x6B, 73, 5, b'{', b'C', 12, 34, 5];
+    let ops = decode(&bytes, &tm_t88v());
+    assert!(matches!(&ops[..], [Op::Barcode { data, .. }] if data == "123405"));
+}
+
+#[test]
 fn text_mode_setup_round_trips() {
     let ops = vec![
         Op::Init,

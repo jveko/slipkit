@@ -36,7 +36,7 @@ mod measure;
 mod style;
 
 pub use linebreak::{LineChunk, collapse_spaces, line_chunks};
-pub(crate) use style::{barcode_width, qr_size};
+pub(crate) use style::qr_size;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;

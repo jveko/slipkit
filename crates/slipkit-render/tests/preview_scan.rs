@@ -67,6 +67,7 @@ fn qr_in_the_preview_scans_back() {
 fn barcodes_in_the_preview_scan_back() {
     let cases = [
         ("code128", "ABC-123", BarcodeFormat::CODE_128),
+        ("code128", "12345678", BarcodeFormat::CODE_128),
         ("ean13", "5901234123457", BarcodeFormat::EAN_13),
         ("ean8", "96385074", BarcodeFormat::EAN_8),
         ("upca", "123456789012", BarcodeFormat::UPC_A),

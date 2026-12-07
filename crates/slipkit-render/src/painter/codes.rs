@@ -2,6 +2,7 @@
 
 use rxing::common::BitMatrix;
 use rxing::{BarcodeFormat, EncodeHintValue, EncodeHints, MultiFormatWriter, Writer};
+use slipkit_core::barcode::{Code128Set, code128_set};
 use slipkit_core::layout::TextStyle;
 use slipkit_core::model::{BarcodeKind, Ecc, Font, Hri};
 use slipkit_core::profile::Profile;
@@ -240,7 +241,11 @@ pub(crate) fn barcode_matrix(spec: &BarcodeSpec<'_>) -> Result<BitMatrix, Error>
             };
             let mut hints = EncodeHints::default().with(EncodeHintValue::Margin(String::from("0")));
             if kind == BarcodeKind::Code128 {
-                hints = hints.with(EncodeHintValue::ForceCodeSet(String::from("B")));
+                let set = match code128_set(spec.data) {
+                    Code128Set::C => "C",
+                    Code128Set::B => "B",
+                };
+                hints = hints.with(EncodeHintValue::ForceCodeSet(String::from(set)));
             }
             MultiFormatWriter
                 .encode_with_hints(spec.data, &format, 0, 1, &hints)

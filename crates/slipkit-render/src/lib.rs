@@ -27,9 +27,11 @@
 //! height, and mixed sizes on one line share a baseline. Text still pending
 //! when the operations end is dropped.
 //!
-//! Two foreign-stream limitations remain: a Code 128 stream that switches sets
-//! with `{A` or `{C` draws those switches as literal set B data, and an
-//! overlong text line is clipped at the page edge where a printer wraps.
+//! Several foreign-stream limitations remain: a Code 128 stream that switches
+//! sets with `{A` draws the switch as literal set B data; a foreign `{B`
+//! payload of even digits draws in set C, so it is narrower than the printer's
+//! set B; and an overlong text line is clipped at the page edge where a
+//! printer wraps.
 
 mod error;
 mod geometry;

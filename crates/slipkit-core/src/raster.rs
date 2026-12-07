@@ -292,7 +292,7 @@ pub(crate) fn check_geometry(
             check_code_box(placed.width, u32::from(grid))?;
             check_symbol(
                 placed.width,
-                crate::layout::barcode_width(barcode.kind, &barcode.data),
+                crate::barcode::barcode_width(barcode.kind, &barcode.data, 3, profile),
                 "a barcode",
             )
         }
