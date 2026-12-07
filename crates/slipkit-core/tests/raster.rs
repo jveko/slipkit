@@ -911,7 +911,8 @@ fn a_part_index_past_the_band_is_a_render_error() {
     let document = document(json);
     let stub = Stub::failing(7, "no glyph");
     match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
-        Err(Error::Render { reason, .. }) => {
+        Err(Error::Render { path, reason }) => {
+            assert_eq!(path, None);
             assert_eq!(reason, "the rasterizer reported a part that does not exist");
         }
         other => panic!("expected a render error, got {other:?}"),
@@ -924,7 +925,10 @@ fn a_render_error_is_a_render_error() {
     let document = document(json);
     let stub = Stub::render_failing("no font is loaded");
     match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
-        Err(Error::Render { reason, .. }) => assert_eq!(reason, "no font is loaded"),
+        Err(Error::Render { path, reason }) => {
+            assert_eq!(path, None);
+            assert_eq!(reason, "no font is loaded");
+        }
         other => panic!("expected a render error, got {other:?}"),
     }
 }
@@ -1745,7 +1749,8 @@ fn a_bitmap_of_the_wrong_size_is_a_render_error() {
     let document = document(json);
     let stub = Stub::wrong_size();
     match to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub) {
-        Err(Error::Render { reason, .. }) => {
+        Err(Error::Render { path, reason }) => {
+            assert_eq!(path, None);
             assert_eq!(reason, "the rasterizer returned a different bitmap size");
         }
         other => panic!("expected a render error, got {other:?}"),

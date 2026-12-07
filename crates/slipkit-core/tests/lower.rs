@@ -373,11 +373,10 @@ fn qr_on_the_left_emits_no_align() {
 #[test]
 fn qr_is_unsupported_without_the_capability() {
     let generic = profile::by_id("generic-80mm").unwrap();
+    let error = unsupported_on(&generic, r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#);
+    assert_eq!(error.path(), None);
     assert_eq!(
-        error_reason(&unsupported_on(
-            &generic,
-            r#"{"schema":1,"root":{"type":"qr","data":"hi"}}"#
-        )),
+        error_reason(&error),
         "a QR code needs raster output on this printer"
     );
 }
