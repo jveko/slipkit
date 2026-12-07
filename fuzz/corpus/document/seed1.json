@@ -1,0 +1,1 @@
+{"schema":1,"root":{"type":"column","children":[{"type":"text","content":"Hello"},{"type":"qr","data":"AB","ecc":"m"},{"type":"barcode","kind":"code128","data":"A1","height":80}]}}

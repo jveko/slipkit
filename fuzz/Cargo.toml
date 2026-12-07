@@ -1,0 +1,39 @@
+[package]
+name = "slipkit-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+base64 = "0.23"
+slipkit = { path = "../crates/slipkit" }
+slipkit-core = { path = "../crates/slipkit-core", features = ["std", "builtin-profiles"] }
+slipkit-render = { path = "../crates/slipkit-render" }
+
+[[bin]]
+name = "document"
+path = "fuzz_targets/document.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "escpos"
+path = "fuzz_targets/escpos.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "image"
+path = "fuzz_targets/image.rs"
+test = false
+doc = false
+bench = false

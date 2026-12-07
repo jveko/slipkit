@@ -3,8 +3,11 @@ amends "package://github.com/jdx/hk/releases/download/v2.12.0/hk@2.12.0#/Config.
 import "package://github.com/jdx/hk/releases/download/v2.12.0/hk@2.12.0#/Builtins.pkl"
 
 local linters = new Mapping<String, Step> {
-  ["cargo-fmt"] = Builtins.cargo_fmt
+  ["cargo-fmt"] = (Builtins.cargo_fmt) {
+    exclude = List("fuzz/**")
+  }
   ["cargo-clippy"] = (Builtins.cargo_clippy) {
+    exclude = List("fuzz/**")
     check = new CommandSpec {
       command =
         "cargo clippy --manifest-path {{workspace_indicator}} --quiet --locked --all-targets --all-features -- -D warnings"

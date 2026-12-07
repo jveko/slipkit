@@ -65,5 +65,22 @@ profiles *args:
 schema:
     cargo xtask schema
 
+# Fuzz one target, libFuzzer flags go after the target
+fuzz target="document" *args:
+    cargo +nightly fuzz run {{ target }} -- {{ if args == "" { "-max_total_time=60" } else { args } }}
+
+# List cargo-fuzz targets
+fuzz-list:
+    cargo fuzz list
+
+# Stable check of the separate fuzz workspace
+fuzz-check:
+    cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
+    cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+
+# Format the separate fuzz workspace
+fuzz-fmt:
+    cargo fmt --manifest-path fuzz/Cargo.toml
+
 # CI checks that run locally
 ci: check test no-std doc
