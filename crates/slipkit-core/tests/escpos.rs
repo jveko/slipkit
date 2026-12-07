@@ -235,6 +235,15 @@ fn truncated_input_does_not_panic() {
     }
 }
 
+#[test]
+fn tear_off_through_the_protocol_dispatch_is_unsupported() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    match slipkit_core::protocol::encode(&[Op::TearOff], &profile) {
+        Err(Error::Unsupported(reason)) => assert_eq!(reason, "tear bar feed on TM-T88V"),
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
+}
+
 fn text() -> impl Strategy<Value = String> {
     // ASCII plus characters every page in `code_page` can print. Never empty:
     // empty text encodes to no bytes, so it cannot come back.

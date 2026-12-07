@@ -386,7 +386,7 @@ impl<'a> Machine<'a> {
                     }
                     self.advance_by(drawn);
                 }
-                Op::Cut(_) => {
+                Op::Cut(_) | Op::TearOff => {
                     self.before_graphic(target);
                     if let Some((page, _painter)) = target.as_mut() {
                         dashed_line(page, self.y_dot(), self.paper);

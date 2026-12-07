@@ -148,6 +148,12 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 }
                 out.extend([ESC, b'd', u8::from(*mode == CutMode::Partial)]);
             }
+            Op::TearOff => {
+                if !profile.caps.tear_bar {
+                    return Err(unsupported(format!("tear bar feed on {}", profile.id)));
+                }
+                out.extend([ESC, b'd', 116]);
+            }
             Op::Drawer { pin, on_ms, off_ms } => {
                 if !profile.caps.pulse_standard {
                     return Err(unsupported(format!("cash drawer on {}", profile.id)));
@@ -944,6 +950,21 @@ mod tests {
     fn cut_pins() {
         assert_eq!(bytes(&[Op::Cut(CutMode::Full)]), [0x1B, 0x64, 0x00]);
         assert_eq!(bytes(&[Op::Cut(CutMode::Partial)]), [0x1B, 0x64, 0x01]);
+    }
+
+    #[test]
+    fn tear_off_feeds_to_the_tear_bar() {
+        let mut profile = star_profile();
+        profile.caps.tear_bar = true;
+        assert_eq!(
+            encode(&[Op::TearOff], &profile).unwrap(),
+            [0x1B, 0x64, 0x74]
+        );
+    }
+
+    #[test]
+    fn tear_off_needs_the_capability() {
+        assert_eq!(reason(&[Op::TearOff]), "tear bar feed on star-test");
     }
 
     #[test]

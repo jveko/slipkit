@@ -170,6 +170,7 @@ fn builtin_capabilities_use_the_serde_defaults() {
     let caps: Capabilities = serde_json::from_str(json).unwrap();
     assert_eq!(caps.max_magnification, 8);
     assert_eq!(caps.max_qr_version, 40);
+    assert!(!caps.tear_bar);
 }
 
 #[test]
@@ -202,12 +203,30 @@ fn every_builtin_dpi_fits_motion_units() {
 
 #[test]
 fn star_profiles_are_starprnt() {
-    for (id, width, width_mm, a, b, cut_full, cut_partial, drawer, max, qr_version) in [
-        ("TSP100IV", 576, 72.0, 48, 64, false, true, true, 6, 40),
-        ("mC-Print3", 576, 72.0, 48, 64, false, true, true, 6, 40),
-        ("mPOP", 384, 48.0, 32, 42, true, true, true, 6, 40),
-        ("SM-L200", 384, 48.0, 32, 42, false, false, false, 3, 9),
-        ("SM-L300", 576, 72.0, 48, 64, false, false, false, 6, 40),
+    for (id, width, width_mm, a, b, cut_full, cut_partial, tear_bar, drawer, max, qr_version) in [
+        (
+            "TSP100IV", 576, 72.0, 48, 64, false, true, false, true, 6, 40,
+        ),
+        (
+            "mC-Print3",
+            576,
+            72.0,
+            48,
+            64,
+            false,
+            true,
+            false,
+            true,
+            6,
+            40,
+        ),
+        ("mPOP", 384, 48.0, 32, 42, true, true, false, true, 6, 40),
+        (
+            "SM-L200", 384, 48.0, 32, 42, false, false, true, false, 3, 9,
+        ),
+        (
+            "SM-L300", 576, 72.0, 48, 64, false, false, true, false, 6, 40,
+        ),
     ] {
         let profile = profile::by_id(id).unwrap();
         assert_eq!(profile.protocol, Protocol::StarPrnt, "{id}");
@@ -241,6 +260,7 @@ fn star_profiles_are_starprnt() {
             qr: true,
             cut_full,
             cut_partial,
+            tear_bar,
             pulse_standard: drawer,
             max_magnification: max,
             max_qr_version: qr_version,

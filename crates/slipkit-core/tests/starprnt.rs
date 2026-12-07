@@ -3,6 +3,7 @@
 
 use slipkit_core::model::{BarcodeKind, CutMode, TextAlign};
 use slipkit_core::profile::{self, Capabilities, Media, MediaKind, Profile, Protocol};
+use slipkit_core::protocol;
 use slipkit_core::protocol::Op;
 use slipkit_core::{Document, Error, RenderMode, encode, to_ops};
 
@@ -131,6 +132,14 @@ fn a_cut_on_sm_l200_only_feeds() {
     let ops = to_ops(&document, &sm_l200(), RenderMode::Auto).unwrap();
     assert!(ops.ends_with(&[Op::FeedLines(4)]), "{ops:?}");
     assert!(!ops.iter().any(|op| matches!(op, Op::Cut(_))), "{ops:?}");
+}
+
+#[test]
+fn a_tear_off_on_sm_l200_emits_its_bytes() {
+    assert_eq!(
+        protocol::encode(&[Op::TearOff], &profile::by_id("SM-L200").unwrap()).unwrap(),
+        [0x1B, 0x64, 0x74]
+    );
 }
 
 #[test]

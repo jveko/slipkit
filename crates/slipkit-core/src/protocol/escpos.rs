@@ -71,8 +71,8 @@ pub(crate) const CODE128_SET_C: &[u8] = b"{C";
 /// # Errors
 ///
 /// Returns [`Error::Unsupported`] when an operation needs a capability the
-/// profile does not report (raster image, QR code, barcode, cut or drawer
-/// pulse), when an operation's value does not fit the command that encodes it
+/// profile does not report (raster image, QR code, barcode, cut, drawer
+/// pulse or tear-bar feed), when an operation's value does not fit the command that encodes it
 /// (character size, drawer pin, drawer pulse, or a QR or barcode payload too
 /// long for the command's length field), when barcode data is not ASCII, when
 /// a barcode module is outside 2 to 6, or when text cannot be printed in the
@@ -145,6 +145,9 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                     return Err(unsupported(format!("{mode:?} cut on {}", profile.id)));
                 }
                 out.extend([GS, b'V', code]);
+            }
+            Op::TearOff => {
+                return Err(unsupported(format!("tear bar feed on {}", profile.id)));
             }
             Op::Drawer { pin, on_ms, off_ms } => {
                 if !profile.caps.pulse_standard {
@@ -849,6 +852,14 @@ mod tests {
             }]),
             [0x1B, 0x70, 1, 50, 250]
         );
+    }
+
+    #[test]
+    fn tear_off_is_unsupported() {
+        match encode(&[Op::TearOff], &tm_t88v()) {
+            Err(Error::Unsupported(reason)) => assert_eq!(reason, "tear bar feed on TM-T88V"),
+            other => panic!("expected an unsupported error, got {other:?}"),
+        }
     }
 
     #[test]

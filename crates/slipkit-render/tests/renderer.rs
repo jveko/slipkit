@@ -559,6 +559,14 @@ fn cut_draws_a_marker() {
 }
 
 #[test]
+fn tear_off_draws_the_cut_marker() {
+    let tear = bitmap_from(&[Op::Init, Op::TearOff], "generic-80mm");
+    let cut = bitmap_from(&[Op::Init, Op::Cut(CutMode::Partial)], "generic-80mm");
+    assert_eq!(tear.height(), cut.height());
+    assert_eq!(rows(&tear), rows(&cut));
+}
+
+#[test]
 fn page_width_falls_back() {
     let set = bitmap_from(&[Op::Init], "generic-80mm");
     assert_eq!(set.width(), 576);

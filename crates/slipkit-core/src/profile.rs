@@ -124,6 +124,9 @@ pub struct Capabilities {
     pub bit_image_column: bool,
     /// Raster bit images.
     pub bit_image_raster: bool,
+    /// Feeds to the tear bar with the StarPRNT tear-bar command.
+    #[serde(default)]
+    pub tear_bar: bool,
     /// The graphics command set.
     pub graphics: bool,
     /// High-density image modes.
@@ -167,6 +170,7 @@ impl Default for Capabilities {
             barcode_b: false,
             bit_image_column: false,
             bit_image_raster: false,
+            tear_bar: false,
             graphics: false,
             high_density: false,
             qr: false,

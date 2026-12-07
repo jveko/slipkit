@@ -141,6 +141,11 @@ pub enum Op {
     },
     /// Cuts the paper.
     Cut(CutMode),
+    /// Feeds the paper to the tear bar position.
+    ///
+    /// The encoder returns [`Error::Unsupported`] when the profile does not
+    /// report a tear bar. ESC/POS always returns that error.
+    TearOff,
     /// Pulses a cash drawer pin.
     Drawer {
         /// Connector pin: 2 or 5.
