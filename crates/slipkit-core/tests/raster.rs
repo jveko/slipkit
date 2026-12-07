@@ -1997,6 +1997,21 @@ fn a_band_too_tall_names_the_lowest_part() {
     assert_eq!(error_reason(&error), "the page is too tall to draw");
 }
 
+#[test]
+fn a_band_too_tall_names_the_tallest_text() {
+    // The band bottom is 65,542 dots, past the bitmap range, and comes from the
+    // second child; the first child only reaches 24 dots.
+    let tall = "a\\n".repeat(1927) + "a";
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"text","content":"x"}},
+            {{"type":"text","content":"{tall}"}}]}}}}"#
+    );
+    let error = error_of(&json, &tm_t20iii());
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "the page is too tall to draw");
+}
+
 /// A row with a grown item name and a right-aligned ten-cell price.
 fn price_row(name: &str, gap: bool) -> String {
     let style = if gap { r#","style":{"gap":4}"# } else { "" };
