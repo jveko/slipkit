@@ -36,7 +36,7 @@ Raster { width: 104, height: 2, sha256: "659d36ca563ba462" }
 FeedDots(32)
 Qr { data: "hi", module: 6, ecc: M }
 FeedDots(32)
-Barcode { kind: Code128, data: "ABC", height: 80, hri: Below }
+Barcode { kind: Code128, data: "ABC", height: 80, hri: Below, module: 3 }
 LineSpacingDefault
 FeedLines(2)
 FeedLines(3)

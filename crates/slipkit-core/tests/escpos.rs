@@ -3,6 +3,7 @@
 #![cfg(feature = "builtin-profiles")]
 
 use proptest::prelude::*;
+use slipkit_core::Error;
 use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 use slipkit_core::profile::{self, Profile};
 use slipkit_core::protocol::escpos::{decode, encode};
@@ -48,10 +49,78 @@ fn code128_set_c_round_trips() {
         data: "123456".into(),
         height: 80,
         hri: Hri::Below,
+        module: 3,
     }];
     let bytes = encode(&ops, &tm_t88v()).unwrap();
     assert_eq!(decode(&bytes, &tm_t88v()), ops);
-    assert_eq!(bytes[10..], [b'{', b'C', 12, 34, 56]);
+    assert_eq!(bytes[13..], [b'{', b'C', 12, 34, 56]);
+}
+
+#[test]
+fn barcode_writes_the_module_and_round_trips_it() {
+    let ops = [Op::Barcode {
+        kind: BarcodeKind::Ean8,
+        data: "9638507".into(),
+        height: 80,
+        hri: Hri::None,
+        module: 2,
+    }];
+    let bytes = encode(&ops, &tm_t88v()).unwrap();
+    assert_eq!(
+        bytes,
+        [
+            0x1D, 0x77, 2, 0x1D, 0x68, 80, 0x1D, 0x48, 0, 0x1D, 0x6B, 68, 7, b'9', b'6', b'3',
+            b'8', b'5', b'0', b'7'
+        ]
+    );
+    assert_eq!(decode(&bytes, &tm_t88v()), ops);
+}
+
+#[test]
+fn a_module_outside_the_range_is_unsupported() {
+    for module in [1u8, 7] {
+        let op = Op::Barcode {
+            kind: BarcodeKind::Ean8,
+            data: "9638507".into(),
+            height: 80,
+            hri: Hri::None,
+            module,
+        };
+        assert!(matches!(
+            encode(core::slice::from_ref(&op), &tm_t88v()),
+            Err(Error::Unsupported(_))
+        ));
+    }
+}
+
+#[test]
+fn reset_restores_the_default_module() {
+    let bytes = [
+        0x1D, 0x77, 5, 0x1B, 0x40, 0x1D, 0x68, 80, 0x1D, 0x48, 0, 0x1D, 0x6B, 68, 7, b'9', b'6',
+        b'3', b'8', b'5', b'0', b'7',
+    ];
+    let ops = decode(&bytes, &tm_t88v());
+    assert!(matches!(ops.last(), Some(Op::Barcode { module: 3, .. })));
+}
+
+#[test]
+fn a_stream_without_gs_w_uses_the_default_module() {
+    let bytes = [0x1D, 0x6B, 68, 7, b'9', b'6', b'3', b'8', b'5', b'0', b'7'];
+    assert!(matches!(
+        decode(&bytes, &tm_t88v()).last(),
+        Some(Op::Barcode { module: 3, .. })
+    ));
+}
+
+#[test]
+fn a_foreign_module_is_kept() {
+    let bytes = [
+        0x1D, 0x77, 7, 0x1D, 0x6B, 68, 7, b'9', b'6', b'3', b'8', b'5', b'0', b'7',
+    ];
+    assert!(matches!(
+        decode(&bytes, &tm_t88v()).last(),
+        Some(Op::Barcode { module: 7, .. })
+    ));
 }
 
 #[test]
@@ -179,12 +248,15 @@ fn barcode() -> impl Strategy<Value = Op> {
         Just(BarcodeKind::Itf),
         Just(BarcodeKind::Code128),
     ];
-    (kind, text_ascii(), any::<u8>(), hri()).prop_map(|(kind, data, height, hri)| Op::Barcode {
-        kind,
-        data,
-        height,
-        hri,
-    })
+    (kind, text_ascii(), any::<u8>(), hri(), 2u8..=6).prop_map(
+        |(kind, data, height, hri, module)| Op::Barcode {
+            kind,
+            data,
+            height,
+            hri,
+            module,
+        },
+    )
 }
 
 /// Every operation the encoder emits. `Op::Unknown` is left out: its raw

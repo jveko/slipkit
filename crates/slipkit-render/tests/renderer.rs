@@ -93,11 +93,16 @@ fn qr(data: &str, module: u8) -> Op {
 }
 
 fn barcode(kind: BarcodeKind, data: &str, height: u8, hri: Hri) -> Op {
+    barcode_module(kind, data, height, hri, 3)
+}
+
+fn barcode_module(kind: BarcodeKind, data: &str, height: u8, hri: Hri, module: u8) -> Op {
     Op::Barcode {
         kind,
         data: String::from(data),
         height,
         hri,
+        module,
     }
 }
 
@@ -138,6 +143,7 @@ fn codes_align() {
         data: "ABC-123",
         height: 80,
         hri: Hri::None,
+        module: 3,
     };
     let mut probe = Bitmap::new(640, 128).unwrap();
     let bars = painter
@@ -468,6 +474,47 @@ fn an_invalid_barcode_draws_a_placeholder() {
     ];
     let bitmap = bitmap_from(&with_text, "generic-80mm");
     assert_eq!(rows(&bitmap).last(), Some(&104));
+}
+
+#[test]
+fn page_draws_the_barcode_module() {
+    let width = |module: u8| {
+        let bitmap = bitmap_from(
+            &[
+                Op::Init,
+                barcode_module(BarcodeKind::Code128, "ABC-123", 80, Hri::None, module),
+            ],
+            "generic-80mm",
+        );
+        let first = first_ink_column(&bitmap);
+        let last = (0..bitmap.width())
+            .rev()
+            .find(|&x| (0..bitmap.height()).any(|y| bitmap.get(x, y)))
+            .unwrap();
+        u32::from(last - first + 1)
+    };
+    let three = width(3);
+    let two = width(2);
+    assert_eq!((three, two), (336, 224));
+    assert_eq!(two * 3, three * 2);
+}
+
+#[test]
+fn a_foreign_barcode_module_draws_a_placeholder() {
+    let profile = profile_by_id("generic-80mm");
+    let bytes = [
+        0x1D, 0x77, 7, 0x1D, 0x68, 80, 0x1D, 0x48, 0, 0x1D, 0x6B, 68, 7, b'9', b'6', b'3', b'8',
+        b'5', b'0', b'7',
+    ];
+    let ops = escpos::decode(&bytes, &profile);
+    let bitmap = bitmap_from(&ops, "generic-80mm");
+    let dots = ink(&bitmap);
+    assert!(!dots.is_empty());
+    assert!(
+        dots.iter()
+            .all(|&(x, y)| x == 0 || y == 0 || x == 299 || y == 79),
+        "every placeholder dot must lie on the outline"
+    );
 }
 
 #[test]

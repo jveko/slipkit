@@ -18,10 +18,10 @@
 //!
 //! # Preview fidelity
 //!
-//! The page renderer produces a print, not a screenshot. It draws EAN, UPC and
-//! Code 128 modules three dots wide, draws Code 39 and ITF with a three-dot
-//! narrow element and the profile's wide element, and sets human-readable
-//! barcode text in font A. Clear space around a symbol comes from layout
+//! The page renderer produces a print, not a screenshot. It draws every
+//! barcode symbol at its module width, draws Code 39 and ITF with a narrow
+//! element of that width and the profile's wide element, and sets
+//! human-readable barcode text in font A. Clear space around a symbol comes from layout
 //! alone: a QR code keeps vertical clear space, and a code keeps horizontal
 //! clear space beside a text, divider, image, QR code, barcode or container
 //! sibling (a spacer or control sibling gives none), only while the document

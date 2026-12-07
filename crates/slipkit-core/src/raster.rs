@@ -180,6 +180,8 @@ pub enum BandPart<'a> {
         bar_height: u8,
         /// Where the human-readable text goes.
         hri: Hri,
+        /// Module width in dots.
+        module: u8,
         /// Left edge in dots.
         x: u16,
         /// Top edge, relative to the band.
@@ -655,6 +657,7 @@ pub(crate) fn emit_band(
                     data: barcode.data.as_str(),
                     bar_height,
                     hri: barcode.hri.unwrap_or(Hri::Below),
+                    module: 3,
                     x: placed.x,
                     y: dots(relative_y)?,
                     width: placed.width,

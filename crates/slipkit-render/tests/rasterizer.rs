@@ -1344,6 +1344,7 @@ fn every_barcode_symbology_scans_back() {
             data,
             bar_height: 80,
             hri: Hri::None,
+            module: 3,
             x: 8,
             y: 8,
             width: 600,
@@ -1369,6 +1370,7 @@ fn a_code39_part_is_177_dots_wide() {
         data: "AB",
         bar_height: 80,
         hri: Hri::None,
+        module: 3,
         x: 8,
         y: 8,
         width: 177,
@@ -1390,6 +1392,36 @@ fn a_code39_part_is_177_dots_wide() {
 }
 
 #[test]
+fn a_barcode_part_draws_at_its_module() {
+    let painter = painter();
+    let profile = profile();
+    let parts = [BandPart::Barcode {
+        kind: BarcodeKind::Code39,
+        data: "AB",
+        bar_height: 80,
+        hri: Hri::None,
+        module: 2,
+        x: 8,
+        y: 8,
+        width: 114,
+        height: 80,
+    }];
+    let band = BandImage::new(256, 96, &parts);
+    let bitmap = Rasterizer::new(&painter).draw(&profile, &band).unwrap();
+    let first = first_ink_column(&bitmap).unwrap();
+    let last = (0..bitmap.width())
+        .rev()
+        .find(|&x| (0..bitmap.height()).any(|y| bitmap.get(x, y)))
+        .unwrap();
+    assert_eq!((first, last), (8, 8 + 114 - 1));
+    let symbol = crop(&bitmap, 8, 8, 114, 80);
+    assert_eq!(
+        scan_bitmap(&symbol, &[BarcodeFormat::CODE_39]).unwrap(),
+        "AB"
+    );
+}
+
+#[test]
 fn a_barcode_part_equals_a_direct_draw_at_its_origin() {
     let painter = painter();
     let profile = profile();
@@ -1398,6 +1430,7 @@ fn a_barcode_part_equals_a_direct_draw_at_its_origin() {
         data: BARCODE_DATA,
         height: 80,
         hri: Hri::Below,
+        module: 3,
     };
     let mut probe = Bitmap::new(800, 160).unwrap();
     let size = painter
@@ -1413,6 +1446,7 @@ fn a_barcode_part_equals_a_direct_draw_at_its_origin() {
         data: BARCODE_DATA,
         bar_height: 80,
         hri: Hri::Below,
+        module: 3,
         x,
         y,
         width,
@@ -1458,6 +1492,7 @@ fn a_band_with_every_part_kind_draws_its_exact_size() {
         data: BARCODE_DATA,
         height: 60,
         hri: Hri::None,
+        module: 3,
     };
     let barcode = painter
         .draw_barcode(&mut probe, &spec, &profile, Point::default())
@@ -1511,6 +1546,7 @@ fn a_band_with_every_part_kind_draws_its_exact_size() {
             data: BARCODE_DATA,
             bar_height: 60,
             hri: Hri::None,
+            module: 3,
             x: barcode_x,
             y: 0,
             width: barcode_width,
@@ -1669,6 +1705,7 @@ fn bad_parts_become_content_errors() {
         data: "abc",
         bar_height: 80,
         hri: Hri::None,
+        module: 3,
         x: 0,
         y: 0,
         width: 120,

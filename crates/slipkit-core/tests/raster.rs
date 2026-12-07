@@ -127,6 +127,7 @@ enum Part {
         data: String,
         bar_height: u8,
         hri: Hri,
+        module: u8,
         x: u16,
         y: u16,
         width: u16,
@@ -204,6 +205,7 @@ impl From<&BandPart<'_>> for Part {
                 data,
                 bar_height,
                 hri,
+                module,
                 x,
                 y,
                 width,
@@ -213,6 +215,7 @@ impl From<&BandPart<'_>> for Part {
                 data: String::from(data),
                 bar_height,
                 hri,
+                module,
                 x,
                 y,
                 width,
@@ -869,6 +872,22 @@ fn a_content_error_names_the_data_field_of_a_barcode() {
         Err(Error::Invalid { path, .. }) => assert_eq!(path, "root.data"),
         other => panic!("expected an invalid error, got {other:?}"),
     }
+}
+
+#[test]
+fn a_raster_barcode_band_carries_the_default_module() {
+    let json = r#"{"schema":1,"root":{"type":"barcode","kind":"code128","data":"ABC"}}"#;
+    let document = document(json);
+    let stub = Stub::new();
+    to_ops_with(&document, &tm_t20iii(), RenderMode::Raster, &stub).unwrap();
+    let bands = stub.bands();
+    let barcodes: Vec<_> = bands
+        .iter()
+        .flat_map(|band| band.parts.iter())
+        .filter(|part| matches!(part, Part::Barcode { .. }))
+        .collect();
+    assert_eq!(barcodes.len(), 1);
+    assert!(matches!(barcodes[0], Part::Barcode { module: 3, .. }));
 }
 
 #[test]

@@ -5,16 +5,13 @@ use rxing::{BarcodeFormat, EncodeHintValue, EncodeHints, MultiFormatWriter, Writ
 use slipkit_core::barcode::{Code128Set, code128_set, wide_element};
 use slipkit_core::layout::TextStyle;
 use slipkit_core::model::{BarcodeKind, Ecc, Font, Hri};
-use slipkit_core::profile::Profile;
+use slipkit_core::profile::{Profile, Protocol};
 use slipkit_core::protocol::Bitmap;
 
 use crate::Error;
 use crate::geometry::{Point, Size, fill_rect};
 
 use super::{Painter, dot};
-
-/// The width of one barcode module in dots, the firmware default.
-const MODULE_WIDTH: u8 = 3;
 
 /// The QR module sizes a printer accepts.
 const QR_MODULES: std::ops::RangeInclusive<u8> = 1..=16;
@@ -54,6 +51,8 @@ pub struct BarcodeSpec<'a> {
     pub height: u8,
     /// Where the human-readable text goes.
     pub hri: Hri,
+    /// Module width in dots, from 2 to 6 on ESC/POS and 2 to 4 on StarPRNT.
+    pub module: u8,
 }
 
 /// Encodes a QR symbol and returns its module matrix.
@@ -142,15 +141,16 @@ impl Painter {
 
     /// Draws a barcode symbol and its human-readable text.
     ///
-    /// EAN, UPC and Code 128 use modules three dots wide. Code 39 and ITF use
-    /// a narrow element of three dots and the wide element the profile's
-    /// protocol and vendor call for. The human-readable text uses font A at
-    /// normal size and is centered on the symbol. For EAN-13, EAN-8 and UPC-A
-    /// given without a check digit, the text includes the computed digit.
+    /// Every module is `module` dots wide. Code 39 and ITF use a narrow
+    /// element of `module` dots and the wide element the profile's protocol and
+    /// vendor call for. The human-readable text uses font A at normal size and
+    /// is centered on the symbol. For EAN-13, EAN-8 and UPC-A given without a
+    /// check digit, the text includes the computed digit.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Symbol`] when the height is zero, when the payload does
+    /// Returns [`Error::Symbol`] when the height is zero, when the module is
+    /// outside 2 to 6 on ESC/POS or 2 to 4 on StarPRNT, when the payload does
     /// not fit the symbology, or when a Code 39 payload contains a character
     /// outside its alphabet.
     ///
@@ -169,6 +169,7 @@ impl Painter {
     ///     data: "ABC-123",
     ///     height: 80,
     ///     hri: Hri::Below,
+    ///     module: 3,
     /// };
     /// let mut bitmap = Bitmap::new(400, 128).unwrap();
     /// let size = painter
@@ -237,14 +238,26 @@ pub(crate) fn barcode_matrix(
     spec: &BarcodeSpec<'_>,
     profile: &Profile,
 ) -> Result<(BitMatrix, u32), Error> {
+    let modules = match profile.protocol {
+        Protocol::StarPrnt => 2..=4,
+        _ => 2..=6,
+    };
+    if !modules.contains(&spec.module) {
+        return Err(Error::Symbol(format!(
+            "barcode module {} is outside {} to {}",
+            spec.module,
+            modules.start(),
+            modules.end()
+        )));
+    }
     if spec.height == 0 {
         return Err(Error::Symbol(String::from(
             "barcode height must be from 1 to 255",
         )));
     }
     match spec.kind {
-        BarcodeKind::Code39 => Ok((code39_matrix(spec.data, MODULE_WIDTH, profile)?, 1)),
-        BarcodeKind::Itf => Ok((itf_matrix(spec.data, MODULE_WIDTH, profile)?, 1)),
+        BarcodeKind::Code39 => Ok((code39_matrix(spec.data, spec.module, profile)?, 1)),
+        BarcodeKind::Itf => Ok((itf_matrix(spec.data, spec.module, profile)?, 1)),
         kind => {
             let format = match kind {
                 BarcodeKind::Code128 => BarcodeFormat::CODE_128,
@@ -266,7 +279,7 @@ pub(crate) fn barcode_matrix(
             let matrix = MultiFormatWriter
                 .encode_with_hints(spec.data, &format, 0, 1, &hints)
                 .map_err(|error| Error::Symbol(error.to_string()))?;
-            Ok((matrix, u32::from(MODULE_WIDTH)))
+            Ok((matrix, u32::from(spec.module)))
         }
     }
 }
@@ -286,7 +299,7 @@ fn code39_matrix(data: &str, module: u8, profile: &Profile) -> Result<BitMatrix,
             "code 39 needs at least one character",
         )));
     }
-    let narrow = u32::from(MODULE_WIDTH);
+    let narrow = u32::from(module);
     let wide =
         u32::from(wide_element(module, profile).ok_or_else(|| {
             Error::Symbol(format!("code 39 has no wide element at module {module}"))
@@ -324,7 +337,7 @@ fn itf_matrix(data: &str, module: u8, profile: &Profile) -> Result<BitMatrix, Er
             "interleaved 2 of 5 needs an even number of digits",
         )));
     }
-    let narrow = u32::from(MODULE_WIDTH);
+    let narrow = u32::from(module);
     let wide = u32::from(wide_element(module, profile).ok_or_else(|| {
         Error::Symbol(format!(
             "interleaved 2 of 5 has no wide element at module {module}"

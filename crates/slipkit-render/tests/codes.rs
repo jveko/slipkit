@@ -4,6 +4,7 @@
 mod common;
 
 use rxing::BarcodeFormat;
+use slipkit_core::barcode::barcode_width;
 use slipkit_core::layout::layout;
 use slipkit_core::model::{Barcode, BarcodeKind, Container, Document, Ecc, Hri, Node, Qr, Style};
 use slipkit_core::profile::{Profile, by_id};
@@ -36,11 +37,23 @@ fn barcode_bitmap(
     data: &str,
     hri: Hri,
 ) -> Result<(Bitmap, Size), Error> {
+    barcode_bitmap_at(painter, profile, kind, data, hri, 3)
+}
+
+fn barcode_bitmap_at(
+    painter: &Painter,
+    profile: &Profile,
+    kind: BarcodeKind,
+    data: &str,
+    hri: Hri,
+    module: u8,
+) -> Result<(Bitmap, Size), Error> {
     let spec = BarcodeSpec {
         kind,
         data,
         height: 80,
         hri,
+        module,
     };
     let mut bitmap = Bitmap::new(640, 260).unwrap();
     let size = painter.draw_barcode(&mut bitmap, &spec, profile, Point { x: 32, y: 32 })?;
@@ -205,6 +218,85 @@ fn drawn_width_equals_the_layout_box() {
 }
 
 #[test]
+fn module_two_scales_every_symbol() {
+    let painter = painter();
+    let profile = profile();
+    let cases = [
+        (BarcodeKind::Code128, "ABC-123"),
+        (BarcodeKind::Code128, "12345678"),
+        (BarcodeKind::Ean13, "5901234123457"),
+        (BarcodeKind::Ean8, "96385074"),
+        (BarcodeKind::Upca, "123456789012"),
+        (BarcodeKind::Code39, "ABC-123"),
+        (BarcodeKind::Itf, "123456"),
+    ];
+    for (kind, data) in cases {
+        let (bitmap, size) =
+            barcode_bitmap_at(&painter, &profile, kind, data, Hri::None, 2).unwrap();
+        assert_eq!(
+            size.width,
+            u32::from(barcode_width(kind, data, 2, &profile)),
+            "{kind:?} {data}"
+        );
+        assert_eq!(
+            scan_bitmap(&bitmap, &[barcode_format(kind)]).unwrap(),
+            data,
+            "{kind:?} {data}"
+        );
+    }
+}
+
+#[test]
+fn ean13_at_module_five_is_475_dots() {
+    let painter = painter();
+    let (_, size) = barcode_bitmap_at(
+        &painter,
+        &profile(),
+        BarcodeKind::Ean13,
+        "910000000000",
+        Hri::None,
+        5,
+    )
+    .unwrap();
+    assert_eq!(size.width, 475);
+}
+
+#[test]
+fn modules_outside_the_protocol_range_are_errors() {
+    let painter = painter();
+    let starprnt = by_id("TSP100IV").unwrap();
+    assert!(matches!(
+        barcode_bitmap_at(&painter, &starprnt, BarcodeKind::Code39, "AB", Hri::None, 5),
+        Err(Error::Symbol(_))
+    ));
+    for module in [1u8, 7] {
+        assert!(matches!(
+            barcode_bitmap_at(
+                &painter,
+                &profile(),
+                BarcodeKind::Ean13,
+                "590123412345",
+                Hri::None,
+                module
+            ),
+            Err(Error::Symbol(_))
+        ));
+    }
+}
+
+#[test]
+fn starprnt_module_two_uses_its_wide_element() {
+    let painter = painter();
+    let starprnt = by_id("TSP100IV").unwrap();
+    let (_, code39) =
+        barcode_bitmap_at(&painter, &starprnt, BarcodeKind::Code39, "AB", Hri::None, 2).unwrap();
+    assert_eq!(code39.width, 126);
+    let (_, itf) =
+        barcode_bitmap_at(&painter, &starprnt, BarcodeKind::Itf, "1234", Hri::None, 2).unwrap();
+    assert_eq!(itf.width, 90);
+}
+
+#[test]
 fn code39_and_itf_draw_the_protocol_wide_element() {
     let painter = painter();
     let cases = [
@@ -291,6 +383,7 @@ fn a_centered_code39_page_uses_its_printed_width() {
             data: String::from("AB"),
             height: 80,
             hri: Hri::None,
+            module: 3,
         },
         Op::LineFeed,
     ];
@@ -358,6 +451,7 @@ fn bad_payloads_and_heights_are_errors() {
             data,
             height: 80,
             hri: Hri::None,
+            module: 3,
         };
         assert!(
             matches!(
@@ -373,6 +467,7 @@ fn bad_payloads_and_heights_are_errors() {
         data: "ABC",
         height: 0,
         hri: Hri::None,
+        module: 3,
     };
     assert!(matches!(
         painter.draw_barcode(&mut bitmap, &spec, &profile, Point { x: 0, y: 0 }),

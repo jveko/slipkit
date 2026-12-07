@@ -74,8 +74,9 @@ pub(crate) const CODE128_SET_C: &[u8] = b"{C";
 /// profile does not report (raster image, QR code, barcode, cut or drawer
 /// pulse), when an operation's value does not fit the command that encodes it
 /// (character size, drawer pin, drawer pulse, or a QR or barcode payload too
-/// long for the command's length field), when barcode data is not ASCII, or
-/// when text cannot be printed in the selected code page (the table that maps
+/// long for the command's length field), when barcode data is not ASCII, when
+/// a barcode module is outside 2 to 6, or when text cannot be printed in the
+/// selected code page (the table that maps
 /// bytes to characters on the printer): the slot has no known table, a
 /// character has no mapping, the bytes decode back to different text, or the
 /// text contains a control character such as a line break. Operations from
@@ -133,7 +134,8 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 data,
                 height,
                 hri,
-            } => barcode(&mut out, *kind, data, *height, *hri, profile)?,
+                module,
+            } => barcode(&mut out, *kind, data, *height, *hri, *module, profile)?,
             Op::Cut(mode) => {
                 let (supported, code) = match mode {
                     CutMode::Full => (profile.caps.cut_full, 0),
@@ -246,10 +248,14 @@ fn barcode(
     data: &str,
     height: u8,
     hri: Hri,
+    module: u8,
     profile: &Profile,
 ) -> Result<(), Error> {
     if !profile.caps.barcode_b {
         return Err(unsupported(format!("native barcodes on {}", profile.id)));
+    }
+    if !(2..=6).contains(&module) {
+        return Err(unsupported(format!("barcode module {module}")));
     }
     if !data.is_ascii() {
         return Err(unsupported(format!("non-ASCII barcode data {data:?}")));
@@ -279,6 +285,7 @@ fn barcode(
     let length = u8::try_from(payload.len())
         .map_err(|_| unsupported(format!("barcode data of {} bytes", data.len())))?;
 
+    out.extend([GS, b'w', module]);
     out.extend([GS, b'h', height]);
     out.extend([GS, b'H', hri_byte(hri)]);
     out.extend([GS, b'k', barcode_code(kind), length]);
@@ -298,7 +305,9 @@ fn unsupported(what: String) -> Error {
 ///
 /// The decoder keeps no Kanji mode or international character set state:
 /// [`Op::KanjiMode`] and [`Op::InternationalCharacterSet`] come from their
-/// commands in the byte stream, so [`Op::Init`] resets nothing extra.
+/// commands in the byte stream, so [`Op::Init`] resets nothing extra. The
+/// barcode module follows `GS w`, starts at 3, and returns to 3 at every
+/// [`Op::Init`].
 pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
     Decoder::new(bytes, profile).run()
 }
@@ -314,6 +323,7 @@ struct Decoder<'a> {
     qr_data: Option<String>,
     barcode_height: u8,
     barcode_hri: Hri,
+    barcode_module: u8,
 }
 
 /// ESC commands slipkit does not model, with their parameter byte counts.
@@ -349,6 +359,7 @@ impl<'a> Decoder<'a> {
             qr_data: None,
             barcode_height: 162,
             barcode_hri: Hri::None,
+            barcode_module: 3,
         }
     }
 
@@ -490,6 +501,7 @@ impl<'a> Decoder<'a> {
         self.qr_data = None;
         self.barcode_height = 162;
         self.barcode_hri = Hri::None;
+        self.barcode_module = 3;
     }
 
     fn gs(&mut self) {
@@ -513,6 +525,10 @@ impl<'a> Decoder<'a> {
             }
             (b'V', Some(66)) if self.bytes.len() > self.at + 3 => {
                 self.push(Op::Cut(CutMode::Partial), 4)
+            }
+            (b'w', Some(n)) => {
+                self.barcode_module = n;
+                self.at += 3;
             }
             (b'h', Some(n)) => {
                 self.barcode_height = n;
@@ -673,6 +689,7 @@ impl<'a> Decoder<'a> {
             data,
             height: self.barcode_height,
             hri: self.barcode_hri,
+            module: self.barcode_module,
         };
         self.push(op, 4 + usize::from(length));
     }
@@ -782,9 +799,11 @@ mod tests {
             data: "A{1".into(),
             height: 80,
             hri: Hri::Below,
+            module: 3,
         }];
         let expected = [
-            0x1D, 0x68, 80, 0x1D, 0x48, 2, 0x1D, 0x6B, 73, 6, b'{', b'B', b'A', b'{', b'{', b'1',
+            0x1D, 0x77, 3, 0x1D, 0x68, 80, 0x1D, 0x48, 2, 0x1D, 0x6B, 73, 6, b'{', b'B', b'A',
+            b'{', b'{', b'1',
         ];
         assert_eq!(bytes(&ops), expected);
     }
@@ -792,7 +811,7 @@ mod tests {
     #[test]
     fn code128_uses_set_c_pairs() {
         let expected = [
-            0x1D, 0x68, 80, 0x1D, 0x48, 2, 0x1D, 0x6B, 73, 5, b'{', b'C', 12, 34, 56,
+            0x1D, 0x77, 3, 0x1D, 0x68, 80, 0x1D, 0x48, 2, 0x1D, 0x6B, 73, 5, b'{', b'C', 12, 34, 56,
         ];
         assert_eq!(
             bytes(&[Op::Barcode {
@@ -800,6 +819,7 @@ mod tests {
                 data: "123456".into(),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             }]),
             expected
         );
@@ -845,6 +865,7 @@ mod tests {
                 data: "1234567".into(),
                 height: 50,
                 hri: Hri::None,
+                module: 3,
             },
             Op::Cut(CutMode::Full),
         ] {

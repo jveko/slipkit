@@ -354,6 +354,7 @@ fn barcode_prints_natively() {
             data: "4006381333931".into(),
             height: 80,
             hri: Hri::Below,
+            module: 3,
         },])
     );
     assert_eq!(
@@ -365,6 +366,7 @@ fn barcode_prints_natively() {
             data: "4006381333931".into(),
             height: 120,
             hri: Hri::Below,
+            module: 3,
         },])
     );
     assert_eq!(
@@ -374,6 +376,7 @@ fn barcode_prints_natively() {
             data: "400638133393".into(),
             height: 80,
             hri: Hri::Below,
+            module: 3,
         },])
     );
 }
@@ -796,6 +799,7 @@ fn star_itf_prints_natively() {
                 data: "1234".into(),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             },
         ]
     );
@@ -1435,6 +1439,7 @@ fn receipt_fixture_lowers_to_the_hand_derived_operations() {
                 data: "ABC-123".into(),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             },
             Op::LineSpacingDefault,
             Op::FeedLines(2),

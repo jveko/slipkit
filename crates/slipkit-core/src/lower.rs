@@ -971,6 +971,7 @@ fn emit_code_band(
                 data: barcode.data.clone(),
                 height,
                 hri,
+                module: 3,
             }
         }
         _ => unreachable!("code bands hold one code leaf"),

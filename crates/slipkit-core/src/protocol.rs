@@ -134,6 +134,10 @@ pub enum Op {
         height: u8,
         /// Human-readable text position.
         hri: Hri,
+        /// Module width in dots.
+        ///
+        /// The protocol accepts 2 to 6 on ESC/POS and 2 to 4 on StarPRNT.
+        module: u8,
     },
     /// Cuts the paper.
     Cut(CutMode),

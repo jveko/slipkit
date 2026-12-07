@@ -36,9 +36,10 @@ const LF: u8 = 0x0A;
 ///
 /// Returns [`Error::Unsupported`] when the profile resolution is not 203 dpi,
 /// when a character size, line spacing, QR module or version, QR payload,
-/// barcode height, drawer pin or drawer pulse does not fit its command, when
-/// barcode data is not ASCII, contains `RS` or a control character, or has an
-/// odd ITF digit count, when a barcode asks for text above the bars, when a
+/// barcode height or module, drawer pin or drawer pulse does not fit its
+/// command, when barcode data is not ASCII, contains `RS` or a control
+/// character, or has an odd ITF digit count, when a barcode asks for text
+/// above the bars, when a
 /// raster image has no row width or no rows, when text cannot be printed in
 /// the selected code page (the table that maps bytes to characters on the
 /// printer), or when an operation needs a capability the profile does not
@@ -135,7 +136,8 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 data,
                 height,
                 hri,
-            } => barcode(&mut out, *kind, data, *height, *hri, profile)?,
+                module,
+            } => barcode(&mut out, *kind, data, *height, *hri, *module, profile)?,
             Op::Cut(mode) => {
                 let supported = match mode {
                     CutMode::Full => profile.caps.cut_full,
@@ -285,10 +287,14 @@ fn barcode(
     data: &str,
     height: u8,
     hri: Hri,
+    module: u8,
     profile: &Profile,
 ) -> Result<(), Error> {
     if !profile.caps.barcode_b {
         return Err(unsupported(format!("native barcodes on {}", profile.id)));
+    }
+    if !(2..=4).contains(&module) {
+        return Err(unsupported(format!("barcode module {module}")));
     }
     if height == 0 {
         return Err(unsupported(String::from("barcode height 0")));
@@ -313,17 +319,22 @@ fn barcode(
             data.len()
         )));
     }
-    let (code, module) = match kind {
-        BarcodeKind::Upca => (1, 2),
-        BarcodeKind::Ean13 => (3, 2),
-        BarcodeKind::Ean8 => (2, 2),
-        BarcodeKind::Code39 => (4, 2),
-        BarcodeKind::Itf => (5, 8),
-        BarcodeKind::Code128 => (6, 2),
+    let code = match kind {
+        BarcodeKind::Upca => 1,
+        BarcodeKind::Ean13 => 3,
+        BarcodeKind::Ean8 => 2,
+        BarcodeKind::Code39 => 4,
+        BarcodeKind::Itf => 5,
+        BarcodeKind::Code128 => 6,
+    };
+    let n3 = if kind == BarcodeKind::Itf {
+        module + 5
+    } else {
+        module - 1
     };
     let hri_code = if hri == Hri::None { 1 } else { 2 };
 
-    out.extend([ESC, b'b', code, hri_code, module, height]);
+    out.extend([ESC, b'b', code, hri_code, n3, height]);
     // Width counts symbol characters, not wire bytes, so `%` counts once even
     // though it goes on the wire as `%0`. The 255-byte budget is the ESC/POS
     // limit. Star has no byte limit, but documents keep the same budget so
@@ -438,11 +449,22 @@ mod tests {
     }
 
     fn star_barcode(kind: BarcodeKind, data: &str, height: u8, hri: Hri) -> Vec<u8> {
+        star_barcode_module(kind, data, height, hri, 3)
+    }
+
+    fn star_barcode_module(
+        kind: BarcodeKind,
+        data: &str,
+        height: u8,
+        hri: Hri,
+        module: u8,
+    ) -> Vec<u8> {
         bytes(&[Op::Barcode {
             kind,
             data: String::from(data),
             height,
             hri,
+            module,
         }])
     }
 
@@ -782,6 +804,48 @@ mod tests {
     }
 
     #[test]
+    fn barcode_module_selects_n3() {
+        assert_eq!(
+            star_barcode_module(BarcodeKind::Ean13, "590123412345", 80, Hri::Below, 2),
+            [
+                0x1B, 0x62, 0x03, 0x02, 0x01, 0x50, 0x35, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x31,
+                0x32, 0x33, 0x34, 0x35, 0x1E,
+            ]
+        );
+        assert_eq!(
+            star_barcode_module(BarcodeKind::Ean13, "590123412345", 80, Hri::Below, 4),
+            [
+                0x1B, 0x62, 0x03, 0x02, 0x03, 0x50, 0x35, 0x39, 0x30, 0x31, 0x32, 0x33, 0x34, 0x31,
+                0x32, 0x33, 0x34, 0x35, 0x1E,
+            ]
+        );
+        assert_eq!(
+            star_barcode_module(BarcodeKind::Itf, "1234", 80, Hri::Below, 2),
+            [
+                0x1B, 0x62, 0x05, 0x02, 0x07, 0x50, 0x31, 0x32, 0x33, 0x34, 0x1E,
+            ]
+        );
+        assert_eq!(
+            star_barcode_module(BarcodeKind::Itf, "1234", 80, Hri::Below, 4),
+            [
+                0x1B, 0x62, 0x05, 0x02, 0x09, 0x50, 0x31, 0x32, 0x33, 0x34, 0x1E,
+            ]
+        );
+        for module in [1u8, 5] {
+            assert_eq!(
+                reason(&[Op::Barcode {
+                    kind: BarcodeKind::Ean13,
+                    data: String::from("590123412345"),
+                    height: 80,
+                    hri: Hri::Below,
+                    module,
+                }]),
+                format!("barcode module {module}")
+            );
+        }
+    }
+
+    #[test]
     fn itf_width_matches_the_star_mode() {
         let profile = star_profile();
         for digits in [2usize, 4, 10] {
@@ -800,6 +864,7 @@ mod tests {
                 data: String::from("590123412345"),
                 height: 0,
                 hri: Hri::Below,
+                module: 3,
             }]),
             "barcode height 0"
         );
@@ -809,6 +874,7 @@ mod tests {
                 data: String::from("590123412345"),
                 height: 80,
                 hri: Hri::Above,
+                module: 3,
             }]),
             "barcode text above the bars"
         );
@@ -818,6 +884,7 @@ mod tests {
                 data: String::from("590123412345"),
                 height: 80,
                 hri: Hri::Both,
+                module: 3,
             }]),
             "barcode text above the bars"
         );
@@ -827,6 +894,7 @@ mod tests {
                 data: String::from("59012341234é"),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             }]),
             "non-ASCII barcode data \"59012341234é\""
         );
@@ -836,6 +904,7 @@ mod tests {
                 data: String::from("59012341234\u{1E}"),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             }]),
             "barcode data contains RS"
         );
@@ -845,6 +914,7 @@ mod tests {
                 data: String::from("A\n"),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             }]),
             "barcode data contains a control character"
         );
@@ -854,6 +924,7 @@ mod tests {
                 data: String::from("A\u{7f}"),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             }]),
             "barcode data contains a control character"
         );
@@ -863,6 +934,7 @@ mod tests {
                 data: String::from("123"),
                 height: 80,
                 hri: Hri::Below,
+                module: 3,
             }]),
             "ITF needs an even number of digits, got 3"
         );
@@ -941,6 +1013,7 @@ mod tests {
                     data: String::from("590123412345"),
                     height: 80,
                     hri: Hri::Below,
+                    module: 3,
                 }],
                 &profile
             ),

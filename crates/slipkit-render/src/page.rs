@@ -9,8 +9,8 @@
 //! The result is a print, not a screenshot. These choices approximate what the
 //! printer does:
 //!
-//! - Barcode modules are three dots wide, the printer's default. Code 39 and
-//!   ITF also use a wide element that depends on the protocol and the vendor.
+//! - A barcode draws at its operation's module width. Code 39 and ITF also use
+//!   a wide element that depends on the protocol and the vendor.
 //! - QR and barcode symbols carry no quiet zone. The layout supplies the white
 //!   space around them.
 //! - Human-readable barcode text uses font A at normal size.
@@ -346,6 +346,7 @@ impl<'a> Machine<'a> {
                     data,
                     height,
                     hri,
+                    module,
                 } => {
                     self.before_graphic(target);
                     let spec = BarcodeSpec {
@@ -353,6 +354,7 @@ impl<'a> Machine<'a> {
                         data,
                         height: (*height).max(1),
                         hri: *hri,
+                        module: *module,
                     };
                     let cell = self.profile.cell(Font::A);
                     let rows = hri_rows(*hri);

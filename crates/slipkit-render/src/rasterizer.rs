@@ -142,6 +142,7 @@ impl Rasterize for Rasterizer<'_> {
                     data,
                     bar_height,
                     hri,
+                    module,
                     x,
                     y,
                     ..
@@ -151,6 +152,7 @@ impl Rasterize for Rasterizer<'_> {
                         data,
                         height: *bar_height,
                         hri: *hri,
+                        module: *module,
                     };
                     self.painter
                         .draw_barcode(&mut bitmap, &spec, profile, point(*x, *y))
