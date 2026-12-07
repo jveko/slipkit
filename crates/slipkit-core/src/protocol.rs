@@ -140,6 +140,14 @@ pub enum Op {
         module: u8,
     },
     /// Cuts the paper.
+    ///
+    /// StarPRNT feeds the paper to the printer's cutting position first.
+    /// ESC/POS cuts at the current position.
+    ///
+    /// The encoder returns [`Error::Unsupported`] when the profile does not
+    /// report the requested mode. Lowering falls back to the other reported
+    /// mode; for a profile with no cutter it feeds to the tear bar on StarPRNT,
+    /// or feeds four lines when it has no tear bar.
     Cut(CutMode),
     /// Feeds the paper to the tear bar position.
     ///

@@ -518,7 +518,7 @@
           ]
         },
         {
-          "description": "Cuts the paper.",
+          "description": "Cuts the paper. A full cut falls back to a partial cut on a printer that\nreports only the partial mode. A StarPRNT printer feeds the paper to its\ncutting position first; a printer without a cutter feeds to the tear bar,\nor feeds four lines when it has no tear bar.",
           "type": "object",
           "properties": {
             "mode": {

@@ -74,6 +74,18 @@ fn with_setup(tail: impl IntoIterator<Item = Op>) -> Vec<Op> {
     ops
 }
 
+fn star_setup() -> Vec<Op> {
+    vec![
+        Op::Init,
+        Op::KanjiMode(false),
+        Op::InternationalCharacterSet(0),
+        Op::MotionUnits {
+            horizontal: 203,
+            vertical: 203,
+        },
+    ]
+}
+
 /// A StarPRNT profile with the capabilities the fallbacks need.
 fn star_profile() -> Profile {
     let mut profile = profile_with(
@@ -234,6 +246,61 @@ fn cut_without_a_cutter_only_feeds() {
     assert_eq!(
         to_ops(&cut, &profile, RenderMode::Auto).unwrap(),
         with_setup([Op::FeedLines(4)])
+    );
+}
+
+#[test]
+fn a_star_cut_does_not_feed_three_lines() {
+    let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let mut expected = star_setup();
+    expected.push(Op::Cut(CutMode::Partial));
+    assert_eq!(
+        to_ops(&document, &star_profile(), RenderMode::Auto).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn a_star_cut_without_a_cutter_tears_off() {
+    let mut profile = star_profile();
+    profile.caps.cut_full = false;
+    profile.caps.cut_partial = false;
+    profile.caps.tear_bar = true;
+    let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let mut expected = star_setup();
+    expected.push(Op::TearOff);
+    assert_eq!(
+        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn an_escpos_tear_bar_flag_still_feeds() {
+    let caps = Capabilities {
+        tear_bar: true,
+        ..Capabilities::default()
+    };
+    let profile = profile_with(caps, Protocol::EscPos, Some(180), Vec::new());
+    let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    assert_eq!(
+        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        with_setup([Op::FeedLines(4)])
+    );
+}
+
+#[test]
+fn a_star_cut_without_a_tear_bar_only_feeds() {
+    let mut profile = star_profile();
+    profile.caps.cut_full = false;
+    profile.caps.cut_partial = false;
+    profile.caps.tear_bar = false;
+    let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
+    let mut expected = star_setup();
+    expected.push(Op::FeedLines(4));
+    assert_eq!(
+        to_ops(&document, &profile, RenderMode::Auto).unwrap(),
+        expected
     );
 }
 

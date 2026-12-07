@@ -291,6 +291,15 @@ impl Profile {
         }
     }
 
+    /// Returns whether the protocol needs a feed before cutting.
+    ///
+    /// ESC/POS cuts at the current position, so lowering feeds three lines to
+    /// clear the last printed row. StarPRNT feeds to its cutting position in
+    /// the cut command.
+    pub(crate) fn cut_needs_feed_lines(&self) -> bool {
+        !matches!(self.protocol, Protocol::StarPrnt)
+    }
+
     /// Returns the printer's default line advance in dots.
     ///
     /// StarPRNT selects a 4 mm line feed, which is 40/254 inch. Other

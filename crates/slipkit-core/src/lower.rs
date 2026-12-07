@@ -33,7 +33,7 @@ use crate::Error;
 use crate::codepage;
 use crate::layout::{self, PlacedLeaf, TextStyle};
 use crate::model::{CutMode, Ecc, Font, Hri, Node, TextAlign};
-use crate::profile::Profile;
+use crate::profile::{Profile, Protocol};
 use crate::protocol::Op;
 use crate::raster::{Rasterize, drawing_profile};
 
@@ -1249,8 +1249,13 @@ fn cut(ops: &mut Vec<Op>, requested: CutMode, profile: &Profile) {
 
     match chosen {
         Some(mode) => {
-            ops.push(Op::FeedLines(3));
+            if profile.cut_needs_feed_lines() {
+                ops.push(Op::FeedLines(3));
+            }
             ops.push(Op::Cut(mode));
+        }
+        None if profile.protocol == Protocol::StarPrnt && profile.caps.tear_bar => {
+            ops.push(Op::TearOff);
         }
         None => ops.push(Op::FeedLines(4)),
     }

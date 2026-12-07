@@ -347,8 +347,8 @@ fn star_rasters(bytes: &[u8]) -> Vec<Vec<u8>> {
 /// byte. A document that fails to draw fails on both with the same reason.
 ///
 /// The feed difference is framing, not payload: Star `FeedLines` is `n * 32`
-/// dots and the cut feed is 12 mm, against about `n * 34` on ESC/POS at
-/// 203 dpi. The comparison covers the raster payload bytes only.
+/// dots and the Star cut feed is firmware-defined, against about `n * 34` on
+/// ESC/POS at 203 dpi. The comparison covers the raster payload bytes only.
 #[test]
 fn raster_payloads_match_between_star_and_escpos() {
     let painter = fallback_painter();

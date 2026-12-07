@@ -237,7 +237,10 @@ pub enum Node {
     Barcode(Barcode),
     /// Advances the paper.
     Feed(Feed),
-    /// Cuts the paper.
+    /// Cuts the paper. A full cut falls back to a partial cut on a printer that
+    /// reports only the partial mode. A StarPRNT printer feeds the paper to its
+    /// cutting position first; a printer without a cutter feeds to the tear bar,
+    /// or feeds four lines when it has no tear bar.
     Cut(Cut),
     /// Opens the cash drawer.
     Drawer(Drawer),

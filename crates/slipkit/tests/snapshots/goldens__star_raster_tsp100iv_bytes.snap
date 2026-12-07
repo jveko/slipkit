@@ -2,7 +2,7 @@
 source: crates/slipkit/tests/goldens.rs
 expression: "elided_hexdump_with_header(&bytes, &rasters(&ops), star_header)"
 ---
-sha256: b1c9fceb706f7b3f83bbe39da904320c9c5bebd0f66b89a060a275f5e98e940a
+sha256: fc88f27d70fdd83dc58302cdb9187a1688118cc1653f7ac98cc60874599234ee
 1b 40 1b 7a 01 1b 71 1b 24 00 1b 52 00 1b 1d 53
 01 33 00 30 00 00
 <raster 408x48, 2448 bytes, sha256: b3c940a54a65e6af>
@@ -28,4 +28,4 @@ sha256: b1c9fceb706f7b3f83bbe39da904320c9c5bebd0f66b89a060a275f5e98e940a
 <raster 208x48, 1248 bytes, sha256: 98ba884f22a58a8f>
 1b 1d 53 01 1a 00 08 00 00
 <raster 208x8, 208 bytes, sha256: 2c2fe92da133fbd3>
-1b 61 02 1b 61 03 1b 64 01
+1b 61 02 1b 64 03

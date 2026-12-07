@@ -146,7 +146,14 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
                 if !supported {
                     return Err(unsupported(format!("{mode:?} cut on {}", profile.id)));
                 }
-                out.extend([ESC, b'd', u8::from(*mode == CutMode::Partial)]);
+                out.extend([
+                    ESC,
+                    b'd',
+                    match mode {
+                        CutMode::Full => 2,
+                        CutMode::Partial => 3,
+                    },
+                ]);
             }
             Op::TearOff => {
                 if !profile.caps.tear_bar {
@@ -948,8 +955,8 @@ mod tests {
 
     #[test]
     fn cut_pins() {
-        assert_eq!(bytes(&[Op::Cut(CutMode::Full)]), [0x1B, 0x64, 0x00]);
-        assert_eq!(bytes(&[Op::Cut(CutMode::Partial)]), [0x1B, 0x64, 0x01]);
+        assert_eq!(bytes(&[Op::Cut(CutMode::Full)]), [0x1B, 0x64, 0x02]);
+        assert_eq!(bytes(&[Op::Cut(CutMode::Partial)]), [0x1B, 0x64, 0x03]);
     }
 
     #[test]

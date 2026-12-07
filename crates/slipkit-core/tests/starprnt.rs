@@ -120,18 +120,17 @@ fn native_qr_and_ean13_lower_on_a_star_profile() {
 fn a_full_cut_on_tsp100iv_falls_back_to_partial() {
     let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"full"}}"#);
     let ops = to_ops(&document, &tsp100iv(), RenderMode::Auto).unwrap();
-    assert!(
-        ops.ends_with(&[Op::FeedLines(3), Op::Cut(CutMode::Partial)]),
-        "{ops:?}"
-    );
+    assert!(ops.ends_with(&[Op::Cut(CutMode::Partial)]), "{ops:?}");
+    assert!(!ops.contains(&Op::FeedLines(3)), "{ops:?}");
 }
 
 #[test]
-fn a_cut_on_sm_l200_only_feeds() {
+fn a_cut_on_sm_l200_feeds_to_the_tear_bar() {
     let document = document(r#"{"schema":1,"root":{"type":"cut","mode":"partial"}}"#);
     let ops = to_ops(&document, &sm_l200(), RenderMode::Auto).unwrap();
-    assert!(ops.ends_with(&[Op::FeedLines(4)]), "{ops:?}");
+    assert!(ops.ends_with(&[Op::TearOff]), "{ops:?}");
     assert!(!ops.iter().any(|op| matches!(op, Op::Cut(_))), "{ops:?}");
+    assert!(!ops.contains(&Op::FeedLines(4)), "{ops:?}");
 }
 
 #[test]
@@ -140,6 +139,15 @@ fn a_tear_off_on_sm_l200_emits_its_bytes() {
         protocol::encode(&[Op::TearOff], &profile::by_id("SM-L200").unwrap()).unwrap(),
         [0x1B, 0x64, 0x74]
     );
+}
+
+#[test]
+fn a_cut_on_a_star_model_without_a_cutter_is_unsupported() {
+    let profile = profile::by_id("SM-L200").unwrap();
+    match protocol::encode(&[Op::Cut(CutMode::Partial)], &profile) {
+        Err(Error::Unsupported(reason)) => assert_eq!(reason, "Partial cut on SM-L200"),
+        other => panic!("expected an unsupported error, got {other:?}"),
+    }
 }
 
 #[test]
