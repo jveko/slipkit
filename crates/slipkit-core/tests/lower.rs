@@ -623,6 +623,37 @@ fn two_codes_or_text_beside_a_code_are_unsupported() {
     );
 }
 
+#[test]
+fn a_band_with_three_codes_names_the_second_by_top_edge() {
+    // Member order by top edge is a, tall, b, so the second code is the tall
+    // QR. Document order would name the column's second QR.
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","children":[
+                {"type":"column","children":[
+                    {"type":"qr","data":"a","module":2},
+                    {"type":"qr","data":"b","module":2}]},
+                {"type":"qr","data":"tall","module":8}
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "a line contains more than one code");
+}
+
+#[test]
+fn a_band_names_the_second_code_by_top_edge_not_document_order() {
+    // Bottom alignment puts the taller QR above the shorter one. The top-edge
+    // order is the tall QR then the short QR, while document order is the
+    // short QR then the tall one. The top-edge second is root.children[0].
+    let error = unsupported_message(
+        r#"{"schema":1,"root":{"type":"row","style":{"align_items":"end"},"children":[
+                {"type":"qr","data":"a","module":2},
+                {"type":"qr","data":"hello","module":8}
+            ]}}"#,
+    );
+    assert_eq!(error.path(), Some("root.children[0]"));
+    assert_eq!(error_reason(&error), "a line contains more than one code");
+}
+
 const FALLBACK_CASES: &[(&str, &str)] = &[
     (
         r#"{"schema":1,"root":{"type":"image","data":"AAAA"}}"#,
@@ -725,37 +756,6 @@ const FALLBACK_CASES: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn a_band_with_three_codes_names_the_second_by_top_edge() {
-    // Member order by top edge is a, tall, b, so the second code is the tall
-    // QR. Document order would name the column's second QR.
-    let error = unsupported_message(
-        r#"{"schema":1,"root":{"type":"row","children":[
-                {"type":"column","children":[
-                    {"type":"qr","data":"a","module":2},
-                    {"type":"qr","data":"b","module":2}]},
-                {"type":"qr","data":"tall","module":8}
-            ]}}"#,
-    );
-    assert_eq!(error.path(), Some("root.children[1]"));
-    assert_eq!(error_reason(&error), "a line contains more than one code");
-}
-
-#[test]
-fn a_band_names_the_second_code_by_top_edge_not_document_order() {
-    // Bottom alignment puts the taller QR above the shorter one. The top-edge
-    // order is the tall QR then the short QR, while document order is the
-    // short QR then the tall one. The top-edge second is root.children[0].
-    let error = unsupported_message(
-        r#"{"schema":1,"root":{"type":"row","style":{"align_items":"end"},"children":[
-                {"type":"qr","data":"a","module":2},
-                {"type":"qr","data":"hello","module":8}
-            ]}}"#,
-    );
-    assert_eq!(error.path(), Some("root.children[0]"));
-    assert_eq!(error_reason(&error), "a line contains more than one code");
-}
-
-#[test]
 fn native_fallback_errors_name_the_culprit() {
     for (json, path) in FALLBACK_CASES {
         let error = to_ops(
@@ -804,6 +804,35 @@ fn a_size_over_the_profile_limit_names_the_text() {
     )
     .unwrap_err();
     assert_eq!(error.path(), Some("root"));
+    assert_eq!(
+        error_reason(&error),
+        "character size needs raster output on this printer"
+    );
+}
+
+#[test]
+fn a_row_over_the_size_limit_names_the_first_text() {
+    let profile = profile_with(
+        Capabilities {
+            max_magnification: 1,
+            ..Capabilities::default()
+        },
+        Protocol::EscPos,
+        Some(203),
+        Vec::new(),
+    );
+    let document = document(
+        r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"a","style":{"size":[2,1]}},
+        {"type":"text","content":"b","style":{"size":[2,1]}}]}}"#,
+    );
+    let error = to_ops(
+        &document,
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+    )
+    .unwrap_err();
+    assert_eq!(error.path(), Some("root.children[0]"));
     assert_eq!(
         error_reason(&error),
         "character size needs raster output on this printer"
@@ -3417,12 +3446,45 @@ fn from_json_accepts_only_an_object() {
 }
 
 #[test]
+fn from_json_rejects_duplicate_keys() {
+    // The derived deserializer rejects a repeated field, and from_json reads
+    // the same text once the object check passes.
+    assert!(matches!(
+        Options::from_json(r#"{"mode":"auto","mode":"native"}"#),
+        Err(Error::Json(_))
+    ));
+}
+
+#[test]
 fn a_non_object_options_input_names_the_expected_object() {
     let error = Options::from_json("[]").unwrap_err();
     assert_eq!(
         error.to_string(),
         "invalid JSON: invalid type: a value that is not a JSON object, \
          expected a JSON object of options"
+    );
+}
+
+#[test]
+fn a_native_code_misaligned_by_clear_space_fails_without_a_retry() {
+    // The divider fills the row and the QR sits at its right edge with 32
+    // dots of clear space, which is off the alignment grid. Dropping the clear
+    // space would align the code and print it, but a Native fallback does not
+    // retry.
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"row","children":[
+            {"type":"spacer"},{"type":"divider"},
+            {"type":"qr","data":"https://example.com/671","module":8}]}]}}"#;
+    let error = to_ops(
+        &document(json),
+        &tm_t88v(),
+        &Options::default().mode(RenderMode::Native),
+    )
+    .unwrap_err();
+    assert_eq!(error.path(), Some("root.children[0].children[2]"));
+    assert_eq!(
+        error_reason(&error),
+        "a code is not left-, centered or right-aligned on the print grid"
     );
 }
 

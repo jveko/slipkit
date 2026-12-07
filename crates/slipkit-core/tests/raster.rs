@@ -2154,6 +2154,22 @@ fn a_band_too_tall_names_the_lowest_part() {
 }
 
 #[test]
+fn a_band_too_tall_names_the_part_with_the_lowest_bottom() {
+    // The 328-dot image is 65,600 dots tall, past the bitmap range, but the
+    // column's last image ends at 68,000 dots, which is lower.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"row","children":[
+            {{"type":"image","data":"{TALL}","width":328}},
+            {{"type":"column","children":[
+                {{"type":"image","data":"{TALL}","width":240}},
+                {{"type":"image","data":"{TALL}","width":100}}]}}]}}}}"#
+    );
+    let error = error_of(&json, &profile::by_id("generic-80mm").unwrap());
+    assert_eq!(error.path(), Some("root.children[1].children[1]"));
+    assert_eq!(error_reason(&error), "the page is too tall to draw");
+}
+
+#[test]
 fn a_band_too_tall_names_the_tallest_text() {
     // The band bottom is 65,542 dots, past the bitmap range, and comes from the
     // second child; the first child only reaches 24 dots.
@@ -2495,6 +2511,32 @@ fn a_star_band_over_the_width_limit_names_the_node() {
     assert_eq!(error.path(), Some("root"));
     assert!(
         error_reason(&error).contains("a raster band is 1032 dots wide"),
+        "{error:?}"
+    );
+    assert!(error_reason(&error).contains("1024"), "{error:?}");
+}
+
+#[test]
+fn a_wide_star_band_does_not_retry_without_clear_space() {
+    // The text and QR mix in one band and the QR reserves 16 dots of clear
+    // space in the first pass, so the band is 1,040 dots wide and past the
+    // StarPRNT limit. Dropping the clear space would let it fit, but the width
+    // is final and the first pass reports it.
+    let mut profile = star_cell_profile(1200);
+    profile.caps.qr = true;
+    let json = r#"{"schema":1,"root":{"type":"row","children":[
+        {"type":"text","content":"A","style":{"width":940,"flex_shrink":0}},
+        {"type":"qr","data":"hi","module":4}]}}"#;
+    let error = to_ops_with(
+        &document(json),
+        &profile,
+        &Options::default().mode(RenderMode::Auto),
+        &Stub::new(),
+    )
+    .expect_err("the full-width band is past the StarPRNT raster limit");
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert!(
+        error_reason(&error).contains("a raster band is 1040 dots wide"),
         "{error:?}"
     );
     assert!(error_reason(&error).contains("1024"), "{error:?}");

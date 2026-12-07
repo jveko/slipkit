@@ -335,23 +335,34 @@ fn a_pulsing_drawer_reports_nothing() {
 
 #[test]
 fn the_report_is_deterministic() {
-    let json = format!(r#"{{"schema":1,"root":{{"type":"image","data":"{LOGO}"}}}}"#);
-    let document = document(&json);
-    let first = lower(
-        &document,
-        &tm_t88v(),
-        &Options::default(),
-        Some(&Marker::new()),
-    )
-    .unwrap();
-    let second = lower(
-        &document,
-        &tm_t88v(),
-        &Options::default(),
-        Some(&Marker::new()),
-    )
-    .unwrap();
-    assert_eq!(first.report, second.report);
+    let image = format!(r#"{{"schema":1,"root":{{"type":"image","data":"{LOGO}"}}}}"#);
+    let mixed = r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"ร้าน"},
+        {"type":"row","style":{"gap":8},"children":[
+            {"type":"qr","data":"hi","module":6},
+            {"type":"barcode","kind":"code128","data":"ABCDEFGH"}]},
+        {"type":"cut"}]}}"#;
+    for (json, profile) in [
+        (image.as_str(), tm_t88v()),
+        (mixed, profile::by_id("POS-5890").unwrap()),
+    ] {
+        let document = document(json);
+        let first = lower(
+            &document,
+            &profile,
+            &Options::default(),
+            Some(&Marker::new()),
+        )
+        .unwrap();
+        let second = lower(
+            &document,
+            &profile,
+            &Options::default(),
+            Some(&Marker::new()),
+        )
+        .unwrap();
+        assert_eq!(first.report, second.report);
+    }
 }
 
 #[test]
@@ -379,11 +390,20 @@ fn the_pos_report_serializes() {
 fn the_generic_report_serializes() {
     // generic-58mm has no cutter and no drawer pulse. POS-5890 can pulse, and
     // generic-58mm has no native barcode or QR, so no one profile produces all
-    // substitution kinds.
-    let json = r#"{"schema":1,"root":{"type":"column","children":[
-        {"type":"text","content":"Hi"},{"type":"cut"},{"type":"drawer"}]}}"#;
-    let document = document(json);
+    // substitution kinds. The image adds a raster band.
+    let json = format!(
+        r#"{{"schema":1,"root":{{"type":"column","children":[
+        {{"type":"text","content":"Hi"}},{{"type":"image","data":"{LOGO}"}},
+        {{"type":"cut"}},{{"type":"drawer"}}]}}}}"#
+    );
+    let document = document(&json);
     let profile = profile::by_id("generic-58mm").unwrap();
-    let lowered = lower(&document, &profile, &Options::default(), None).unwrap();
+    let lowered = lower(
+        &document,
+        &profile,
+        &Options::default(),
+        Some(&Marker::new()),
+    )
+    .unwrap();
     insta::assert_snapshot!(serde_json::to_string_pretty(&lowered.report).unwrap());
 }
