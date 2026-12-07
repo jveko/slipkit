@@ -215,3 +215,47 @@ fn a_page_too_tall_is_a_render_error() {
         "cannot render: the page is taller than 65535 dots"
     );
 }
+
+#[test]
+fn a_raster_preview_differs_from_the_auto_preview() {
+    let document = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"abcdefghijklmnopqrstuvwxyz0123","style":{"width":300}},
+            {"type":"feed","lines":1}]}}"#,
+    );
+    let profile = profile::by_id("TM-P80").unwrap();
+    let auto = Encoder::new(&profile).preview(&document).unwrap();
+    let raster = Encoder::new(&profile)
+        .mode(RenderMode::Raster)
+        .preview(&document)
+        .unwrap();
+    assert_ne!(
+        auto, raster,
+        "Auto uses 13-dot cells, Raster uses 12-dot cells"
+    );
+}
+
+#[test]
+fn a_caller_painter_draws_the_preview() {
+    let data = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../slipkit-render/testdata/IBMPlexMono-Regular.ttf"
+    ))
+    .expect("the Plex face is checked in");
+    let painter = Painter::with_font_data(data).expect("the Plex face parses");
+    let document = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+            {"type":"text","content":"Hi"},{"type":"feed","lines":1}]}}"#,
+    );
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let options = slipkit::Options::default();
+    let png = Encoder::new(&profile)
+        .painter(&painter)
+        .preview(&document)
+        .unwrap();
+    assert_eq!(
+        png,
+        expected_preview(&document, &profile, &options, &painter)
+    );
+    assert_ne!(png, Encoder::new(&profile).preview(&document).unwrap());
+}

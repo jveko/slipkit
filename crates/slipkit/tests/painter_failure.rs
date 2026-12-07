@@ -69,3 +69,29 @@ fn preview_without_a_font_is_a_render_error() {
         other => panic!("the preview needs the painter, got {other:?}"),
     }
 }
+
+#[test]
+fn an_encoder_raster_mode_fails_before_lowering_without_a_font() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    // An empty payload fails validation, so this document reaches a render
+    // error only when the painter is created before lowering.
+    let document = slipkit::Document::new(slipkit::Node::Qr(slipkit::model::Qr {
+        data: String::new(),
+        module: None,
+        ecc: None,
+        style: slipkit::model::Style::default(),
+    }));
+    match slipkit::Encoder::new(&profile)
+        .mode(RenderMode::Raster)
+        .encode(&document)
+    {
+        Err(Error::Render { path, reason }) => {
+            assert_eq!(path, None);
+            assert!(
+                reason.contains("no bundled font"),
+                "the reason names the missing font: {reason}"
+            );
+        }
+        other => panic!("raster mode needs the painter, got {other:?}"),
+    }
+}
