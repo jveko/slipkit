@@ -269,6 +269,17 @@ fn modules_outside_the_protocol_range_are_errors() {
         barcode_bitmap_at(&painter, &starprnt, BarcodeKind::Code39, "AB", Hri::None, 5),
         Err(Error::Symbol(_))
     ));
+    assert!(matches!(
+        barcode_bitmap_at(
+            &painter,
+            &starprnt,
+            BarcodeKind::Ean13,
+            "590123412345",
+            Hri::None,
+            5
+        ),
+        Err(Error::Symbol(_))
+    ));
     for module in [1u8, 7] {
         assert!(matches!(
             barcode_bitmap_at(
