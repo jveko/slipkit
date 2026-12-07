@@ -127,6 +127,9 @@ pub struct Capabilities {
     /// Feeds to the tear bar with the StarPRNT tear-bar command.
     #[serde(default)]
     pub tear_bar: bool,
+    /// Raster bit images can be sent in the compressed form.
+    #[serde(default)]
+    pub raster_compressed: bool,
     /// The graphics command set.
     pub graphics: bool,
     /// High-density image modes.
@@ -171,6 +174,7 @@ impl Default for Capabilities {
             bit_image_column: false,
             bit_image_raster: false,
             tear_bar: false,
+            raster_compressed: false,
             graphics: false,
             high_density: false,
             qr: false,

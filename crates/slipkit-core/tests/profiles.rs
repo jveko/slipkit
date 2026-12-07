@@ -171,6 +171,7 @@ fn builtin_capabilities_use_the_serde_defaults() {
     assert_eq!(caps.max_magnification, 8);
     assert_eq!(caps.max_qr_version, 40);
     assert!(!caps.tear_bar);
+    assert!(!caps.raster_compressed);
 }
 
 #[test]

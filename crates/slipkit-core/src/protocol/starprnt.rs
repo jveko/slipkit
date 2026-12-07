@@ -208,11 +208,57 @@ fn push_vertical(out: &mut Vec<u8>, dots: u32) {
     }
 }
 
-/// Writes `ESC GS S` and the packed bitmap rows.
+/// Packs `data` with the PackBits run-length scheme.
 ///
-/// The row byte count is 1 to 128 and the row count is 1 to 65535. Lowering
-/// splits a band into images of at most 48 rows (see [`crate::raster`]), so the
-/// SM-L series limit of 3200 rows is unreachable from a lowered document.
+/// A run of 2 to 128 equal bytes becomes a repeat header `257 - run` and the
+/// byte. A byte that starts no such run joins a literal group, which carries
+/// the header `len - 1` and up to 128 bytes. The scan treats `data` as one
+/// stream, so a run can cross a row boundary.
+fn compress(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut literals = [0u8; 128];
+    let mut literal_len = 0;
+    let mut at = 0;
+    while at < data.len() {
+        let byte = data[at];
+        let mut run = 1;
+        while at + run < data.len() && data[at + run] == byte && run < 128 {
+            run += 1;
+        }
+        if run >= 2 {
+            if literal_len > 0 {
+                out.push((literal_len - 1) as u8);
+                out.extend_from_slice(&literals[..literal_len]);
+                literal_len = 0;
+            }
+            out.extend([(257 - run) as u8, byte]);
+            at += run;
+        } else {
+            literals[literal_len] = byte;
+            literal_len += 1;
+            if literal_len == 128 {
+                out.push(127);
+                out.extend_from_slice(&literals);
+                literal_len = 0;
+            }
+            at += 1;
+        }
+    }
+    if literal_len > 0 {
+        out.push((literal_len - 1) as u8);
+        out.extend_from_slice(&literals[..literal_len]);
+    }
+    out
+}
+
+/// Writes `ESC GS S` and the packed bitmap rows, or `ESC GS X` with the
+/// packed stream when the profile accepts compressed raster images.
+///
+/// A compressed image has at most 800 rows and is used only when its header
+/// plus stream is shorter than the header plus the rows. The row byte count is
+/// 1 to 128 and the row count is 1 to 65535. Lowering splits a band into images
+/// of at most 48 rows (see [`crate::raster`]), so the SM-L series limit of 3200
+/// rows is unreachable from a lowered document.
 fn raster(out: &mut Vec<u8>, bitmap: &Bitmap, profile: &Profile) -> Result<(), Error> {
     if !profile.caps.bit_image_raster {
         return Err(unsupported(format!("raster images on {}", profile.id)));
@@ -228,6 +274,29 @@ fn raster(out: &mut Vec<u8>, bitmap: &Bitmap, profile: &Profile) -> Result<(), E
     }
     let [width_low, width_high] = width_bytes.to_le_bytes();
     let [height_low, height_high] = bitmap.height().to_le_bytes();
+    if profile.caps.raster_compressed && bitmap.height() <= 800 {
+        let compressed = compress(bitmap.data());
+        if 13 + compressed.len() < 9 + bitmap.data().len() {
+            let [p1, p2, p3, p4] = (compressed.len() as u32).to_le_bytes();
+            out.extend([
+                ESC,
+                GS,
+                b'X',
+                1,
+                width_low,
+                width_high,
+                height_low,
+                height_high,
+                p1,
+                p2,
+                p3,
+                p4,
+                0,
+            ]);
+            out.extend(compressed);
+            return Ok(());
+        }
+    }
     out.extend([
         ESC,
         GS,
@@ -391,7 +460,7 @@ fn unsupported(what: String) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::encode;
+    use super::{compress, encode};
     use crate::Error;
     use crate::barcode::barcode_width;
     use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
@@ -670,6 +739,165 @@ mod tests {
         );
         let zero_rows = Bitmap::from_data(16, 0, Vec::new()).unwrap();
         assert_eq!(reason(&[Op::Raster(zero_rows)]), "raster height 0");
+    }
+
+    fn decompress(compressed: &[u8], expected: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < compressed.len() {
+            let header = compressed[at] as i8;
+            at += 1;
+            match header {
+                0..=127 => {
+                    let count = header as usize + 1;
+                    out.extend_from_slice(&compressed[at..at + count]);
+                    at += count;
+                }
+                -127..=-1 => {
+                    let count = (1 - header as isize) as usize;
+                    let byte = compressed[at];
+                    at += 1;
+                    for _ in 0..count {
+                        out.push(byte);
+                    }
+                }
+                -128 => {}
+            }
+        }
+        assert_eq!(out.len(), expected, "decompressed length");
+        out
+    }
+
+    const MANUAL_RAW: [u8; 32] = [
+        0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x80, 0x00, 0x08, 0x00, 0x00, 0x80, 0x00, 0x08,
+        0x00, 0x00, 0x80, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF,
+    ];
+
+    #[test]
+    fn the_manual_vector_decompresses() {
+        let compressed = [
+            0xFD, 0x00, 0x00, 0x08, 0xFF, 0x00, 0x02, 0x80, 0x00, 0x08, 0xFF, 0x00, 0x02, 0x80,
+            0x00, 0x08, 0xFF, 0x00, 0x00, 0x80, 0xF3, 0xFF,
+        ];
+        assert_eq!(decompress(&compressed, 32), MANUAL_RAW);
+    }
+
+    #[test]
+    fn the_compressor_round_trips() {
+        assert_eq!(decompress(&compress(&MANUAL_RAW), 32), MANUAL_RAW);
+    }
+
+    #[test]
+    fn a_compressed_run_round_trips() {
+        let raw = [
+            0x11, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x33, 0x44,
+        ];
+        assert_eq!(decompress(&compress(&raw), raw.len()), raw);
+    }
+
+    #[test]
+    fn compressed_raster_uses_the_compressed_form() {
+        let mut profile = star_profile();
+        profile.caps.raster_compressed = true;
+        let bitmap = Bitmap::from_data(16, 8, vec![0; 16]).unwrap();
+        assert_eq!(
+            encode(&[Op::Raster(bitmap)], &profile).unwrap(),
+            [
+                0x1B, 0x1D, 0x58, 0x01, 0x02, 0x00, 0x08, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0xF1,
+                0x00,
+            ]
+        );
+    }
+
+    #[test]
+    fn compressed_raster_falls_back_when_larger() {
+        let mut profile = star_profile();
+        profile.caps.raster_compressed = true;
+        let data = [
+            0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF,
+            0x00, 0xFF,
+        ];
+        let bitmap = Bitmap::from_data(16, 8, data.to_vec()).unwrap();
+        let bytes = encode(&[Op::Raster(bitmap)], &profile).unwrap();
+        assert_eq!(&bytes[..4], &[0x1B, 0x1D, 0x53, 0x01]);
+    }
+
+    #[test]
+    fn compressed_raster_falls_back_over_800_rows() {
+        let mut profile = star_profile();
+        profile.caps.raster_compressed = true;
+        let bitmap = Bitmap::from_data(8, 801, vec![0; 801]).unwrap();
+        let bytes = encode(&[Op::Raster(bitmap)], &profile).unwrap();
+        assert_eq!(&bytes[..4], &[0x1B, 0x1D, 0x53, 0x01]);
+    }
+
+    #[test]
+    fn compressed_size_boundary_uses_raw_at_equal_size() {
+        let mut profile = star_profile();
+        profile.caps.raster_compressed = true;
+        let six = Bitmap::from_data(8, 6, vec![0; 6]).unwrap();
+        assert_eq!(
+            &encode(&[Op::Raster(six)], &profile).unwrap()[..4],
+            &[0x1B, 0x1D, 0x53, 0x01]
+        );
+        let seven = Bitmap::from_data(8, 7, vec![0; 7]).unwrap();
+        assert_eq!(
+            encode(&[Op::Raster(seven)], &profile).unwrap(),
+            [
+                0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x07, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0xFA,
+                0x00,
+            ]
+        );
+    }
+
+    #[test]
+    fn compressed_height_boundary_is_800() {
+        let mut profile = star_profile();
+        profile.caps.raster_compressed = true;
+        let bitmap = Bitmap::from_data(8, 800, vec![0; 800]).unwrap();
+        let bytes = encode(&[Op::Raster(bitmap)], &profile).unwrap();
+        assert_eq!(
+            &bytes[..13],
+            &[
+                0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x20, 0x03, 0x0E, 0x00, 0x00, 0x00, 0x00
+            ]
+        );
+    }
+
+    #[test]
+    fn a_profile_without_compression_keeps_the_raw_form() {
+        let bitmap = Bitmap::from_data(16, 8, vec![0; 16]).unwrap();
+        assert_eq!(
+            &bytes(&[Op::Raster(bitmap)])[..4],
+            &[0x1B, 0x1D, 0x53, 0x01]
+        );
+    }
+
+    #[test]
+    fn a_long_run_is_split_at_128() {
+        assert_eq!(compress(&[0; 300]), [0x81, 0x00, 0x81, 0x00, 0xD5, 0x00]);
+        assert_eq!(decompress(&compress(&[0; 300]), 300), [0; 300]);
+    }
+
+    #[test]
+    fn a_long_literal_is_split_at_128() {
+        let raw: Vec<u8> = (0..130).map(|i| i as u8).collect();
+        let compressed = compress(&raw);
+        assert_eq!(compressed[0], 0x7F);
+        assert_eq!(&compressed[1..129], &raw[..128]);
+        assert_eq!(compressed[129], 0x01);
+        assert_eq!(&compressed[130..], &raw[128..]);
+        assert_eq!(decompress(&compressed, raw.len()), raw);
+    }
+
+    #[test]
+    fn compress_matches_the_manual_output() {
+        let manual = [
+            0xFD, 0x00, 0x00, 0x08, 0xFF, 0x00, 0x02, 0x80, 0x00, 0x08, 0xFF, 0x00, 0x02, 0x80,
+            0x00, 0x08, 0xFF, 0x00, 0x00, 0x80, 0xF3, 0xFF,
+        ];
+        assert_eq!(compress(&MANUAL_RAW), manual);
     }
 
     #[test]
