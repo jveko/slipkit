@@ -1437,6 +1437,29 @@ fn a_page_too_wide_to_draw_names_the_rightmost_node() {
 }
 
 #[test]
+fn a_page_too_wide_to_draw_names_the_rightmost_child() {
+    let profile = Profile {
+        media: Media {
+            width_dots: Some(65_535),
+            ..tm_t88v().media.clone()
+        },
+        ..tm_t88v()
+    };
+    let json = r#"{"schema":1,"root":{"type":"row","style":{"justify":"end"},"children":[
+        {"type":"text","content":"A"},
+        {"type":"text","content":"B"}]}}"#;
+    let error = to_ops_with(
+        &document(json),
+        &profile,
+        RenderMode::Raster,
+        &Marker::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.path(), Some("root.children[1]"));
+    assert_eq!(error_reason(&error), "the page is too wide to draw");
+}
+
+#[test]
 fn mixed_character_sizes_are_unsupported() {
     assert_eq!(
         error_reason(&unsupported_message(
