@@ -197,6 +197,20 @@ fn text_run_merges_and_unknown_bytes_merge() {
 }
 
 #[test]
+fn text_merges_across_a_command_that_emits_nothing() {
+    let p = tsp();
+    // `ESC GS y S 1 1` sets the ECC level and emits no operation, so the text
+    // on either side of it is one run.
+    assert_eq!(
+        star_decode(
+            &[b'a', b'b', 0x1B, 0x1D, 0x79, 0x53, b'1', 0x01, b'c', b'd'],
+            &p
+        ),
+        [Op::Text(String::from("abcd"))]
+    );
+}
+
+#[test]
 fn the_protocol_decoder_selects_by_profile() {
     let star = tsp();
     let bytes = slipkit_core::protocol::starprnt::encode(&[Op::Init], &star).unwrap();
@@ -414,6 +428,25 @@ fn drawer_decodes_from_its_parts() {
                 pin: 2,
                 on_ms: 100,
                 off_ms: 500
+            }
+        ]
+    );
+}
+
+#[test]
+fn a_zero_drawer_parameter_keeps_the_command() {
+    let p = tsp();
+    // `ESC BEL n1 n2` requires both pulses in 1 to 127. A zero pulse leaves
+    // the four command bytes unknown, and the following `BEL` uses the
+    // default pulse rather than a zero-width one.
+    assert_eq!(
+        star_decode(&[0x1B, 0x07, 0x00, 0x14, 0x07], &p),
+        [
+            unknown(&[0x1B, 0x07, 0x00, 0x14]),
+            Op::Drawer {
+                pin: 2,
+                on_ms: 200,
+                off_ms: 200
             }
         ]
     );
@@ -828,6 +861,19 @@ fn compressed_raster_image_decodes() {
     ];
     over_literal.extend([0x01, 0x41, 0x42, 0x81, 0x00]);
     assert_eq!(star_decode(&over_literal, &p), [unknown(&over_literal)]);
+}
+
+#[test]
+fn a_packbits_stream_that_expands_short_is_refused() {
+    let p = tsp();
+    // Two row bytes expect exactly two bytes back. The stream holds one
+    // complete literal run (`00` copies `FF`), one byte short of the two
+    // expected, so it is unknown over the whole stated length instead of
+    // being padded to the expected size.
+    let short = [
+        0x1B, 0x1D, 0x58, 0x01, 0x02, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
+    ];
+    assert_eq!(star_decode(&short, &p), [unknown(&short)]);
 }
 
 fn manual_raw() -> Vec<u8> {
@@ -1682,4 +1728,28 @@ fn qr_payload_bound_is_inclusive() {
         other => panic!("{other:?}"),
     }
     assert_eq!(ops[148], unknown(&[0x1B, 0x1D, 0x79, 0x50]));
+}
+
+#[test]
+fn qr_data_one_byte_over_the_cap_is_refused() {
+    let p = tsp();
+    // `D 1` accepts at most 7,089 bytes. A count of 7,090 leaves the whole
+    // command unknown and clears the payload, so the following print is
+    // unknown as well.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xB2, 0x1B];
+    bytes.extend(vec![b'A'; 7090]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    assert_eq!(star_decode(&bytes, &p), [unknown(&bytes)]);
+}
+
+#[test]
+fn a_payloadless_print_keeps_only_its_own_bytes() {
+    let p = tsp();
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x79, 0x50, b'Z'], &p),
+        [
+            unknown(&[0x1B, 0x1D, 0x79, 0x50]),
+            Op::Text(String::from("Z"))
+        ]
+    );
 }
