@@ -14,6 +14,7 @@ schema = ["slipkit-core/schema"]
 raster = ["dep:slipkit-render"]
 preview = ["raster"]
 bundled-font = ["raster", "slipkit-render/bundled-font"]
+transport = []
 
 [dependencies]
 slipkit-core = { workspace = true, features = ["std"] }

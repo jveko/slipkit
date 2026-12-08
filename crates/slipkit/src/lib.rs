@@ -37,6 +37,8 @@
 //!   font to draw and preview
 //! - `builtin-profiles`: profiles for common printers
 //! - `schema`: the JSON schema for documents
+//! - `transport`: the `Transport` trait, which a connection implements to
+//!   carry one job to a printer, and the errors a failed step reports
 //!
 //! # Examples
 //!
@@ -95,6 +97,11 @@ use slipkit_core::raster::{BandImage, RasterError, Rasterize};
 
 #[cfg(feature = "raster")]
 pub use slipkit_render::Painter;
+
+#[cfg(feature = "transport")]
+pub mod transport;
+#[cfg(feature = "transport")]
+pub use transport::{Operation, Transport, TransportError};
 
 #[cfg(feature = "raster")]
 thread_local! {
