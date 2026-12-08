@@ -99,6 +99,17 @@ profiles *args:
 schema:
     cargo xtask schema
 
+# Format, analyze and test the Dart package
+flutter-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd bindings/flutter
+    # `dart pub` cannot resolve the example's `flutter_test` SDK dependency; `flutter pub` can.
+    flutter pub get
+    dart format --output=none --set-exit-if-changed lib test tool hook
+    dart analyze --fatal-warnings --fatal-infos lib test tool hook
+    dart test
+
 # Fuzz one target, libFuzzer flags go after the target
 fuzz target="document" *args:
     cargo +nightly fuzz run {{ target }} -- {{ if args == "" { "-max_total_time=60" } else { args } }}
