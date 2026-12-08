@@ -188,6 +188,21 @@ impl<'a, T: Transport> Printer<'a, T> {
     /// the profile, and [`PrintError::Transport`] when the transport cannot
     /// open, write, flush or finish the job. A transport error names the
     /// device address and the step that failed.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # #[cfg(all(feature = "tcp", feature = "builtin-profiles"))]
+    /// # {
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let mut printer = slipkit::Printer::tcp("192.168.1.50", profile)?;
+    /// let document = slipkit::Document::from_json(
+    ///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+    /// )?;
+    /// let report = printer.print(&document)?;
+    /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn print(&mut self, document: &Document) -> Result<Report, PrintError> {
         let output = self.encode(document)?;
         self.send(&output.bytes)?;

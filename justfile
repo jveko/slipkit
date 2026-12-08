@@ -53,9 +53,23 @@ doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
 
 # Check every feature combination, warnings are errors
+#
+# The transport features are checked on their own instead of in the powerset.
+# `tcp` enables `transport`, so the full powerset triples the builds for
+# combinations that add no coverage. The powerset keeps every combination of
+# the document, drawing, profile and schema features, and the explicit runs
+# cover `transport` and `tcp` with and without the default features.
 features:
-    RUSTFLAGS="-D warnings" cargo hack check --feature-powerset --all-targets --locked
-    cargo hack test -p slipkit --feature-powerset --locked
+    RUSTFLAGS="-D warnings" cargo hack check --feature-powerset --exclude-features transport,tcp --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo hack check -p slipkit --features transport --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo hack check -p slipkit --features tcp --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo hack check -p slipkit --no-default-features --features transport --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo hack check -p slipkit --no-default-features --features tcp --all-targets --locked
+    cargo hack test -p slipkit --feature-powerset --exclude-features transport,tcp --locked
+    cargo hack test -p slipkit --features transport --locked
+    cargo hack test -p slipkit --features tcp --locked
+    cargo hack test -p slipkit --no-default-features --features transport --locked
+    cargo hack test -p slipkit --no-default-features --features tcp --locked
 
 # Regenerate bundled ESC/POS profiles from the pinned escpos-printer-db commit
 profiles *args:

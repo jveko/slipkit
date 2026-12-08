@@ -40,6 +40,9 @@
 //! - `transport`: the `Transport` trait, which a connection implements to
 //!   carry one job to a printer, `Printer`, which encodes a document and
 //!   sends it through a transport, and the errors a failed step reports
+//! - `tcp`: `TcpTransport`, a connection to a printer that prints on TCP
+//!   port 9100. It implies `transport` and uses `std::net`, so it is off by
+//!   default
 //!
 //! # Examples
 //!
@@ -101,11 +104,15 @@ pub use slipkit_render::Painter;
 
 #[cfg(feature = "transport")]
 mod printer;
+#[cfg(feature = "tcp")]
+mod tcp;
 #[cfg(feature = "transport")]
 pub mod transport;
 
 #[cfg(feature = "transport")]
 pub use printer::{PrintError, Printer};
+#[cfg(feature = "tcp")]
+pub use tcp::TcpTransport;
 #[cfg(feature = "transport")]
 pub use transport::{Operation, Transport, TransportError};
 

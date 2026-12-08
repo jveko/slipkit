@@ -15,6 +15,7 @@ raster = ["dep:slipkit-render"]
 preview = ["raster"]
 bundled-font = ["raster", "slipkit-render/bundled-font"]
 transport = []
+tcp = ["transport"]
 
 [dependencies]
 slipkit-core = { workspace = true, features = ["std"] }
