@@ -42,16 +42,18 @@ StarPRNT. It can also draw a PNG preview of a receipt, so you can check the resu
 - **Command line.** The `slipkit` binary draws a receipt as a PNG, prints it as printer bytes, and
   runs a virtual receipt printer that draws each job it receives as an image. Run it with
   `cargo run -p slipkit-cli --`.
+- **Network printing.** `Printer::tcp` sends a receipt to a printer on TCP port 9100. Each print
+  uses one connection. The `tcp` feature enables it.
 - **Small core.** `slipkit-core` builds without the standard library, so it can run on embedded
   targets.
 
 ## Example
 
-```rust
+```rust,no_run
 use slipkit::ui::*;
 use slipkit::{Encoder, Receipt, profile};
 
-fn main() -> Result<(), slipkit::Error> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = Receipt::new()
         .child(text("Hello").bold())
         .child(divider())
@@ -63,16 +65,20 @@ fn main() -> Result<(), slipkit::Error> {
     let png = Encoder::new(&profile).preview(&receipt)?;
     std::fs::write("receipt.bin", output.bytes).expect("write bytes");
     std::fs::write("receipt.png", png).expect("write preview");
+
+    let mut printer = slipkit::Printer::tcp("192.168.1.50:9100", profile)?;
+    printer.print(&receipt)?;
     Ok(())
 }
 ```
 
-Send `output.bytes` to the printer over any connection you already have, such as TCP port 9100. Use
-`Encoder::painter` to supply your own fonts for drawn text.
+`Printer::tcp` opens one connection, sends the encoded bytes and closes it after the job. It is
+behind the `tcp` feature, which a caller enables in its `Cargo.toml`. Use `Encoder::painter` to
+supply your own fonts for drawn text.
 
 The same receipt as a JSON document:
 
-```rust
+```rust,no_run
 fn main() -> Result<(), slipkit::Error> {
     let document = slipkit::Document::from_json(r#"{
         "schema": 1,
@@ -149,12 +155,13 @@ byte runs and 64 status answers, then a line with the count not shown. A later s
 | `slipkit-cli` | The slipkit binary: preview, encode and the virtual printer |
 
 Cargo features of `slipkit`, enabled by default: `builtin-profiles`, `preview` and `bundled-font`.
-`raster` enables the fallback drawing, and `schema` exposes the JSON schema for documents.
+`raster` enables the fallback drawing, and `schema` exposes the JSON schema for documents. `transport`
+enables `Printer` and the transport trait; `tcp` adds the TCP transport and implies `transport`. Both
+are off by default.
 
 ## Status
 
-Early development. The crates are not on crates.io. Planned next: a TCP transport and Flutter
-bindings. See [ROADMAP.md](ROADMAP.md) for the longer direction.
+Early development. The crates are not on crates.io. Planned next: Flutter bindings. See [ROADMAP.md](ROADMAP.md) for the longer direction.
 
 ## License
 

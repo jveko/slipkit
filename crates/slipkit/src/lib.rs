@@ -116,6 +116,16 @@ pub use tcp::TcpTransport;
 #[cfg(feature = "transport")]
 pub use transport::{Operation, Transport, TransportError};
 
+/// The project README, checked as documentation and doctests.
+#[cfg(all(
+    doctest,
+    feature = "tcp",
+    feature = "builtin-profiles",
+    feature = "preview"
+))]
+#[doc = include_str!("../../../README.md")]
+struct ReadmeDocs;
+
 #[cfg(feature = "raster")]
 thread_local! {
     static DEFAULT_PAINTER: std::cell::RefCell<Option<Result<Painter, String>>> =
