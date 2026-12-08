@@ -621,6 +621,68 @@ fn a_trailing_command_is_unknown() {
 }
 
 #[test]
+fn binary_parameter_bytes_are_not_aliases() {
+    let p = tsp();
+    // Page mode's counted forms are the ASCII digits only, and `ESC GS B`
+    // counts only after an ASCII zero; `ESC RS F` reads only the binary 0
+    // and 1 as Font A and B. The binary bytes keep the family's
+    // unlisted-subcommand window, so the next byte decodes on its own.
+    for command in [
+        &[0x1B, 0x1D, 0x50, 0x02][..],
+        &[0x1B, 0x1D, 0x50, 0x03][..],
+        &[0x1B, 0x1D, 0x50, 0x04][..],
+        &[0x1B, 0x1D, 0x50, 0x05][..],
+        &[0x1B, 0x1D, 0x42, 0x00][..],
+        &[0x1B, 0x1E, 0x46, 0x30][..],
+        &[0x1B, 0x1E, 0x46, 0x31][..],
+    ] {
+        let mut input = command.to_vec();
+        input.push(b'Z');
+        assert_eq!(
+            star_decode(&input, &p),
+            [unknown(command), Op::Text(String::from("Z"))],
+            "{command:02X?}"
+        );
+    }
+}
+
+#[test]
+fn guard_fallbacks_keep_their_windows() {
+    let p = tsp();
+    // The register form accepts the binary one as well as the ASCII digit.
+    let mut register = vec![0x1B, 0x26, 0x31, 0x01, 0x20];
+    register.extend([0x41u8; 48]);
+    unknown_then_text(&register);
+    // A zero off-time is outside the drawer pulse range.
+    unknown_then_text(&[0x1B, 0x07, 0x0A, 0x00]);
+    // A byte other than DC3 or DC4 after SYN is an unlisted two-byte command.
+    assert_eq!(
+        star_decode(&[0x1B, 0x16, 0x41, 0x41], &p),
+        [unknown(&[0x1B, 0x16]), Op::Text(String::from("AA"))]
+    );
+    // PDF417 `S 2` and `S 3` share the six-byte window.
+    unknown_then_text(&[0x1B, 0x1D, 0x78, 0x53, 0x32, 0x41]);
+    unknown_then_text(&[0x1B, 0x1D, 0x78, 0x53, 0x33, 0x41]);
+    // An unlisted parameter of the `M` and `#` families keeps two bytes.
+    assert_eq!(
+        star_decode(&[0x1B, 0x4D, 0x41], &p),
+        [unknown(&[0x1B, 0x4D]), Op::Text(String::from("A"))]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x23, 0x41], &p),
+        [unknown(&[0x1B, 0x23]), Op::Text(String::from("A"))]
+    );
+    // An unlisted subcommand of the QR family keeps four bytes.
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x79, 0x5A, 0x41], &p),
+        [
+            unknown(&[0x1B, 0x1D, 0x79, 0x5A]),
+            Op::Text(String::from("A"))
+        ]
+    );
+}
+
+#[test]
 fn huge_stated_lengths_do_not_wrap_after_a_bad_count() {
     let p = tsp();
     // The trailing text byte makes a wrapped 32-bit total visible.
