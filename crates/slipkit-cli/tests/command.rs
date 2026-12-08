@@ -1,6 +1,7 @@
 //! The slipkit command line through the built binary.
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, Write};
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -248,4 +249,73 @@ fn stdin_and_stdout() {
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, expected);
+}
+
+#[test]
+fn emulator_usage_errors_exit_2() {
+    let idle = run(&["emu", "--idle-ms", "0"]);
+    assert_eq!(idle.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&idle.stderr).contains("--idle-ms"));
+    let size = run(&["emu", "--max-job-bytes", "0"]);
+    assert_eq!(size.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&size.stderr).contains("--max-job-bytes"));
+    let width = run(&["emu", "--width-dots", "0"]);
+    assert_eq!(width.status.code(), Some(2));
+}
+
+/// Kills the emulator when the test ends, including during a panic.
+struct KillOnDrop(std::process::Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn the_emulator_arm_serves_a_job() {
+    let dir = scratch("emu-arm");
+    let out = dir.join("jobs");
+    let mut child = KillOnDrop(
+        Command::new(BIN)
+            .args(["emu", "--port", "0", "--bind", "127.0.0.1"])
+            .arg("--out")
+            .arg(&out)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut stderr = std::io::BufReader::new(child.0.stderr.take().unwrap());
+    let addr = loop {
+        let mut line = String::new();
+        assert!(
+            stderr.read_line(&mut line).unwrap() > 0,
+            "the emulator exited before it listened"
+        );
+        if let Some(text) = line.trim_end().strip_prefix("listening on ") {
+            break text.parse::<std::net::SocketAddr>().unwrap();
+        }
+    };
+    let profile = profile::by_id("generic-80mm").unwrap();
+    let document =
+        Document::from_json(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#).unwrap();
+    let bytes = Encoder::new(&profile).encode(&document).unwrap().bytes;
+    let expected = Encoder::new(&profile).preview(&document).unwrap();
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream.write_all(&bytes).unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    let mut stdout = std::io::BufReader::new(child.0.stdout.take().unwrap());
+    let mut printed = String::new();
+    assert!(
+        stdout.read_line(&mut printed).unwrap() > 0,
+        "the emulator printed no path"
+    );
+    assert_eq!(
+        printed.trim_end(),
+        out.join("job-0001.png").display().to_string()
+    );
+    assert_eq!(fs::read(out.join("job-0001.png")).unwrap(), expected);
 }

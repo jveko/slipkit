@@ -2,10 +2,14 @@
 
 use std::fs;
 use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Arg, ArgGroup, ArgMatches, Command, value_parser};
 use slipkit::{Document, Encoder, Options, Profile, RenderMode, profile};
+use slipkit_cli::emu::{Config, Emulator, FileSink};
 
 /// Runs one command and reports the process outcome.
 ///
@@ -28,6 +32,7 @@ fn run() -> Result<(), String> {
     match matches.subcommand() {
         Some(("preview", args)) => preview(args),
         Some(("encode", args)) => encode(args),
+        Some(("emu", args)) => emu(args),
         _ => Err(String::from("a subcommand is required")),
     }
 }
@@ -41,6 +46,7 @@ fn command() -> Command {
         .arg_required_else_help(true)
         .subcommand(preview_command())
         .subcommand(encode_command())
+        .subcommand(emu_command())
 }
 
 /// Adds the arguments that select the profile to `command`.
@@ -53,7 +59,8 @@ fn profile_args(command: Command) -> Command {
             Arg::new("profile")
                 .long("profile")
                 .value_name("NAME")
-                .help("Bundled profile id or model name"),
+                .default_value("generic-80mm")
+                .help("Bundled printer profile id, model name or alias"),
         )
         .arg(
             Arg::new("profile_json")
@@ -157,6 +164,87 @@ fn encode_command() -> Command {
     )
 }
 
+/// Builds the `emu` subcommand.
+fn emu_command() -> Command {
+    profile_args(
+        Command::new("emu")
+            .about("Run a virtual receipt printer")
+            .long_about(
+                "Run a virtual receipt printer that listens on a TCP port and draws each job it \
+                 receives as a PNG under the output folder.\n\n\
+                 The printer answers the ESC/POS status queries DLE EOT 1 to 4 and GS r 1, 2, 49 \
+                 and 50 when the profile speaks ESC/POS. It does not answer Star status queries: \
+                 the StarIO classic driver expects a model handshake and a checked block, and \
+                 StarIO10 finds printers over UDP and reads status on port 9101.\n\n\
+                 One job logs at most 64 unknown byte runs and 64 status answers, then a line with \
+                 the count not shown. A job at the size limit can take about 1 GB of memory and \
+                 several seconds to draw, so keep the default loopback bind or lower \
+                 --max-job-bytes on a shared network.",
+            )
+            .arg(
+                Arg::new("bind")
+                    .long("bind")
+                    .value_name("IP")
+                    .value_parser(parse_bind)
+                    .default_value("127.0.0.1")
+                    .help("Address to listen on (0.0.0.0 reaches a phone on the same network)"),
+            )
+            .arg(
+                Arg::new("port")
+                    .long("port")
+                    .value_name("PORT")
+                    .value_parser(value_parser!(u16))
+                    .default_value("9100")
+                    .help("TCP port to listen on"),
+            )
+            .arg(
+                Arg::new("out")
+                    .short('o')
+                    .long("out")
+                    .value_name("DIR")
+                    .default_value("emu-out")
+                    .help(
+                        "Folder for job images, created if missing and overwritten by a later \
+                         session",
+                    ),
+            )
+            .arg(
+                Arg::new("idle_ms")
+                    .long("idle-ms")
+                    .value_name("MS")
+                    .value_parser(value_parser!(u64).range(1..))
+                    .default_value("500")
+                    .help("Silence that ends a job, in milliseconds"),
+            )
+            .arg(
+                Arg::new("connection_idle_ms")
+                    .long("connection-idle-ms")
+                    .value_name("MS")
+                    .value_parser(value_parser!(u64))
+                    .default_value("90000")
+                    .help(
+                        "Silence after which a connection closes, in milliseconds (0 keeps it open)",
+                    ),
+            )
+            .arg(
+                Arg::new("max_job_bytes")
+                    .long("max-job-bytes")
+                    .value_name("BYTES")
+                    .value_parser(value_parser!(u64).range(1..))
+                    .default_value("8388608")
+                    .help("Largest job accepted, in bytes"),
+            )
+            .arg(
+                Arg::new("max_job_ms")
+                    .long("max-job-ms")
+                    .value_name("MS")
+                    .value_parser(value_parser!(u64))
+                    .default_value("10000")
+                    .help("Longest a job may take, in milliseconds (0 means no limit)"),
+            ),
+    )
+}
+
 /// Resolves the profile from the arguments.
 ///
 /// `--profile-json` is read first, then `--protocol` builds a generic profile,
@@ -207,7 +295,7 @@ fn read_document(matches: &ArgMatches) -> Result<Document, String> {
         std::io::stdin()
             .read_to_string(&mut json)
             .map_err(|error| format!("standard input: {error}"))?;
-        json
+        return Document::from_json(&json).map_err(|error| format!("standard input: {error}"));
     } else {
         fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?
     };
@@ -269,6 +357,60 @@ fn encode(matches: &ArgMatches) -> Result<(), String> {
     }
 }
 
+/// Runs the `emu` command.
+fn emu(matches: &ArgMatches) -> Result<(), String> {
+    let (config, out_dir) = emu_config(matches)?;
+    let emulator = Emulator::bind(config).map_err(|error| error.to_string())?;
+    let addr = emulator.local_addr().map_err(|error| error.to_string())?;
+    eprintln!("listening on {addr}");
+    let mut sink = FileSink::new(out_dir, std::io::stdout(), std::io::stderr());
+    emulator.run(&mut sink).map_err(|error| error.to_string())
+}
+
+/// Builds the emulator configuration and its output folder from the arguments.
+fn emu_config(matches: &ArgMatches) -> Result<(Config, PathBuf), String> {
+    let profile = resolve_profile(matches)?;
+    let bind = *matches
+        .get_one::<IpAddr>("bind")
+        .expect("the bind argument has a default");
+    let port = *matches
+        .get_one::<u16>("port")
+        .expect("the port argument has a default");
+    let optional = |ms: u64| (ms > 0).then(|| Duration::from_millis(ms));
+    let mut config = Config::new(
+        profile,
+        PathBuf::from(
+            matches
+                .get_one::<String>("out")
+                .expect("the out argument has a default"),
+        ),
+    );
+    config.bind = SocketAddr::new(bind, port);
+    config.idle = Duration::from_millis(
+        *matches
+            .get_one::<u64>("idle_ms")
+            .expect("the idle-ms argument has a default"),
+    );
+    config.connection_idle = optional(
+        *matches
+            .get_one::<u64>("connection_idle_ms")
+            .expect("the connection-idle-ms argument has a default"),
+    );
+    config.max_job_bytes = usize::try_from(
+        *matches
+            .get_one::<u64>("max_job_bytes")
+            .expect("the max-job-bytes argument has a default"),
+    )
+    .map_err(|error| format!("--max-job-bytes: {error}"))?;
+    config.max_job_time = optional(
+        *matches
+            .get_one::<u64>("max_job_ms")
+            .expect("the max-job-ms argument has a default"),
+    );
+    let out_dir = config.out_dir.clone();
+    Ok((config, out_dir))
+}
+
 /// Maps the `--protocol` value to a protocol.
 fn parse_protocol(name: &str) -> profile::Protocol {
     match name {
@@ -283,5 +425,70 @@ fn parse_mode(name: &str) -> RenderMode {
         "native" => RenderMode::Native,
         "raster" => RenderMode::Raster,
         _ => RenderMode::Auto,
+    }
+}
+
+/// Parses the `--bind` value as an IP address.
+fn parse_bind(text: &str) -> Result<IpAddr, std::net::AddrParseError> {
+    text.parse()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn emu_config_from(args: &[&str]) -> (Config, PathBuf) {
+        let mut all = vec![String::from("slipkit"), String::from("emu")];
+        all.extend(args.iter().map(|arg| String::from(*arg)));
+        let matches = command().try_get_matches_from(all).unwrap();
+        let Some(("emu", matches)) = matches.subcommand() else {
+            panic!("the emu subcommand did not parse");
+        };
+        emu_config(matches).unwrap()
+    }
+
+    #[test]
+    fn every_emulator_flag_reaches_the_configuration() {
+        let (config, out_dir) = emu_config_from(&[
+            "--idle-ms",
+            "250",
+            "--connection-idle-ms",
+            "7000",
+            "--max-job-bytes",
+            "4096",
+            "--max-job-ms",
+            "2000",
+            "--profile",
+            "TM-T88V",
+            "--bind",
+            "0.0.0.0",
+            "--port",
+            "9999",
+            "--out",
+            "some-dir",
+        ]);
+        assert_eq!(config.idle, Duration::from_millis(250));
+        assert_eq!(config.connection_idle, Some(Duration::from_secs(7)));
+        assert_eq!(config.max_job_bytes, 4096);
+        assert_eq!(config.max_job_time, Some(Duration::from_secs(2)));
+        assert_eq!(config.profile.id, "TM-T88V");
+        assert_eq!(config.bind, SocketAddr::from(([0, 0, 0, 0], 9999)));
+        assert_eq!(config.out_dir, PathBuf::from("some-dir"));
+        assert_eq!(out_dir, PathBuf::from("some-dir"));
+    }
+
+    #[test]
+    fn zero_connection_and_job_limits_mean_none() {
+        let (config, _) = emu_config_from(&["--connection-idle-ms", "0", "--max-job-ms", "0"]);
+        assert_eq!(config.connection_idle, None);
+        assert_eq!(config.max_job_time, None);
+    }
+
+    #[test]
+    fn the_default_profile_is_the_bundled_80mm_profile() {
+        let (config, out_dir) = emu_config_from(&["--port", "0"]);
+        assert_eq!(config.profile.id, "generic-80mm");
+        assert_eq!(config.bind, SocketAddr::from(([127, 0, 0, 1], 0)));
+        assert_eq!(out_dir, PathBuf::from("emu-out"));
     }
 }
