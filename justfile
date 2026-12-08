@@ -49,8 +49,12 @@ no-std:
     RUSTFLAGS="-D warnings" cargo build -p slipkit-core --no-default-features --features builtin-profiles --target thumbv7em-none-eabihf --locked
 
 # Check rustdoc for warnings
+#
+# The second line checks the default features, which plain `cargo doc` and a
+# docs.rs build use. `--all-features` does not cover that combination.
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
+    RUSTDOCFLAGS="-D warnings" cargo doc -p slipkit --no-deps --locked
 
 # Check every feature combination, warnings are errors
 #
