@@ -21,6 +21,8 @@
 //! [`Encoder`] holds a profile, [`Options`] and an optional painter, and its
 //! `encode` and `preview` use them together. A preview follows the configured
 //! mode, and the same painter decides the printer bytes and the drawing.
+//! [`Encoder::render`] draws printer bytes instead of a document and reports
+//! the runs the decoder did not understand.
 //!
 //! # Features
 //!
@@ -76,6 +78,7 @@
 //! # Ok::<(), slipkit::Error>(())
 //! ```
 
+pub use slipkit_core::protocol::UnknownSpan;
 pub use slipkit_core::ui;
 pub use slipkit_core::ui::Receipt;
 pub use slipkit_core::{
@@ -396,6 +399,59 @@ impl<'a> Encoder<'a> {
             reason: error.to_string(),
         })
     }
+
+    /// Draws printer bytes as a PNG preview.
+    ///
+    /// Decodes `bytes` with the profile's protocol and draws the operations
+    /// with this encoder's painter. Options do not apply: decoding has no
+    /// lowering step. Paper is white and printed dots are black, as with
+    /// [`Encoder::preview`]. The returned [`Preview`] also lists the byte runs
+    /// the decoder did not understand.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Render`] when the page cannot be drawn, for example
+    /// because it is too tall or the painter cannot be loaded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(all(
+    /// #     feature = "preview",
+    /// #     feature = "builtin-profiles",
+    /// #     feature = "bundled-font"
+    /// # ))]
+    /// # {
+    /// let document = slipkit::Document::from_json(
+    ///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+    /// )?;
+    /// let profile = slipkit::profile::by_id("TM-T88V")?;
+    /// let encoder = slipkit::Encoder::new(&profile);
+    /// let bytes = encoder.encode(&document)?.bytes;
+    /// let preview = encoder.render(&bytes)?;
+    /// assert_eq!(preview.png, encoder.preview(&document)?);
+    /// # }
+    /// # Ok::<(), slipkit::Error>(())
+    /// ```
+    #[cfg(feature = "preview")]
+    pub fn render(&self, bytes: &[u8]) -> Result<Preview, Error> {
+        let decoded = slipkit_core::protocol::decode_with_unknown(bytes, self.profile);
+        let png = match self.painter {
+            Some(painter) => slipkit_render::render_png_with(painter, &decoded.ops, self.profile),
+            None => with_default_painter(|painter| {
+                slipkit_render::render_png_with(painter, &decoded.ops, self.profile)
+            })
+            .map_err(|reason| Error::Render { path: None, reason })?,
+        }
+        .map_err(|error| Error::Render {
+            path: None,
+            reason: error.to_string(),
+        })?;
+        Ok(Preview {
+            png,
+            unknown: decoded.unknown,
+        })
+    }
 }
 
 /// The printer bytes of a document and a report of how they were made.
@@ -427,6 +483,43 @@ pub struct Output {
     pub bytes: Vec<u8>,
     /// What lowering changed to print the document.
     pub report: Report,
+}
+
+/// A drawing of printer bytes and the runs the decoder did not understand.
+///
+/// [`Encoder::render`] returns this. The image is drawn from the bytes, so it
+/// shows what the printer receives. The runs list the byte sequences the
+/// profile's decoder could not read, each at its offset in the stream. Adjacent
+/// runs merge in `Op::Unknown`, but each contiguous run keeps its own span.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(all(
+/// #     feature = "preview",
+/// #     feature = "builtin-profiles",
+/// #     feature = "bundled-font"
+/// # ))]
+/// # {
+/// let profile = slipkit::profile::by_id("TM-T88V")?;
+/// let document = slipkit::Document::from_json(
+///     r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+/// )?;
+/// let bytes = slipkit::Encoder::new(&profile).encode(&document)?.bytes;
+/// let preview = slipkit::Encoder::new(&profile).render(&bytes)?;
+/// assert_eq!(&preview.png[..4], b"\x89PNG");
+/// assert!(preview.unknown.is_empty());
+/// # }
+/// # Ok::<(), slipkit::Error>(())
+/// ```
+#[cfg(feature = "preview")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Preview {
+    /// The PNG image.
+    pub png: Vec<u8>,
+    /// Runs the decoder did not understand, in stream order.
+    pub unknown: Vec<UnknownSpan>,
 }
 
 /// Draws fallback bands with the thread's bundled-font painter.
