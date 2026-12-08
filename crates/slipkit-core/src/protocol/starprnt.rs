@@ -7,7 +7,8 @@
 //! `ESC 0`, `ESC q`, `ESC p`, `ESC $`, `ESC R`), print style (`ESC E`, `ESC F`,
 //! `ESC -`, `ESC 4`, `ESC 5`, `ESC i`, `ESC RS F`, `ESC GS a`, `ESC GS t`),
 //! paper control (`ESC d`), the cash drawer (`ESC BEL`, `BEL`, `SUB`), text
-//! runs, `LF`, `ESC a` and `ESC I`. Other commands become [`Op::Unknown`]: a
+//! runs, `LF`, `ESC a`, `ESC I` and raster images (`ESC GS S` raw and
+//! `ESC GS X` compressed). Other commands become [`Op::Unknown`]: a
 //! command whose length the stream states keeps its whole bytes, and every
 //! other command keeps only its command bytes.
 
@@ -255,6 +256,42 @@ fn compress(data: &[u8]) -> Vec<u8> {
         out.extend_from_slice(&literals[..literal_len]);
     }
     out
+}
+
+/// Unpacks a PackBits stream into exactly `expected` bytes.
+///
+/// Returns `None` when a header or its data runs past `stream`, when a run
+/// would take the output past `expected`, or when the output does not come to
+/// exactly `expected` bytes.
+fn decompress(stream: &[u8], expected: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(expected);
+    let mut at = 0;
+    while at < stream.len() {
+        let header = stream[at] as i8;
+        at += 1;
+        match header {
+            0..=127 => {
+                let count = usize::from(header.unsigned_abs()) + 1;
+                let end = at.checked_add(count)?;
+                if end > stream.len() || count > expected - out.len() {
+                    return None;
+                }
+                out.extend_from_slice(&stream[at..end]);
+                at = end;
+            }
+            -127..=-1 => {
+                let byte = *stream.get(at)?;
+                at += 1;
+                let count = usize::from(header.unsigned_abs()) + 1;
+                if count > expected - out.len() {
+                    return None;
+                }
+                out.resize(out.len() + count, byte);
+            }
+            _ => {}
+        }
+    }
+    (out.len() == expected).then_some(out)
 }
 
 /// Writes `ESC GS S` and the packed bitmap rows, or `ESC GS X` with the
@@ -767,6 +804,8 @@ impl<'a> Decoder<'a> {
                 _ => self.skip_as_unknown(4),
             },
             b'P' => self.page_mode(),
+            b'S' => self.raw_raster(),
+            b'X' => self.compressed_raster(),
             b'B' => self.logo(),
             b'J' => match self.little_u16(3) {
                 Some(count) => self.skip_as_unknown(5 + count),
@@ -820,6 +859,76 @@ impl<'a> Decoder<'a> {
         self.skip_as_unknown(length);
     }
 
+    /// `ESC GS S` raw raster image: a nine-byte header, then `width` bytes for
+    /// each of `height` rows. An invalid module keeps `ESC GS S m` and an
+    /// invalid width or height keeps the header through `yH`; the bytes after
+    /// them decode on their own (2.3.12:2916).
+    fn raw_raster(&mut self) {
+        let Some(module) = self.byte(3) else {
+            return self.rest();
+        };
+        if module != 1 {
+            return self.skip_as_unknown(4);
+        }
+        let (Some(width), Some(height), Some(color)) =
+            (self.little_u16(4), self.little_u16(6), self.byte(8))
+        else {
+            return self.rest();
+        };
+        if !(1..=128).contains(&width) || !(1..=65535).contains(&height) {
+            return self.skip_as_unknown(8);
+        }
+        let total = 9 + width * height;
+        if total > self.left() {
+            return self.rest();
+        }
+        if color != 0 {
+            return self.skip_as_unknown(total);
+        }
+        let start = self.at + 9;
+        let rows = total as usize - 9;
+        let Some(bitmap) = Bitmap::from_data(
+            (width * 8) as u16,
+            height as u16,
+            self.bytes[start..start + rows].to_vec(),
+        ) else {
+            return self.skip_as_unknown(total);
+        };
+        self.push(Op::Raster(bitmap), total as usize);
+    }
+
+    /// `ESC GS X` compressed raster image: a thirteen-byte header, then a
+    /// PackBits stream of `p1` to `p4` bytes.
+    fn compressed_raster(&mut self) {
+        let (Some(module), Some(width), Some(height), Some(count), Some(color)) = (
+            self.byte(3),
+            self.little_u16(4),
+            self.little_u16(6),
+            self.little_u32(8),
+            self.byte(12),
+        ) else {
+            return self.rest();
+        };
+        let total = 13 + count;
+        if total > self.left() {
+            return self.rest();
+        }
+        if module != 1 || color != 0 || !(1..=128).contains(&width) || !(1..=800).contains(&height)
+        {
+            return self.skip_as_unknown(total);
+        }
+        let start = self.at + 13;
+        let stream = &self.bytes[start..start + (count as usize)];
+        let Some(bitmap) = usize::try_from(width * height)
+            .ok()
+            .and_then(|expected| decompress(stream, expected))
+            .and_then(|data| Bitmap::from_data((width * 8) as u16, height as u16, data))
+        else {
+            return self.skip_as_unknown(total);
+        };
+        self.push(Op::Raster(bitmap), total as usize);
+    }
+
     /// `ESC GS B`: the `0` and `@` forms carry a 16-bit byte count; every other
     /// subcommand keeps four bytes.
     fn logo(&mut self) {
@@ -851,6 +960,11 @@ impl<'a> Decoder<'a> {
     /// The byte at `offset` from the command start, when the stream holds it.
     fn byte(&self, offset: usize) -> Option<u8> {
         self.bytes.get(self.at + offset).copied()
+    }
+
+    /// The bytes from the command start to the end of the stream.
+    fn left(&self) -> u64 {
+        (self.bytes.len() - self.at) as u64
     }
 
     /// The little-endian 16-bit value at `offset`, when both bytes are present.
@@ -912,7 +1026,7 @@ fn align_op(byte: u8) -> Option<Op> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compress, encode};
+    use super::{compress, decompress, encode};
     use crate::Error;
     use crate::barcode::barcode_width;
     use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
@@ -1194,33 +1308,6 @@ mod tests {
         assert_eq!(reason(&[Op::Raster(zero_rows)]), "raster height 0");
     }
 
-    fn decompress(compressed: &[u8], expected: usize) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut at = 0;
-        while at < compressed.len() {
-            let header = compressed[at] as i8;
-            at += 1;
-            match header {
-                0..=127 => {
-                    let count = header as usize + 1;
-                    out.extend_from_slice(&compressed[at..at + count]);
-                    at += count;
-                }
-                -127..=-1 => {
-                    let count = (1 - header as isize) as usize;
-                    let byte = compressed[at];
-                    at += 1;
-                    for _ in 0..count {
-                        out.push(byte);
-                    }
-                }
-                -128 => {}
-            }
-        }
-        assert_eq!(out.len(), expected, "decompressed length");
-        out
-    }
-
     const MANUAL_RAW: [u8; 32] = [
         0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x80, 0x00, 0x08, 0x00, 0x00, 0x80, 0x00, 0x08,
         0x00, 0x00, 0x80, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -1233,12 +1320,18 @@ mod tests {
             0xFD, 0x00, 0x00, 0x08, 0xFF, 0x00, 0x02, 0x80, 0x00, 0x08, 0xFF, 0x00, 0x02, 0x80,
             0x00, 0x08, 0xFF, 0x00, 0x00, 0x80, 0xF3, 0xFF,
         ];
-        assert_eq!(decompress(&compressed, 32), MANUAL_RAW);
+        assert_eq!(
+            decompress(&compressed, 32).expect("the stream decompresses"),
+            MANUAL_RAW
+        );
     }
 
     #[test]
     fn the_compressor_round_trips() {
-        assert_eq!(decompress(&compress(&MANUAL_RAW), 32), MANUAL_RAW);
+        assert_eq!(
+            decompress(&compress(&MANUAL_RAW), 32).expect("the stream decompresses"),
+            MANUAL_RAW
+        );
     }
 
     #[test]
@@ -1246,7 +1339,10 @@ mod tests {
         let raw = [
             0x11, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x33, 0x44,
         ];
-        assert_eq!(decompress(&compress(&raw), raw.len()), raw);
+        assert_eq!(
+            decompress(&compress(&raw), raw.len()).expect("the stream decompresses"),
+            raw
+        );
     }
 
     #[test]
@@ -1330,7 +1426,10 @@ mod tests {
     #[test]
     fn a_long_run_is_split_at_128() {
         assert_eq!(compress(&[0; 300]), [0x81, 0x00, 0x81, 0x00, 0xD5, 0x00]);
-        assert_eq!(decompress(&compress(&[0; 300]), 300), [0; 300]);
+        assert_eq!(
+            decompress(&compress(&[0; 300]), 300).expect("the stream decompresses"),
+            [0; 300]
+        );
     }
 
     #[test]
@@ -1341,7 +1440,10 @@ mod tests {
         assert_eq!(&compressed[1..129], &raw[..128]);
         assert_eq!(compressed[129], 0x01);
         assert_eq!(&compressed[130..], &raw[128..]);
-        assert_eq!(decompress(&compressed, raw.len()), raw);
+        assert_eq!(
+            decompress(&compressed, raw.len()).expect("the stream decompresses"),
+            raw
+        );
     }
 
     #[test]
