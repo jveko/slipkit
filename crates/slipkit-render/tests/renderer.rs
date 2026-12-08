@@ -750,3 +750,64 @@ fn a_qr_and_code_row_emits_raster() {
     assert!(ops.iter().any(|op| matches!(op, Op::Raster(_))));
     assert_eq!(counting.draws.get(), 1);
 }
+
+#[test]
+fn the_default_advance_comes_from_the_profile() {
+    let star = profile_by_id("TSP100IV");
+    let page = render(
+        &[Op::Init, Op::Text(String::from("A")), Op::LineFeed],
+        &star,
+    )
+    .unwrap();
+    assert_eq!(page.height(), 32);
+    let epson = profile_by_id("TM-T20III");
+    let page = render(
+        &[Op::Init, Op::Text(String::from("A")), Op::LineFeed],
+        &epson,
+    )
+    .unwrap();
+    assert_eq!(page.height(), 34);
+}
+
+#[test]
+fn a_feed_line_uses_the_profiles_line_advance() {
+    let star = profile_by_id("TSP100IV");
+    let page = render(&[Op::Init, Op::FeedLines(2)], &star).unwrap();
+    assert_eq!(page.height(), 64);
+    let epson = profile_by_id("TM-T20III");
+    let page = render(&[Op::Init, Op::FeedLines(2)], &epson).unwrap();
+    assert_eq!(page.height(), 68);
+}
+
+#[test]
+fn a_restored_line_advance_uses_the_profile() {
+    let star = profile_by_id("TSP100IV");
+    let page = render(
+        &[
+            Op::Init,
+            Op::LineSpacing(48),
+            Op::LineSpacingDefault,
+            Op::Text(String::from("A")),
+            Op::LineFeed,
+        ],
+        &star,
+    )
+    .unwrap();
+    assert_eq!(page.height(), 32);
+}
+
+#[test]
+fn a_three_millimeter_line_feeds_24_dots() {
+    let star = profile_by_id("TSP100IV");
+    let page = render(
+        &[
+            Op::Init,
+            Op::LineSpacing(24),
+            Op::Text(String::from("A")),
+            Op::LineFeed,
+        ],
+        &star,
+    )
+    .unwrap();
+    assert_eq!(page.height(), 24);
+}

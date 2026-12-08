@@ -104,7 +104,7 @@ fn paper_advance_matches_the_content() {
                                 .map_err(proptest::test_runner::TestCaseError::fail)?;
                             if mode == slipkit::RenderMode::Auto {
                                 assert_eq!(walked.paper_dots, expected, "{id} {mode:?}");
-                            } else if feed_dots(&profile, &document) == 0 {
+                            } else {
                                 let rendered = slipkit_render::render_with(
                                     &painter, &ops, &profile,
                                 )

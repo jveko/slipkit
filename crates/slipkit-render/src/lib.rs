@@ -31,6 +31,10 @@
 //! current alignment. A line feeds at least the tallest character height, so
 //! taller characters keep their full height, and mixed sizes on one line
 //! share a baseline. Text still pending when the operations end is dropped.
+//! The default line advance is the profile's: one sixth of an inch on
+//! ESC/POS and 4 mm on StarPRNT. `ESC z` and `ESC 0` draw at 3 mm or 4 mm, a
+//! tear bar feed draws the cut marker, a drawer draws nothing, and a StarPRNT
+//! raster band draws at the current position and advances one dot per row.
 //!
 //! Several foreign-stream limitations remain: a Code 128 stream that switches
 //! sets with `{A` draws the switch as literal set B data; a foreign `{B`

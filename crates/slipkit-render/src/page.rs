@@ -217,7 +217,7 @@ impl<'a> Machine<'a> {
             profile,
             paper,
             y: 0,
-            advance: (dpi + 3) / 6,
+            advance: u32::from(profile.native_line_advance()),
             dpi,
             units: dpi,
             bold: false,
@@ -241,7 +241,7 @@ impl<'a> Machine<'a> {
         self.font = Font::A;
         self.align = TextAlign::Left;
         self.units = self.dpi;
-        self.advance = (self.dpi + 3) / 6;
+        self.advance = u32::from(self.profile.native_line_advance());
         self.pending.clear();
     }
 
@@ -288,7 +288,9 @@ impl<'a> Machine<'a> {
                 Op::LineSpacing(units) => {
                     self.advance = scale(u32::from(*units), self.dpi, self.units);
                 }
-                Op::LineSpacingDefault => self.advance = (self.dpi + 3) / 6,
+                Op::LineSpacingDefault => {
+                    self.advance = u32::from(self.profile.native_line_advance());
+                }
                 Op::CodePage(_) => {}
                 Op::Text(text) => self.pending.push((text.clone(), self.style())),
                 Op::LineFeed => {
