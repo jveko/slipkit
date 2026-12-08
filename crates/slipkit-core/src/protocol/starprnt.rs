@@ -40,7 +40,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::escpos::align_byte;
-use super::{Bitmap, Op};
+use super::{Bitmap, Decoded, Op, UnknownSpan};
 use crate::Error;
 use crate::barcode::{Code128Set, code128_set};
 use crate::codepage;
@@ -543,6 +543,10 @@ fn unsupported(what: String) -> Error {
 /// to slot 0, resets the QR model, ECC and module settings and drops a stored
 /// QR payload, and leaves the drawer pulse unchanged.
 pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
+    decode_with_unknown(bytes, profile).ops
+}
+
+pub(crate) fn decode_with_unknown(bytes: &[u8], profile: &Profile) -> Decoded {
     Decoder::new(bytes, profile).run()
 }
 
@@ -551,6 +555,7 @@ struct Decoder<'a> {
     at: usize,
     profile: &'a Profile,
     ops: Vec<Op>,
+    spans: Vec<UnknownSpan>,
     code_page: u8,
     drawer_on_ms: u16,
     drawer_off_ms: u16,
@@ -567,6 +572,7 @@ impl<'a> Decoder<'a> {
             at: 0,
             profile,
             ops: Vec::new(),
+            spans: Vec::new(),
             code_page: 0,
             drawer_on_ms: 200,
             drawer_off_ms: 200,
@@ -577,7 +583,7 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    fn run(mut self) -> Vec<Op> {
+    fn run(mut self) -> Decoded {
         while self.at < self.bytes.len() {
             let byte = self.bytes[self.at];
             match byte {
@@ -606,17 +612,33 @@ impl<'a> Decoder<'a> {
                 _ => self.unknown(1),
             }
         }
-        self.ops
+        Decoded {
+            ops: self.ops,
+            unknown: self.spans,
+        }
     }
 
     /// Consumes `count` bytes (or what is left) as an unknown command.
+    ///
+    /// Adjacent runs merge into one [`Op::Unknown`]. A run after a command
+    /// that produced no operation starts a new span, so the spans stay exact.
     fn unknown(&mut self, count: usize) {
+        let start = self.at;
         let end = self.at.saturating_add(count).min(self.bytes.len());
-        let bytes = self.bytes[self.at..end].to_vec();
+        let bytes = self.bytes[start..end].to_vec();
         self.at = end;
         match self.ops.last_mut() {
-            Some(Op::Unknown(previous)) => previous.extend(bytes),
-            _ => self.ops.push(Op::Unknown(bytes)),
+            Some(Op::Unknown(previous)) => {
+                previous.extend(bytes.iter().copied());
+                match self.spans.last_mut() {
+                    Some(span) if span.at + span.bytes.len() == start => span.bytes.extend(bytes),
+                    _ => self.spans.push(UnknownSpan { at: start, bytes }),
+                }
+            }
+            _ => {
+                self.ops.push(Op::Unknown(bytes.clone()));
+                self.spans.push(UnknownSpan { at: start, bytes });
+            }
         }
     }
 

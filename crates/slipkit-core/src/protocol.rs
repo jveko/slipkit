@@ -62,6 +62,57 @@ pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
     }
 }
 
+/// One contiguous run of bytes a decoder did not understand.
+///
+/// Runs are exact byte ranges of the decoded stream. A decoder that merges two
+/// runs into one [`Op::Unknown`] across a command that produces no operation
+/// still reports one span per run, so a caller can show each run at its true
+/// offset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownSpan {
+    /// Byte offset of the run in the decoded stream.
+    pub at: usize,
+    /// The bytes, verbatim.
+    pub bytes: Vec<u8>,
+}
+
+/// Printer bytes as operations, with the runs the decoder did not understand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decoded {
+    /// The operations [`decode`] returns.
+    pub ops: Vec<Op>,
+    /// One entry per contiguous run of unknown bytes, in stream order.
+    ///
+    /// A merged [`Op::Unknown`] can map to several spans.
+    pub unknown: Vec<UnknownSpan>,
+}
+
+/// Reconstructs operations and the unknown byte runs from printer bytes.
+///
+/// Selects the decoder for the profile's protocol. The operations are the same
+/// as [`decode`] returns. The spans split every run at a byte the decoded
+/// stream does not account for, such as a command that only sets state.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::profile::{Protocol, generic};
+/// use slipkit_core::protocol::decode_with_unknown;
+///
+/// let printer = generic(576, Protocol::EscPos)?;
+/// let decoded = decode_with_unknown(&[0x1B, 0x69, 0x1D, 0x68, 0x32, 0x1B, 0x69], &printer);
+/// assert_eq!(decoded.unknown.len(), 2);
+/// assert_eq!(decoded.unknown[0].at, 0);
+/// assert_eq!(decoded.unknown[1].at, 5);
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+pub fn decode_with_unknown(bytes: &[u8], profile: &Profile) -> Decoded {
+    match profile.protocol {
+        Protocol::EscPos => escpos::decode_with_unknown(bytes, profile),
+        Protocol::StarPrnt => starprnt::decode_with_unknown(bytes, profile),
+    }
+}
+
 /// One print operation.
 ///
 /// Lowering produces these from a laid-out document. Encoders turn them into
