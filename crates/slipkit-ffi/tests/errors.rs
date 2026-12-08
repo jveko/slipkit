@@ -166,3 +166,17 @@ fn a_length_above_the_pointer_limit_is_invalid_input() {
         common::preview_length_too_long().expect_err("a length above isize::MAX is invalid input");
     assert_eq!(error_kind(&error), "invalid_input");
 }
+
+#[test]
+fn a_render_error_names_its_node() {
+    let content = "x\n".repeat(3000);
+    let document = serde_json::json!({
+        "schema": 1,
+        "root": { "type": "text", "content": content },
+    })
+    .to_string();
+    let error = common::preview(&document, "TM-T88V", Some(r#"{"mode":"raster"}"#))
+        .expect_err("the band is taller than a bitmap can hold");
+    assert_eq!(error_kind(&error), "render");
+    assert_eq!(error["path"], "root");
+}
