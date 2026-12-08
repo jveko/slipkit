@@ -2,7 +2,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
@@ -11,53 +11,12 @@ use slipkit::{Document, Encoder, UnknownSpan, profile};
 use slipkit_cli::emu::{Config, Emulator, FileSink, Job, JobSink};
 use socket2::{Domain, Protocol, Socket, Type};
 
-const WAIT: Duration = Duration::from_secs(10);
+mod common;
 
-enum Event {
-    Job(Job),
-    Log(String),
-}
-
-struct Recorder {
-    events: mpsc::Sender<Event>,
-}
-
-impl JobSink for Recorder {
-    fn job(&mut self, job: Job) {
-        let _ = self.events.send(Event::Job(job));
-    }
-    fn log(&mut self, line: &str) {
-        let _ = self.events.send(Event::Log(line.to_owned()));
-    }
-}
-
-/// Stops the emulator when it drops, including during a panic.
-struct StopOnDrop<'a>(&'a Emulator);
-
-impl Drop for StopOnDrop<'_> {
-    fn drop(&mut self) {
-        self.0.stop();
-    }
-}
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn emu_config(profile_name: &str, test: &str) -> Config {
-    let profile = profile::by_id(profile_name).unwrap();
-    let mut config = Config::new(profile, scratch(test));
-    config.bind = SocketAddr::from(([127, 0, 0, 1], 0));
-    config
-}
-
-fn document() -> Document {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/receipt.json");
-    Document::from_json(&fs::read_to_string(path).unwrap()).unwrap()
-}
+use common::{
+    Event, Recorder, StopOnDrop, WAIT, document, emu_config, next_job, next_log, run_recording,
+    scratch,
+};
 
 fn send(addr: SocketAddr, bytes: &[u8]) -> Vec<u8> {
     let mut stream = TcpStream::connect(addr).unwrap();
@@ -67,24 +26,6 @@ fn send(addr: SocketAddr, bytes: &[u8]) -> Vec<u8> {
     let mut reply = Vec::new();
     let _ = stream.read_to_end(&mut reply);
     reply
-}
-
-fn next_job(events: &Receiver<Event>) -> Job {
-    loop {
-        match events.recv_timeout(WAIT).expect("emulator sent no job") {
-            Event::Job(job) => return job,
-            Event::Log(_) => {}
-        }
-    }
-}
-
-fn next_log(events: &Receiver<Event>) -> String {
-    loop {
-        match events.recv_timeout(WAIT).expect("emulator sent no log") {
-            Event::Log(line) => return line,
-            Event::Job(_) => {}
-        }
-    }
 }
 
 fn run_file(config: Config, body: impl FnOnce(SocketAddr)) -> (String, String) {
@@ -106,21 +47,6 @@ fn run_file(config: Config, body: impl FnOnce(SocketAddr)) -> (String, String) {
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
     )
-}
-
-fn run_recording(config: Config, body: impl FnOnce(SocketAddr, &Receiver<Event>)) {
-    let (sender, events) = mpsc::channel();
-    let emulator = Emulator::bind(config).unwrap();
-    let addr = emulator.local_addr().unwrap();
-    let mut sink = Recorder { events: sender };
-    std::thread::scope(|scope| {
-        let running = scope.spawn(|| emulator.run(&mut sink).unwrap());
-        {
-            let _guard = StopOnDrop(&emulator);
-            body(addr, &events);
-        }
-        running.join().unwrap();
-    });
 }
 
 /// An emulator on a detached thread, for a test that must not join a stalled loop.
