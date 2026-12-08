@@ -3,11 +3,13 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use slipkit::{Document, Encoder, UnknownSpan, profile};
 use slipkit_cli::emu::{Config, Emulator, FileSink, Job, JobSink};
+use socket2::{Domain, Protocol, Socket, Type};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -119,6 +121,41 @@ fn run_recording(config: Config, body: impl FnOnce(SocketAddr, &Receiver<Event>)
         }
         running.join().unwrap();
     });
+}
+
+/// An emulator on a detached thread, for a test that must not join a stalled loop.
+struct Detached {
+    emulator: std::sync::Arc<Emulator>,
+    events: Receiver<Event>,
+    done: Receiver<()>,
+}
+
+impl Drop for Detached {
+    fn drop(&mut self) {
+        let emulator = std::sync::Arc::clone(&self.emulator);
+        std::thread::spawn(move || emulator.stop());
+    }
+}
+
+fn detached(config: Config) -> Detached {
+    let emulator = std::sync::Arc::new(Emulator::bind(config).unwrap());
+    let (sender, events) = mpsc::channel();
+    let (done_sender, done) = mpsc::channel();
+    let running = std::sync::Arc::clone(&emulator);
+    std::thread::spawn(move || {
+        let mut sink = Recorder { events: sender };
+        let _ = running.run(&mut sink);
+        let _ = done_sender.send(());
+    });
+    Detached {
+        emulator,
+        events,
+        done,
+    }
+}
+
+fn small_document() -> Document {
+    Document::from_json(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#).unwrap()
 }
 
 #[test]
@@ -413,7 +450,7 @@ fn stop_returns_while_a_connection_is_reading() {
     let bytes = Encoder::new(&profile).encode(&document()).unwrap().bytes;
     let mut config = emu_config("TM-T88V", "stop-reading");
     config.idle = Duration::from_millis(100);
-    config.connection_idle = Some(Duration::from_secs(60));
+    config.connection_idle = Some(Duration::from_secs(2));
     let emulator = Emulator::bind(config).unwrap();
     let addr = emulator.local_addr().unwrap();
     let (sender, events) = mpsc::channel();
@@ -433,7 +470,10 @@ fn stop_returns_while_a_connection_is_reading() {
         finished
             .recv_timeout(WAIT)
             .expect("the loop returns after stop");
-        assert!(started.elapsed() < WAIT);
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "the loop returns within one idle timeout"
+        );
         running.join().unwrap();
     });
 }
@@ -596,4 +636,255 @@ fn a_star_status_query_in_an_esc_pos_job_is_only_unknown_bytes() {
     });
     assert!(err.contains("unknown bytes at 0: 1b 06 01"));
     assert!(!err.contains("Star status query"));
+}
+
+#[test]
+fn a_client_that_never_reads_replies_cannot_hold_the_printer() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let small = Encoder::new(&profile)
+        .encode(&small_document())
+        .unwrap()
+        .bytes;
+    let expected = Encoder::new(&profile).preview(&small_document()).unwrap();
+    let mut config = emu_config("TM-T88V", "unread-replies");
+    config.idle = Duration::from_millis(100);
+    config.connection_idle = Some(Duration::from_secs(5));
+    let rig = detached(config);
+    let addr = rig.emulator.local_addr().unwrap();
+
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    socket
+        .set_write_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    socket.connect(&addr.into()).unwrap();
+    let mut flood: TcpStream = socket.into();
+
+    let mut waiting = TcpStream::connect(addr).unwrap();
+    waiting.write_all(&small).unwrap();
+    waiting.shutdown(Shutdown::Write).unwrap();
+
+    let chunk = [0x10u8, 0x04, 0x01].repeat(349_525);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut write_error = None;
+    while Instant::now() < deadline && write_error.is_none() {
+        match flood.write_all(&chunk) {
+            Ok(()) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => break,
+        }
+        let pause = Instant::now() + Duration::from_millis(700);
+        while Instant::now() < pause {
+            match rig.events.recv_timeout(Duration::from_millis(50)) {
+                Ok(Event::Log(line)) if line.contains("cannot write the status reply") => {
+                    write_error = Some(line);
+                }
+                Ok(_) => {}
+                Err(_) => {}
+            }
+            if write_error.is_some() {
+                break;
+            }
+        }
+    }
+    let line = write_error.expect("a reply write that times out is logged");
+    assert!(line.starts_with("job-"), "{line}");
+    let flooded: u64 = line
+        .strip_prefix("job-")
+        .and_then(|rest| rest.get(..4))
+        .and_then(|digits| digits.parse().ok())
+        .expect("the write-error line carries the job number");
+
+    // The buffered job is drawn before the connection closes.
+    let drawn = Instant::now() + WAIT;
+    loop {
+        match rig
+            .events
+            .recv_timeout(WAIT)
+            .expect("the buffered job is drawn")
+        {
+            Event::Job(job) if job.number == flooded => break,
+            Event::Job(_) | Event::Log(_) => {}
+        }
+        assert!(Instant::now() < drawn, "the buffered job was lost");
+    }
+
+    flood.set_read_timeout(Some(WAIT)).unwrap();
+    let mut drained = Vec::new();
+    if let Err(error) = flood.read_to_end(&mut drained) {
+        assert!(
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+            ),
+            "{error}"
+        );
+    }
+
+    let deadline = Instant::now() + WAIT;
+    loop {
+        match rig
+            .events
+            .recv_timeout(WAIT)
+            .expect("the waiting client is served")
+        {
+            Event::Job(job) if job.png == expected => break,
+            Event::Job(_) | Event::Log(_) => {}
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the waiting client was not served"
+        );
+    }
+
+    let started = Instant::now();
+    rig.emulator.stop();
+    assert!(started.elapsed() < Duration::from_secs(2));
+    rig.done
+        .recv_timeout(WAIT)
+        .expect("the loop returns after stop");
+}
+
+#[test]
+fn a_full_accept_backlog_does_not_stall_stop() {
+    let mut config = emu_config("TM-T88V", "backlog");
+    config.idle = Duration::from_millis(100);
+    config.connection_idle = Some(Duration::from_secs(60));
+    let rig = detached(config);
+    let addr = rig.emulator.local_addr().unwrap();
+
+    let mut holder = TcpStream::connect(addr).unwrap();
+    holder.write_all(&[0x1B, 0x69]).unwrap();
+
+    let mut queued = Vec::new();
+    let mut refusals = 0;
+    while refusals < 3 && queued.len() < 200 {
+        match TcpStream::connect_timeout(&addr, Duration::from_millis(200)) {
+            Ok(stream) => {
+                queued.push(stream);
+                refusals = 0;
+            }
+            Err(_) => refusals += 1,
+        }
+    }
+    assert!(
+        queued.len() >= 128,
+        "the accept queue filled with only {} connections",
+        queued.len()
+    );
+
+    let emulator = std::sync::Arc::clone(&rig.emulator);
+    let (stopped_sender, stopped) = mpsc::channel();
+    std::thread::spawn(move || {
+        emulator.stop();
+        let _ = stopped_sender.send(());
+    });
+    stopped
+        .recv_timeout(Duration::from_secs(5))
+        .expect("stop returns with a full accept queue");
+    rig.done
+        .recv_timeout(WAIT)
+        .expect("the loop returns after stop");
+}
+
+#[test]
+fn a_reset_before_the_first_byte_names_no_job() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let bytes = Encoder::new(&profile)
+        .encode(&small_document())
+        .unwrap()
+        .bytes;
+    let expected = Encoder::new(&profile).preview(&small_document()).unwrap();
+    run_recording(emu_config("TM-T88V", "reset-empty"), |addr, events| {
+        let _ = send(addr, &bytes);
+        assert_eq!(next_job(events).png, expected);
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+        socket.set_linger(Some(Duration::ZERO)).unwrap();
+        socket.connect(&addr.into()).unwrap();
+        drop(socket);
+        let line = next_log(events);
+        assert!(line.starts_with("connection from "), "{line}");
+        assert!(line.contains("cannot read"), "{line}");
+        assert!(!line.contains("job-"), "{line}");
+    });
+}
+
+#[test]
+fn one_job_logs_sixty_four_unknown_runs_and_a_summary() {
+    let mut bytes = Vec::new();
+    for _ in 0..100 {
+        bytes.extend_from_slice(&[0x1B, 0x69, 0x1D, 0x68, 0x32]);
+    }
+    let (_, err) = run_file(emu_config("TM-T88V", "unknown-cap"), |addr| {
+        let _ = send(addr, &bytes);
+    });
+    let runs = err
+        .lines()
+        .filter(|line| line.contains("unknown bytes"))
+        .count();
+    assert_eq!(runs, 64, "{err}");
+    assert!(
+        err.contains("job-0001: 36 more unknown runs not shown"),
+        "{err}"
+    );
+}
+
+#[test]
+fn one_job_logs_sixty_four_answers_and_a_summary() {
+    let bytes = [0x10u8, 0x04, 0x01].repeat(100);
+    let (_, err) = run_file(emu_config("TM-T88V", "answers-cap"), |addr| {
+        assert_eq!(send(addr, &bytes), vec![0x12; 100]);
+    });
+    let answers = err
+        .lines()
+        .filter(|line| line.contains("answered DLE EOT"))
+        .count();
+    assert_eq!(answers, 64, "{err}");
+    assert!(err.contains("job-0001: 36 more answers not shown"), "{err}");
+}
+
+#[test]
+fn the_sink_writes_through_a_temporary_name() {
+    let dir = scratch("sink-temp");
+    let length = 16 * 1024 * 1024;
+    let done = AtomicBool::new(false);
+    let saw_temp = AtomicBool::new(false);
+    let saw_partial = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let temp = dir.join("job-0001.png.tmp");
+            let final_path = dir.join("job-0001.png");
+            while !done.load(Ordering::SeqCst) {
+                if temp.exists() {
+                    saw_temp.store(true, Ordering::SeqCst);
+                }
+                if let Ok(metadata) = final_path.metadata() {
+                    let written = metadata.len() as usize;
+                    if written != 0 && written != length {
+                        saw_partial.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+        });
+        let mut sink = FileSink::new(dir.clone(), Vec::new(), Vec::new());
+        sink.job(Job {
+            number: 1,
+            png: vec![0x7f; length],
+            unknown: Vec::new(),
+        });
+        done.store(true, Ordering::SeqCst);
+    });
+    assert!(
+        saw_temp.load(Ordering::SeqCst),
+        "the image is written through a temporary name"
+    );
+    assert!(
+        !saw_partial.load(Ordering::SeqCst),
+        "the final name held a partial image"
+    );
+    assert_eq!(fs::read(dir.join("job-0001.png")).unwrap().len(), length);
 }
