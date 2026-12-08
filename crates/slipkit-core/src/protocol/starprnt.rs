@@ -6,7 +6,10 @@
 //! operations from printer bytes. The decoder models setup (`ESC @`, `ESC z`,
 //! `ESC 0`, `ESC q`, `ESC p`, `ESC $`, `ESC R`), print style (`ESC E`, `ESC F`,
 //! `ESC -`, `ESC 4`, `ESC 5`, `ESC i`, `ESC RS F`, `ESC GS a`, `ESC GS t`),
-//! text runs, `LF`, `ESC a` and `ESC I`. Other commands become [`Op::Unknown`].
+//! paper control (`ESC d`), the cash drawer (`ESC BEL`, `BEL`, `SUB`), text
+//! runs, `LF`, `ESC a` and `ESC I`. Other commands become [`Op::Unknown`]: a
+//! command whose length the stream states keeps its whole bytes, and every
+//! other command keeps only its command bytes.
 
 use alloc::format;
 use alloc::string::String;
@@ -472,7 +475,9 @@ fn unsupported(what: String) -> Error {
 /// The decoder keeps no Kanji mode, international character set or line
 /// spacing state: those operations come from their commands in the byte
 /// stream. It tracks the code page so text decodes through the selected table,
-/// and [`Op::Init`] returns it to slot 0.
+/// and the cash drawer pulse so `BEL` and `SUB` report the timing set by
+/// `ESC BEL`. [`Op::Init`] returns the code page to slot 0 and leaves the
+/// drawer pulse unchanged.
 pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
     Decoder::new(bytes, profile).run()
 }
@@ -483,6 +488,8 @@ struct Decoder<'a> {
     profile: &'a Profile,
     ops: Vec<Op>,
     code_page: u8,
+    drawer_on_ms: u16,
+    drawer_off_ms: u16,
 }
 
 impl<'a> Decoder<'a> {
@@ -493,6 +500,8 @@ impl<'a> Decoder<'a> {
             profile,
             ops: Vec::new(),
             code_page: 0,
+            drawer_on_ms: 200,
+            drawer_off_ms: 200,
         }
     }
 
@@ -501,6 +510,22 @@ impl<'a> Decoder<'a> {
             let byte = self.bytes[self.at];
             match byte {
                 ESC => self.esc(),
+                BEL => self.push(
+                    Op::Drawer {
+                        pin: 2,
+                        on_ms: self.drawer_on_ms,
+                        off_ms: self.drawer_off_ms,
+                    },
+                    1,
+                ),
+                SUB => self.push(
+                    Op::Drawer {
+                        pin: 5,
+                        on_ms: self.drawer_on_ms,
+                        off_ms: self.drawer_off_ms,
+                    },
+                    1,
+                ),
                 LF => {
                     self.at += 1;
                     self.ops.push(Op::LineFeed);
@@ -528,6 +553,15 @@ impl<'a> Decoder<'a> {
         self.unknown(self.bytes.len() - self.at);
     }
 
+    /// Consumes a command of `total` bytes as unknown when the stream holds
+    /// them, otherwise the rest of the stream.
+    fn skip_as_unknown(&mut self, total: u64) {
+        match usize::try_from(total) {
+            Ok(count) if count <= self.bytes.len() - self.at => self.unknown(count),
+            _ => self.rest(),
+        }
+    }
+
     fn text(&mut self) {
         let start = self.at;
         while self.at < self.bytes.len()
@@ -548,14 +582,28 @@ impl<'a> Decoder<'a> {
             return self.rest();
         };
         let one = |decoder: &Self| decoder.bytes.get(decoder.at + 2).copied();
+        match command {
+            b'd' => return self.cut(),
+            BEL => return self.drawer_pulse(),
+            b'&' => return self.and_register(),
+            b'K' | b'L' => return self.rows(1),
+            b'k' => return self.rows(24),
+            b'X' => return self.rows(3),
+            b'D' => return self.until_nul(),
+            b'C' => return self.esc_c(),
+            GS => return self.gs(),
+            RS => return self.esc_rs(),
+            _ => {}
+        }
         let length = match command {
             b'@' | b'0' | b'q' | b'p' | b'E' | b'F' | b'4' | b'5' => 2,
             b'z' | b'$' | b'R' | b'-' | b'a' | b'I' => 3,
-            b'i' => 4,
-            // `ESC RS F` selects the font; another `ESC RS` function is
-            // unlisted, so only its two command bytes are unknown.
-            RS if self.bytes.get(self.at + 2) == Some(&b'F') => 4,
-            GS => return self.gs(),
+            b'/' | b'%' | b' ' | b'l' | b'Q' | b'W' | b'h' | b'_' | b'J' => 3,
+            b'i' | b's' | b't' | b'?' => 4,
+            b'#' if one(self) == Some(b'*') => 5,
+            b'M' if matches!(one(self), Some(b'C' | b'D' | b'E' | b'F' | b'G' | b'J')) => 3,
+            b'r' => 76,
+            0x16 if matches!(one(self), Some(0x13 | 0x14)) => 4,
             _ => return self.unknown(2),
         };
         let op = match command {
@@ -592,11 +640,6 @@ impl<'a> Decoder<'a> {
                 .filter(|n| (1..=127).contains(n))
                 .map(Op::FeedLines),
             b'I' => one(self).filter(|n| *n != 0).map(Op::FeedDots),
-            RS => self.bytes.get(self.at + 3).copied().and_then(|n| match n {
-                0x00 | 0x30 => Some(Op::Font(Font::A)),
-                0x01 | 0x31 => Some(Op::Font(Font::B)),
-                _ => None,
-            }),
             _ => None,
         };
         match op {
@@ -608,12 +651,92 @@ impl<'a> Decoder<'a> {
             }
             // A listed command with a missing or out-of-range parameter keeps
             // its whole stated length.
-            None => self.unknown(length),
+            None => self.skip_as_unknown(length as u64),
+        }
+    }
+
+    /// `ESC d`: the cut mode, or the tear-off form.
+    fn cut(&mut self) {
+        let op = match self.byte(2) {
+            Some(0x00 | 0x02 | 0x30 | 0x32) => Some(Op::Cut(CutMode::Full)),
+            Some(0x01 | 0x03 | 0x31 | 0x33) => Some(Op::Cut(CutMode::Partial)),
+            Some(0x74) => Some(Op::TearOff),
+            _ => None,
+        };
+        match op {
+            Some(op) => self.push(op, 3),
+            None => self.skip_as_unknown(3),
+        }
+    }
+
+    /// `ESC BEL n1 n2` stores the drawer pulse in 10 ms units. It writes no
+    /// operation; a `BEL` or `SUB` pulse reports the stored values.
+    fn drawer_pulse(&mut self) {
+        match (self.byte(2), self.byte(3)) {
+            (Some(n1), Some(n2)) if (1..=127).contains(&n1) && (1..=127).contains(&n2) => {
+                self.drawer_on_ms = u16::from(n1) * 10;
+                self.drawer_off_ms = u16::from(n2) * 10;
+                self.at += 4;
+            }
+            _ => self.skip_as_unknown(4),
+        }
+    }
+
+    /// `ESC & c1 c2`: a 53-byte register form when `c2` is 1 or 49, otherwise
+    /// the 5-byte delete form.
+    fn and_register(&mut self) {
+        match self.byte(3) {
+            Some(1 | 49) => self.skip_as_unknown(53),
+            _ => self.skip_as_unknown(5),
+        }
+    }
+
+    /// `ESC K`/`L`/`k`/`X`: four header bytes plus `per_column` bytes for each
+    /// column of `n1 + 256 n2`.
+    fn rows(&mut self, per_column: u64) {
+        match self.little_u16(2) {
+            Some(count) => self.skip_as_unknown(4 + per_column * count),
+            None => self.rest(),
+        }
+    }
+
+    /// `ESC D` runs through the first NUL, or the rest of the stream.
+    fn until_nul(&mut self) {
+        let start = self.at + 2;
+        match self.bytes[start..].iter().position(|&byte| byte == 0x00) {
+            Some(offset) => self.skip_as_unknown((start + offset + 1 - self.at) as u64),
+            None => self.rest(),
+        }
+    }
+
+    /// `ESC C n` sets the page length to n lines; a NUL parameter starts the
+    /// four-byte `ESC C NUL n` form, n × 24 mm.
+    fn esc_c(&mut self) {
+        match self.byte(2) {
+            Some(0x00) => self.skip_as_unknown(4),
+            _ => self.skip_as_unknown(3),
+        }
+    }
+
+    /// `ESC RS` commands. Each listed subcommand has one parameter; a
+    /// subcommand outside the table keeps the family and the subcommand.
+    fn esc_rs(&mut self) {
+        match self.byte(2) {
+            Some(b'F') => match self.byte(3) {
+                Some(0x00) => self.push(Op::Font(Font::A), 4),
+                Some(0x01) => self.push(Op::Font(Font::B), 4),
+                _ => self.skip_as_unknown(4),
+            },
+            Some(b'T' | b'a' | b'E' | b'A' | b'd' | b'r' | b'R' | b'c' | b'C' | b'B') => {
+                self.skip_as_unknown(4)
+            }
+            _ => self.skip_as_unknown(3),
         }
     }
 
     /// The function byte after `ESC GS`. An unlisted function keeps the three
-    /// command bytes as unknown.
+    /// command bytes as unknown; an unlisted subcommand of a listed family
+    /// keeps four.
     fn gs(&mut self) {
         let Some(&command) = self.bytes.get(self.at + 2) else {
             return self.rest();
@@ -622,17 +745,138 @@ impl<'a> Decoder<'a> {
         match command {
             b'a' => match one.and_then(align_op) {
                 Some(op) => self.push(op, 4),
-                None => self.unknown(4),
+                None => self.skip_as_unknown(4),
             },
             b't' => match one {
                 Some(slot) => {
                     self.code_page = slot;
                     self.push(Op::CodePage(slot), 4);
                 }
-                None => self.unknown(4),
+                None => self.skip_as_unknown(4),
             },
-            _ => self.unknown(3),
+            b'(' => match self.little_u16(4) {
+                Some(count) => self.skip_as_unknown(6 + count),
+                None => self.rest(),
+            },
+            b')' => self.close_paren(),
+            b'8' => match one {
+                Some(b'L') => match self.little_u32(4) {
+                    Some(count) => self.skip_as_unknown(8 + count),
+                    None => self.rest(),
+                },
+                _ => self.skip_as_unknown(4),
+            },
+            b'P' => self.page_mode(),
+            b'B' => self.logo(),
+            b'J' => match self.little_u16(3) {
+                Some(count) => self.skip_as_unknown(5 + count),
+                None => self.rest(),
+            },
+            b's' if one == Some(b'R') => match self.little_u24(6) {
+                Some(count) => self.skip_as_unknown(9 + count),
+                None => self.rest(),
+            },
+            b'x' => self.pdf417(),
+            b'y' => self.skip_as_unknown(4),
+            b'A' | b'R' | b'c' => self.skip_as_unknown(5),
+            b'#' => self.skip_as_unknown(11),
+            b'm' | 0x03 => self.skip_as_unknown(6),
+            b'h' => self.skip_as_unknown(7),
+            0x19 => match one {
+                Some(0x14) => self.skip_as_unknown(5),
+                Some(0x11..=0x13) => self.skip_as_unknown(7),
+                _ => self.skip_as_unknown(3),
+            },
+            b'b' => self.skip_as_unknown(4),
+            _ => self.skip_as_unknown(3),
         }
+    }
+
+    /// `ESC GS )`: the `SP` spooler form has a four-byte count followed by an
+    /// `fn` byte, every other form carries `pL` and `pH`.
+    fn close_paren(&mut self) {
+        if self.byte(3) == Some(0x20) {
+            match self.little_u32(4) {
+                Some(count) => self.skip_as_unknown(8 + count),
+                None => self.rest(),
+            }
+        } else {
+            match self.little_u16(4) {
+                Some(count) => self.skip_as_unknown(6 + count),
+                None => self.rest(),
+            }
+        }
+    }
+
+    /// `ESC GS P` page mode. An unlisted subcommand keeps four bytes; only the
+    /// ASCII digits name the counted forms.
+    fn page_mode(&mut self) {
+        let length = match self.byte(3) {
+            Some(0x32) => 5,
+            Some(0x33) => 12,
+            Some(0x34 | 0x35) => 6,
+            _ => 4,
+        };
+        self.skip_as_unknown(length);
+    }
+
+    /// `ESC GS B`: the `0` and `@` forms carry a 16-bit byte count; every other
+    /// subcommand keeps four bytes.
+    fn logo(&mut self) {
+        match self.byte(3) {
+            Some(0x30 | 0x40) => match self.little_u16(4) {
+                Some(count) => self.skip_as_unknown(6 + count),
+                None => self.rest(),
+            },
+            _ => self.skip_as_unknown(4),
+        }
+    }
+
+    /// `ESC GS x` PDF417. An unlisted subcommand keeps four bytes.
+    fn pdf417(&mut self) {
+        match self.byte(3) {
+            Some(b'S') => match self.byte(4) {
+                Some(b'0') => self.skip_as_unknown(8),
+                Some(b'1' | b'2' | b'3') => self.skip_as_unknown(6),
+                _ => self.skip_as_unknown(4),
+            },
+            Some(b'D') => match self.little_u16(4) {
+                Some(count) => self.skip_as_unknown(6 + count),
+                None => self.rest(),
+            },
+            _ => self.skip_as_unknown(4),
+        }
+    }
+
+    /// The byte at `offset` from the command start, when the stream holds it.
+    fn byte(&self, offset: usize) -> Option<u8> {
+        self.bytes.get(self.at + offset).copied()
+    }
+
+    /// The little-endian 16-bit value at `offset`, when both bytes are present.
+    fn little_u16(&self, offset: usize) -> Option<u64> {
+        Some(u64::from(self.byte(offset)?) + 256 * u64::from(self.byte(offset + 1)?))
+    }
+
+    /// The little-endian 24-bit value at `offset`, when all three bytes are
+    /// present.
+    fn little_u24(&self, offset: usize) -> Option<u64> {
+        Some(
+            u64::from(self.byte(offset)?)
+                + 256 * u64::from(self.byte(offset + 1)?)
+                + 65536 * u64::from(self.byte(offset + 2)?),
+        )
+    }
+
+    /// The little-endian 32-bit value at `offset`, when all four bytes are
+    /// present.
+    fn little_u32(&self, offset: usize) -> Option<u64> {
+        Some(
+            u64::from(self.byte(offset)?)
+                + 256 * u64::from(self.byte(offset + 1)?)
+                + 65536 * u64::from(self.byte(offset + 2)?)
+                + 16777216 * u64::from(self.byte(offset + 3)?),
+        )
     }
 
     fn reset(&mut self) {
