@@ -845,3 +845,137 @@ fn huge_stated_lengths_do_not_wrap_in_raster_commands() {
     let header = [0x1B, 0x1D, 0x53, 0x01, 0x80, 0x00, 0xFF, 0xFF, 0x00];
     assert_eq!(star_decode(&header, &p), [unknown(&header)]);
 }
+
+#[test]
+fn raster_images_accept_their_limits() {
+    let p = tsp();
+    // The widest accepted row is 128 bytes.
+    let mut wide = vec![0x1B, 0x1D, 0x53, 0x01, 0x80, 0x00, 0x01, 0x00, 0x00];
+    wide.extend([0x41u8; 128]);
+    assert_eq!(
+        star_decode(&wide, &p),
+        [Op::Raster(
+            Bitmap::from_data(1024, 1, vec![0x41; 128]).unwrap()
+        )]
+    );
+    // The tallest accepted image is 65535 rows of one byte.
+    let mut tall = vec![0x1B, 0x1D, 0x53, 0x01, 0x01, 0x00, 0xFF, 0xFF, 0x00];
+    tall.extend([0x41u8; 65535]);
+    assert_eq!(
+        star_decode(&tall, &p),
+        [Op::Raster(
+            Bitmap::from_data(8, 65535, vec![0x41; 65535]).unwrap()
+        )]
+    );
+}
+
+#[test]
+fn compressed_raster_images_accept_their_limits() {
+    let p = tsp();
+    // The widest accepted row is 128 bytes, one 128-byte repeat run.
+    let wide = [
+        0x1B, 0x1D, 0x58, 0x01, 0x80, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x81, 0x00,
+    ];
+    assert_eq!(
+        star_decode(&wide, &p),
+        [Op::Raster(
+            Bitmap::from_data(1024, 1, vec![0; 128]).unwrap()
+        )]
+    );
+    // The tallest accepted image is 800 rows: six 128-byte runs and a 32-byte
+    // run.
+    let mut tall = vec![
+        0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x20, 0x03, 0x0E, 0x00, 0x00, 0x00, 0x00,
+    ];
+    for _ in 0..6 {
+        tall.extend([0x81, 0x00]);
+    }
+    tall.extend([0xE1, 0x00]);
+    assert_eq!(
+        star_decode(&tall, &p),
+        [Op::Raster(Bitmap::from_data(8, 800, vec![0; 800]).unwrap())]
+    );
+}
+
+#[test]
+fn refused_raster_commands_keep_their_windows() {
+    let p = tsp();
+    // Raw images: an invalid module ends the command after `ESC GS S m`, and
+    // an invalid width or height ends it after `yH` (2.3.12:2916).
+    let module = [0x1B, 0x1D, 0x53, 0x02, b'A', b'Z'];
+    assert_eq!(
+        star_decode(&module, &p),
+        [unknown(&module[..4]), Op::Text(String::from("AZ"))]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x53, 0x02], &p),
+        [unknown(&[0x1B, 0x1D, 0x53, 0x02])]
+    );
+    for header in [
+        &[0x1B, 0x1D, 0x53, 0x01, 0x00, 0x00, 0x41, 0x42][..],
+        &[0x1B, 0x1D, 0x53, 0x01, 0x01, 0x00, 0x00, 0x00][..],
+        &[0x1B, 0x1D, 0x53, 0x01, 0x81, 0x00, 0x01, 0x00][..],
+    ] {
+        let bytes = [header, b"CZ"].concat();
+        assert_eq!(
+            star_decode(&bytes, &p),
+            [unknown(header), Op::Text(String::from("CZ"))],
+            "{header:02X?}"
+        );
+    }
+    // A wrong color keeps the whole stated length once its row is present.
+    unknown_then_text(&[0x1B, 0x1D, 0x53, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x41]);
+    // Compressed images: a wrong module, a zero width, a zero height, 801
+    // rows, a wrong color and a repeat header without its byte.
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x02, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
+    ]);
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x80,
+    ]);
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x80,
+    ]);
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x21, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41,
+    ]);
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0xFF,
+    ]);
+    // 801 rows with a stream that decompresses: six 128-byte runs and a
+    // 33-byte run.
+    let mut tall = vec![
+        0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x21, 0x03, 0x0E, 0x00, 0x00, 0x00, 0x00,
+    ];
+    for _ in 0..6 {
+        tall.extend([0x81, 0x00]);
+    }
+    tall.extend([0xE0, 0x00]);
+    unknown_then_text(&tall);
+    // A width of 129 bytes is refused only once its whole stream is present:
+    // a 128-byte run and a one-byte literal.
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x58, 0x01, 0x81, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x81, 0x00,
+        0x00, 0x41,
+    ]);
+}
+
+#[test]
+fn trailing_raster_headers_are_unknown() {
+    let p = tsp();
+    // A stream that ends inside a raster header keeps every remaining byte.
+    let raw_width = [0x1B, 0x1D, 0x53, 0x01, 0x02, 0x41];
+    assert_eq!(star_decode(&raw_width, &p), [unknown(&raw_width)]);
+    let raw_color = [0x1B, 0x1D, 0x53, 0x01, 0x01, 0x00, 0x01, 0x41];
+    assert_eq!(star_decode(&raw_color, &p), [unknown(&raw_color)]);
+    let compressed = [0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x01, 0x41];
+    assert_eq!(star_decode(&compressed, &p), [unknown(&compressed)]);
+    let compressed_count = [0x1B, 0x1D, 0x58, 0x01, 0x01, 0x00, 0x01, 0x00, 0x41];
+    assert_eq!(
+        star_decode(&compressed_count, &p),
+        [unknown(&compressed_count)]
+    );
+}
