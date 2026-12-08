@@ -680,6 +680,30 @@ fn guard_fallbacks_keep_their_windows() {
             Op::Text(String::from("A"))
         ]
     );
+    // `ESC GS s` with a subcommand other than `R` keeps the three-byte
+    // unlisted-function window instead of reading a 24-bit count.
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x1D, 0x73, 0x41, 0x01, 0x00, 0x02, 0x00, 0x00, 0x41, 0x41
+            ],
+            &p
+        ),
+        [
+            unknown(&[0x1B, 0x1D, 0x73]),
+            Op::Text(String::from("A")),
+            unknown(&[0x01, 0x00, 0x02, 0x00, 0x00]),
+            Op::Text(String::from("AA")),
+        ]
+    );
+    // PDF417 `S` with a parameter outside `0`..`3` keeps four bytes.
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x78, 0x53, 0x39, 0x41], &p),
+        [
+            unknown(&[0x1B, 0x1D, 0x78, 0x53]),
+            Op::Text(String::from("9A"))
+        ]
+    );
 }
 
 #[test]
