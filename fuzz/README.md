@@ -1,7 +1,7 @@
 # Fuzzing slipkit
 
-This directory holds cargo-fuzz targets for the document JSON parser and encoder, the ESC/POS
-decoder, and the image decoder and drawing API.
+This directory holds cargo-fuzz targets for the document JSON parser and encoder, the ESC/POS and
+StarPRNT decoders, and the image decoder and drawing API.
 
 ## Setup
 
@@ -25,10 +25,11 @@ just fuzz-list
 just fuzz document -max_total_time=60 -max_len=8192
 just fuzz escpos -max_total_time=60 -max_len=4096
 just fuzz image -max_total_time=60 -max_len=8192
+just fuzz starprnt -max_total_time=60 -max_len=4096
 ```
 
 `just fuzz <target>` runs one target. Flags after the target go to libFuzzer. Without flags it
-fuzzes for 60 seconds. The three targets are `document`, `escpos` and `image`.
+fuzzes for 60 seconds. The four targets are `document`, `escpos`, `image` and `starprnt`.
 
 ```sh
 just fuzz-check

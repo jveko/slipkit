@@ -37,3 +37,10 @@ path = "fuzz_targets/image.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "starprnt"
+path = "fuzz_targets/starprnt.rs"
+test = false
+doc = false
+bench = false
