@@ -1501,6 +1501,89 @@ fn qr_setting_and_block_edges_are_refused() {
             }
         ]
     );
+    // ECC 0 after another level decodes as L.
+    let bytes = [
+        &[0x1B, 0x1D, 0x79, 0x53, 0x31, 0x03][..],
+        &[0x1B, 0x1D, 0x79, 0x53, 0x31, 0x00][..],
+        &[0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x01, 0x00, b'A'][..],
+        &[0x1B, 0x1D, 0x79, 0x50][..],
+    ]
+    .concat();
+    assert_eq!(
+        star_decode(&bytes, &p),
+        [Op::Qr {
+            data: String::from("A"),
+            module: 3,
+            ecc: Ecc::L
+        }]
+    );
+}
+
+#[test]
+fn truncated_symbol_commands_keep_their_bytes() {
+    let p = tsp();
+    let truncated_s = [0x1B, 0x1D, 0x79, 0x53, 0x31];
+    assert_eq!(star_decode(&truncated_s, &p), [unknown(&truncated_s)]);
+    let d_sub = [0x1B, 0x1D, 0x79, 0x44, 0x39, 0x41];
+    assert_eq!(
+        star_decode(&d_sub, &p),
+        [
+            unknown(&[0x1B, 0x1D, 0x79, 0x44]),
+            Op::Text(String::from("9A"))
+        ]
+    );
+    let truncated_d1 = [0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xFF];
+    assert_eq!(star_decode(&truncated_d1, &p), [unknown(&truncated_d1)]);
+    let truncated_d2 = [0x1B, 0x1D, 0x79, 0x44, 0x32];
+    assert_eq!(star_decode(&truncated_d2, &p), [unknown(&truncated_d2)]);
+    let truncated_b = [0x1B, 0x62, 0x03, 0x02, 0x02];
+    assert_eq!(star_decode(&truncated_b, &p), [unknown(&truncated_b)]);
+    // The last byte is printable, so a shorter window would show as text.
+    let truncated_b_text = [0x1B, 0x62, 0x03, 0x02, b'A'];
+    assert_eq!(
+        star_decode(&truncated_b_text, &p),
+        [unknown(&truncated_b_text)]
+    );
+}
+
+#[test]
+fn qr_state_survives_init_and_later_data_replaces() {
+    let p = tsp();
+    // The D 1 upper bound, 7089 bytes, stores and prints.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xB1, 0x1B];
+    bytes.extend(vec![b'A'; 7089]);
+    // A later D 1 replaces the stored payload instead of appending to it.
+    bytes.extend([0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x01, 0x00, b'B']);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    assert_eq!(
+        star_decode(&bytes, &p),
+        [Op::Qr {
+            data: String::from("B"),
+            module: 3,
+            ecc: Ecc::L
+        }]
+    );
+    // Init drops the payload and settings but not the emitted-payload count:
+    // 147 maximum-size prints fill most of the 1 MiB bound, so a print after
+    // Init is refused.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xB1, 0x1B];
+    bytes.extend(vec![b'A'; 7089]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50].repeat(147));
+    bytes.extend([0x1B, 0x40]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xB1, 0x1B]);
+    bytes.extend(vec![b'A'; 7089]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    let ops = star_decode(&bytes, &p);
+    assert_eq!(ops.len(), 149);
+    assert_eq!(
+        ops[..147]
+            .iter()
+            .filter(|op| matches!(op, Op::Qr { .. }))
+            .count(),
+        147
+    );
+    assert_eq!(ops[147], Op::Init);
+    assert_eq!(ops[148], unknown(&[0x1B, 0x1D, 0x79, 0x50]));
 }
 
 #[test]
