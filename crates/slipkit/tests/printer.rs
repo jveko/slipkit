@@ -119,10 +119,19 @@ fn document(json: &str) -> Document {
 #[test]
 fn a_print_sends_the_encoder_bytes_and_returns_its_report() {
     let profile = profile();
-    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#);
+    let document = document(
+        r#"{"schema":1,"root":{"type":"column","children":[
+        {"type":"text","content":"Hello"},
+        {"type":"raw","escpos":"AAECAw=="}]}}"#,
+    );
     let output = Encoder::new(&profile)
         .encode(&document)
         .expect("the document prints natively");
+    assert_eq!(
+        output.report.raw_commands.len(),
+        1,
+        "the report has an entry to compare"
+    );
 
     let rec = Recording::default();
     let seen = rec.clone();
