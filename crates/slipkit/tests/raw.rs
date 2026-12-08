@@ -48,6 +48,7 @@ fn a_truncated_raw_command_absorbs_the_first_reset_byte() {
     assert!(ops.contains(&Op::Text(String::from("."))), "{ops:?}");
     let png = Encoder::new(&profile).preview(&document).unwrap();
     assert_eq!(&png[..4], b"\x89PNG");
+    assert_eq!(png, slipkit_render::render_png(&ops, &profile).unwrap());
 }
 
 #[test]

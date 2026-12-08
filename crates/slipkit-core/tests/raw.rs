@@ -105,6 +105,32 @@ fn accepts_exactly_65536_bytes_and_rejects_65537() {
 }
 
 #[test]
+fn rejects_an_oversized_base64_text_before_decoding() {
+    // A valid oversized payload gives the same byte count and path from the
+    // length check as from the decoded check.
+    let payload = base64::engine::general_purpose::STANDARD.encode(vec![0_u8; 70_000]);
+    assert!(payload.len() > 87_384, "test payload must exceed the limit");
+    let json = format!(r#"{{"schema":1,"root":{{"type":"raw","escpos":"{payload}"}}}}"#);
+    let error = Document::from_json(&json).unwrap_err();
+    assert_eq!(error.path(), Some("root.escpos"));
+    assert!(
+        error
+            .to_string()
+            .contains("is 70000 bytes. A raw payload holds at most 65536 bytes"),
+        "{error}"
+    );
+
+    // A longer run of invalid base64 is still rejected for its length, not by
+    // the decoder.
+    let invalid = "!".repeat(88_000);
+    let json = format!(r#"{{"schema":1,"root":{{"type":"raw","escpos":"{invalid}"}}}}"#);
+    let error = Document::from_json(&json).unwrap_err();
+    assert_eq!(error.path(), Some("root.escpos"));
+    assert!(error.to_string().contains("at most 65536 bytes"), "{error}");
+    assert!(!error.to_string().contains("must be base64"), "{error}");
+}
+
+#[test]
 fn rejects_empty_and_invalid_payloads() {
     let empty =
         Document::from_json(r#"{"schema":1,"root":{"type":"raw","escpos":""}}"#).unwrap_err();
@@ -199,6 +225,60 @@ fn starprnt_reset_follows_the_raw_node() {
             0x7A, 0x01,
         ]
     );
+}
+
+#[test]
+fn styled_text_after_a_raw_node_is_styled_again() {
+    for (id, field) in [("TM-T88V", "escpos"), ("TSP100IV", "starprnt")] {
+        // The text after the node sits in a row at column zero. A centered
+        // line in a column starts with padding spaces, and the padding turns
+        // every style off and on again, which hides a reset that kept the
+        // style. At column zero the only op that can set a style is the run
+        // itself.
+        let json = format!(
+            r#"{{"schema":1,"root":{{"type":"column","children":[
+                {{"type":"text","content":"Before","style":{{"bold":true,"underline":true,"invert":true,"size":[2,2],"font":"b","align":"center"}}}},
+                {{"type":"raw","{field}":"AQID"}},
+                {{"type":"row","children":[
+                    {{"type":"text","content":"After","style":{{"bold":true,"underline":true,"invert":true,"size":[2,2],"font":"b","align":"center"}}}}]}}]}}}}"#
+        );
+        let document = document(&json);
+        let profile = profile::by_id(id).unwrap();
+        let ops = to_ops(&document, &profile, &Options::default()).unwrap();
+        let at = ops
+            .iter()
+            .position(|op| *op == Op::Unknown(vec![1, 2, 3]))
+            .unwrap();
+        let reset_len = match profile.protocol {
+            slipkit_core::profile::Protocol::EscPos => reset_escpos().len(),
+            slipkit_core::profile::Protocol::StarPrnt => reset_starprnt().len(),
+            _ => unreachable!("two protocols"),
+        };
+        let after_reset = at + 1 + reset_len;
+        let next_text = ops[after_reset..]
+            .iter()
+            .position(|op| matches!(op, Op::Text(text) if text == "After"))
+            .map(|offset| after_reset + offset)
+            .unwrap();
+        // Alignment is layout, not an op, so the style ops are the ones a
+        // reset must repeat before the next text prints.
+        let restyled = &ops[after_reset..next_text];
+        for expected in [
+            Op::Bold(true),
+            Op::Underline(true),
+            Op::Invert(true),
+            Op::Size {
+                width: 2,
+                height: 2,
+            },
+            Op::Font(Font::B),
+        ] {
+            assert!(
+                restyled.contains(&expected),
+                "{id}: {expected:?} not re-sent after the raw node: {restyled:?}"
+            );
+        }
+    }
 }
 
 #[test]
