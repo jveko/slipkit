@@ -250,6 +250,37 @@ fn unlisted_and_incomplete_commands_keep_their_bytes() {
 }
 
 #[test]
+fn invalid_parameters_keep_the_whole_command() {
+    let p = tsp();
+    // A printable parameter that a command rejects stays inside the unknown
+    // command instead of starting a text run.
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x61, 0x41], &p),
+        [unknown(&[0x1B, 0x1D, 0x61, 0x41])]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x7A, 0x41], &p),
+        [unknown(&[0x1B, 0x7A, 0x41])]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x24, 0x41], &p),
+        [unknown(&[0x1B, 0x24, 0x41])]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x2D, 0x41], &p),
+        [unknown(&[0x1B, 0x2D, 0x41])]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x69, 0x39, 0x39], &p),
+        [unknown(&[0x1B, 0x69, 0x39, 0x39])]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x1E, 0x46, 0x41], &p),
+        [unknown(&[0x1B, 0x1E, 0x46, 0x41])]
+    );
+}
+
+#[test]
 fn text_runs_include_spaces_and_stop_at_the_command_length() {
     let p = tsp();
     assert_eq!(
