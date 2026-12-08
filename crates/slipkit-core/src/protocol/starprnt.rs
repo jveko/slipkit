@@ -1,9 +1,12 @@
 //! Star Micronics StarPRNT.
 //!
-//! Command reference: StarPRNT Command Specifications Rev 4.01.
+//! Command reference: StarPRNT Command Specifications Rev 4.20.
 //!
-//! The module has an encoder only. Byte streams are not decoded back into
-//! operations.
+//! [`encode`] serializes operations to printer bytes and [`decode`] rebuilds
+//! operations from printer bytes. The decoder models setup (`ESC @`, `ESC z`,
+//! `ESC 0`, `ESC q`, `ESC p`, `ESC $`, `ESC R`), print style (`ESC E`, `ESC F`,
+//! `ESC -`, `ESC 4`, `ESC 5`, `ESC i`, `ESC RS F`, `ESC GS a`, `ESC GS t`),
+//! text runs, `LF`, `ESC a` and `ESC I`. Other commands become [`Op::Unknown`].
 
 use alloc::format;
 use alloc::string::String;
@@ -14,7 +17,7 @@ use super::{Bitmap, Op};
 use crate::Error;
 use crate::barcode::{Code128Set, code128_set};
 use crate::codepage;
-use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri};
+use crate::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 use crate::profile::Profile;
 use crate::qr;
 
@@ -458,6 +461,208 @@ fn unsupported(what: String) -> Error {
     Error::Unsupported {
         path: None,
         reason: what,
+    }
+}
+
+/// Reconstructs operations from StarPRNT bytes.
+///
+/// Commands it does not understand become [`Op::Unknown`] holding the whole
+/// command when its length is known, otherwise only its command bytes.
+///
+/// The decoder keeps no Kanji mode, international character set or line
+/// spacing state: those operations come from their commands in the byte
+/// stream. It tracks the code page so text decodes through the selected table,
+/// and [`Op::Init`] returns it to slot 0.
+pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
+    Decoder::new(bytes, profile).run()
+}
+
+struct Decoder<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    profile: &'a Profile,
+    ops: Vec<Op>,
+    code_page: u8,
+}
+
+impl<'a> Decoder<'a> {
+    fn new(bytes: &'a [u8], profile: &'a Profile) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            profile,
+            ops: Vec::new(),
+            code_page: 0,
+        }
+    }
+
+    fn run(mut self) -> Vec<Op> {
+        while self.at < self.bytes.len() {
+            let byte = self.bytes[self.at];
+            match byte {
+                ESC => self.esc(),
+                LF => {
+                    self.at += 1;
+                    self.ops.push(Op::LineFeed);
+                }
+                0x20.. if byte != 0x7F => self.text(),
+                _ => self.unknown(1),
+            }
+        }
+        self.ops
+    }
+
+    /// Consumes `count` bytes (or what is left) as an unknown command.
+    fn unknown(&mut self, count: usize) {
+        let end = self.at.saturating_add(count).min(self.bytes.len());
+        let bytes = self.bytes[self.at..end].to_vec();
+        self.at = end;
+        match self.ops.last_mut() {
+            Some(Op::Unknown(previous)) => previous.extend(bytes),
+            _ => self.ops.push(Op::Unknown(bytes)),
+        }
+    }
+
+    /// Consumes the rest of the stream as an unknown command.
+    fn rest(&mut self) {
+        self.unknown(self.bytes.len() - self.at);
+    }
+
+    fn text(&mut self) {
+        let start = self.at;
+        while self.at < self.bytes.len()
+            && self.bytes[self.at] >= 0x20
+            && self.bytes[self.at] != 0x7F
+        {
+            self.at += 1;
+        }
+        let text = codepage::decode(self.profile, self.code_page, &self.bytes[start..self.at]);
+        match self.ops.last_mut() {
+            Some(Op::Text(previous)) => previous.push_str(&text),
+            _ => self.ops.push(Op::Text(text)),
+        }
+    }
+
+    fn esc(&mut self) {
+        let Some(&command) = self.bytes.get(self.at + 1) else {
+            return self.rest();
+        };
+        let one = |decoder: &Self| decoder.bytes.get(decoder.at + 2).copied();
+        let length = match command {
+            b'@' | b'0' | b'q' | b'p' | b'E' | b'F' | b'4' | b'5' => 2,
+            b'z' | b'$' | b'R' | b'-' | b'a' | b'I' => 3,
+            b'i' => 4,
+            // `ESC RS F` selects the font; another `ESC RS` function is
+            // unlisted, so only its two command bytes are unknown.
+            RS if self.bytes.get(self.at + 2) == Some(&b'F') => 4,
+            GS => return self.gs(),
+            _ => return self.unknown(2),
+        };
+        let op = match command {
+            b'@' => Some(Op::Init),
+            b'z' => one(self).and_then(|n| match n {
+                0x00 | 0x30 => Some(Op::LineSpacing(24)),
+                0x01 | 0x31 => Some(Op::LineSpacing(32)),
+                _ => None,
+            }),
+            b'0' => Some(Op::LineSpacing(24)),
+            b'q' => Some(Op::KanjiMode(false)),
+            b'p' => Some(Op::KanjiMode(true)),
+            b'$' => one(self).and_then(|n| match n {
+                0x00 | 0x30 => Some(Op::KanjiMode(false)),
+                0x01 | 0x31 => Some(Op::KanjiMode(true)),
+                _ => None,
+            }),
+            b'R' => one(self).map(Op::InternationalCharacterSet),
+            b'E' => Some(Op::Bold(true)),
+            b'F' => Some(Op::Bold(false)),
+            b'-' => one(self).and_then(|n| match n {
+                0x00 | 0x30 => Some(Op::Underline(false)),
+                0x01 | 0x31 => Some(Op::Underline(true)),
+                _ => None,
+            }),
+            b'4' => Some(Op::Invert(true)),
+            b'5' => Some(Op::Invert(false)),
+            b'i' => self.bytes.get(self.at + 2..self.at + 4).and_then(|params| {
+                let height = size_parameter(params[0])?;
+                let width = size_parameter(params[1])?;
+                Some(Op::Size { width, height })
+            }),
+            b'a' => one(self)
+                .filter(|n| (1..=127).contains(n))
+                .map(Op::FeedLines),
+            b'I' => one(self).filter(|n| *n != 0).map(Op::FeedDots),
+            RS => self.bytes.get(self.at + 3).copied().and_then(|n| match n {
+                0x00 | 0x30 => Some(Op::Font(Font::A)),
+                0x01 | 0x31 => Some(Op::Font(Font::B)),
+                _ => None,
+            }),
+            _ => None,
+        };
+        match op {
+            Some(op) => {
+                if op == Op::Init {
+                    self.reset();
+                }
+                self.push(op, length);
+            }
+            // A listed command with a missing or out-of-range parameter keeps
+            // its whole stated length.
+            None => self.unknown(length),
+        }
+    }
+
+    /// The function byte after `ESC GS`. An unlisted function keeps the three
+    /// command bytes as unknown.
+    fn gs(&mut self) {
+        let Some(&command) = self.bytes.get(self.at + 2) else {
+            return self.rest();
+        };
+        let one = self.bytes.get(self.at + 3).copied();
+        match command {
+            b'a' => match one.and_then(align_op) {
+                Some(op) => self.push(op, 4),
+                None => self.unknown(4),
+            },
+            b't' => match one {
+                Some(slot) => {
+                    self.code_page = slot;
+                    self.push(Op::CodePage(slot), 4);
+                }
+                None => self.unknown(4),
+            },
+            _ => self.unknown(3),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.code_page = 0;
+    }
+
+    fn push(&mut self, op: Op, length: usize) {
+        self.at += length;
+        self.ops.push(op);
+    }
+}
+
+/// A character size parameter: 0 to 7 as a binary value or an ASCII digit.
+/// Returns the magnification, 1 to 8.
+fn size_parameter(byte: u8) -> Option<u8> {
+    let value = match byte {
+        0x30..=0x37 => byte - 0x30,
+        0..=7 => byte,
+        _ => return None,
+    };
+    Some(value + 1)
+}
+
+/// The parameter of `ESC GS a`: 0 to 2 as a binary value or an ASCII digit.
+fn align_op(byte: u8) -> Option<Op> {
+    match byte {
+        0x00 | 0x30 => Some(Op::Align(TextAlign::Left)),
+        0x01 | 0x31 => Some(Op::Align(TextAlign::Center)),
+        0x02 | 0x32 => Some(Op::Align(TextAlign::Right)),
+        _ => None,
     }
 }
 

@@ -1,13 +1,15 @@
 //! Protocol-neutral print operations and the printer command languages that
 //! serialize them.
 //!
-//! [`escpos`] has an encoder and a decoder over the same command definitions.
-//! [`starprnt`] has an encoder only. Encoding turns operations into printer
-//! bytes. Decoding the encoded bytes gives the operations back, with adjacent
-//! text joined into one [`Op::Text`] and empty text dropped. [`Op::Unknown`] is
-//! the exception: its raw bytes may decode as known commands. Decoders rebuild
-//! operations from printer bytes, so a caller can inspect or preview the
-//! output.
+//! [`escpos`] and [`starprnt`] have an encoder and a decoder. Encoding turns
+//! operations into printer bytes. Decoding the encoded bytes gives the
+//! operations back, with adjacent text joined into one [`Op::Text`] and empty
+//! text dropped. For ESC/POS the round trip holds over the same command
+//! definitions; for StarPRNT it holds after the encoder folds line spacing
+//! and motion units into the feed commands and drops the operations that only
+//! set state. [`Op::Unknown`] is the exception in both: its raw bytes may
+//! decode as known commands. Decoders rebuild operations from printer bytes,
+//! so a caller can inspect or preview the output.
 
 pub mod escpos;
 pub mod starprnt;
@@ -34,6 +36,29 @@ pub fn encode(ops: &[Op], profile: &Profile) -> Result<Vec<u8>, Error> {
     match profile.protocol {
         Protocol::EscPos => escpos::encode(ops, profile),
         Protocol::StarPrnt => starprnt::encode(ops, profile),
+    }
+}
+
+/// Reconstructs operations from printer bytes for `profile`.
+///
+/// Selects the decoder for the profile's protocol. The protocol modules
+/// describe their own command coverage.
+///
+/// # Examples
+///
+/// ```
+/// use slipkit_core::profile::{Protocol, generic};
+/// use slipkit_core::protocol::{Op, encode, decode};
+///
+/// let printer = generic(576, Protocol::StarPrnt)?;
+/// let bytes = encode(&[Op::Init], &printer)?;
+/// assert_eq!(decode(&bytes, &printer).first(), Some(&Op::Init));
+/// # Ok::<(), slipkit_core::Error>(())
+/// ```
+pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
+    match profile.protocol {
+        Protocol::EscPos => escpos::decode(bytes, profile),
+        Protocol::StarPrnt => starprnt::decode(bytes, profile),
     }
 }
 
