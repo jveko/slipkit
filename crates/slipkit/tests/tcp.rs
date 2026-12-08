@@ -107,8 +107,11 @@ fn a_connect_timeout_is_bounded_and_names_the_address() {
         TransportError::Timeout {
             address,
             operation: Operation::Open,
-            ..
-        } => assert_eq!(address, "192.0.2.1:9100"),
+            after,
+        } => {
+            assert_eq!(address, "192.0.2.1:9100");
+            assert_eq!(after, Some(Duration::from_millis(200)));
+        }
         other => panic!("expected a connect error or an open timeout, got {other:?}"),
     }
 }

@@ -843,6 +843,17 @@ mod tests {
     }
 
     #[test]
+    fn a_disabled_budget_passes_no_limit() {
+        let limits = std::cell::RefCell::new(Vec::new());
+        let result = connect_any(&[addr(1)], None, |_, limit| {
+            limits.borrow_mut().push(limit);
+            Ok(1)
+        });
+        assert!(matches!(result, Ok(1)));
+        assert_eq!(*limits.borrow(), vec![None]);
+    }
+
+    #[test]
     fn a_connect_timeout_stops_the_search() {
         let calls = std::cell::Cell::new(0);
         let result: Result<u16, ConnectFailure> =
