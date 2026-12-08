@@ -39,6 +39,9 @@ StarPRNT. It can also draw a PNG preview of a receipt, so you can check the resu
 - **Raw commands.** Send protocol-specific bytes for a printer feature the document model does not
   cover. A raw command may not appear in the preview and weakens the brand-independence guarantee
   for that document.
+- **Command line.** The `slipkit` binary draws a receipt as a PNG, prints it as printer bytes, and
+  runs a virtual receipt printer that draws each job it receives as an image. Run it with
+  `cargo run -p slipkit-cli --`.
 - **Small core.** `slipkit-core` builds without the standard library, so it can run on embedded
   targets.
 
@@ -94,6 +97,48 @@ A receipt is a JSON document: a tree of nodes with a root and a schema version. 
 parses and validates one, and `Receipt::to_json` writes a receipt back to the same compact form. The
 schema is in `crates/slipkit-core/schema/document.schema.json`, and version 1 is the only version.
 
+## Command line
+
+The `slipkit-cli` crate builds the `slipkit` binary. The commands below run it from this
+repository. Save the JSON document above as `receipt.json`.
+
+Draw a preview:
+
+```sh
+cargo run -p slipkit-cli -- preview receipt.json --profile TM-T88V -o receipt.png
+```
+
+Print the bytes the printer receives:
+
+```sh
+cargo run -p slipkit-cli -- encode receipt.json --profile TM-T88V -o receipt.bin --report report.json
+```
+
+`--report` writes a JSON report of what the encoder chose, with the bands it drew as an image and
+why, and the text it substituted. Without `-o`, both commands write to standard output.
+
+Run the virtual printer:
+
+```sh
+cargo run -p slipkit-cli -- emu --profile TM-T88V -o emu-out
+```
+
+It listens on `127.0.0.1:9100` and writes each job it receives to `emu-out/job-0001.png`,
+`job-0002.png` and so on. A job ends after 500 ms of silence. The printer answers the ESC/POS status
+queries `DLE EOT 1` to `4` and `GS r 1`, `2`, `49` and `50` with a healthy reply. It does not answer
+Star status flows: the StarIO classic driver expects a model handshake and a checked block, and
+StarIO10 finds printers over UDP discovery and reads status on port 9101.
+
+A connection closes after 90 seconds with no activity. `--connection-idle-ms 0` keeps it open, so a
+client that holds the connection while it works is not cut off. To print from a phone on the same
+network, listen on every address with `--bind 0.0.0.0` and connect the phone to the computer's LAN
+address, for example `192.168.1.20:9100`.
+
+A job at the size limit can take about 1 GB of memory and several seconds to draw, so keep the
+default loopback bind or lower `--max-job-bytes` on a shared network. One job logs at most 64 unknown
+byte runs and 64 status answers, then a line with the count not shown. A later session in the same
+`--out` folder overwrites the earlier session's files.
+
 ## Crates
 
 | Crate | Purpose |
@@ -101,15 +146,15 @@ schema is in `crates/slipkit-core/schema/document.schema.json`, and version 1 is
 | `slipkit` | The main entry point: encoding, raster fallback and preview |
 | `slipkit-core` | Document model, layout, profiles and the ESC/POS and StarPRNT encoders. Works without the standard library |
 | `slipkit-render` | Draws text, images and codes for the raster fallback and the preview |
+| `slipkit-cli` | The slipkit binary: preview, encode and the virtual printer |
 
 Cargo features of `slipkit`, enabled by default: `builtin-profiles`, `preview` and `bundled-font`.
 `raster` enables the fallback drawing, and `schema` exposes the JSON schema for documents.
 
 ## Status
 
-Early development. The crates are not on crates.io. Planned next: a TCP transport, a
-command-line tool with a virtual printer, and Flutter bindings. See
-[ROADMAP.md](ROADMAP.md) for the longer direction.
+Early development. The crates are not on crates.io. Planned next: a TCP transport and Flutter
+bindings. See [ROADMAP.md](ROADMAP.md) for the longer direction.
 
 ## License
 
