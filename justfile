@@ -99,6 +99,10 @@ profiles *args:
 schema:
     cargo xtask schema
 
+# Regenerate the Dart package's fixtures from the Rust builder
+flutter-fixtures:
+    cargo xtask flutter-fixtures
+
 # Format, analyze and test the Dart package
 flutter-check:
     #!/usr/bin/env bash

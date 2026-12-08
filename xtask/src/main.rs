@@ -2,16 +2,23 @@
 //!
 //! - `profiles [--input FILE]`: regenerate `escpos.json` from escpos-printer-db
 //! - `schema`: regenerate the document JSON Schema
+//! - `flutter-fixtures`: regenerate the Dart package's fixture documents
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use serde_json::{Map, Value, json};
+use slipkit::ui::{
+    self, BarcodeKind, CutMode, Dither, Ecc, Hri, Justify, Length, Receipt, TextAlign,
+};
 
 /// escpos-printer-db commit the bundled profiles are generated from.
 const ESCPOS_DB_COMMIT: &str = "e5bd45da2ae535d3874f9da94f355b4db4733344";
 const ESCPOS_DB_REPO: &str = "receipt-print-hq/escpos-printer-db";
+
+/// A 4 by 4 grayscale PNG, 75 bytes, as standard padded base64.
+const FIXTURE_IMAGE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAAAAACMmsGiAAAAEklEQVR42mNgYPj/nwFMwGgGAE/EB/kuFZD6AAAAAElFTkSuQmCC";
 
 /// Upstream column counts for these models are wrong. Keep the default cell widths.
 const CELL_WIDTH_EXCEPTIONS: [&str; 2] = ["NT-80-V-UL", "TSP800"];
@@ -74,8 +81,9 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("profiles") => profiles(&args[1..]),
         Some("schema") => schema(),
+        Some("flutter-fixtures") => flutter_fixtures(),
         _ => {
-            eprintln!("usage: cargo xtask <profiles [--input FILE] | schema>");
+            eprintln!("usage: cargo xtask <profiles [--input FILE] | schema | flutter-fixtures>");
             return ExitCode::FAILURE;
         }
     };
@@ -266,5 +274,93 @@ fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
     std::fs::write(path, text)?;
+    Ok(())
+}
+
+fn flutter_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("bindings")
+        .join("flutter")
+}
+
+/// The receipt every fixture and encode test compares against.
+fn kitchen_sink() -> Receipt {
+    Receipt::new()
+        .child(
+            ui::text("KOPI SENJA")
+                .size(2, 2)
+                .bold()
+                .align(TextAlign::Center),
+        )
+        .child(ui::divider().fill('='))
+        .child(
+            ui::row()
+                .justify(Justify::SpaceBetween)
+                .child(ui::text("Café latte").width(Length::Percent(70)))
+                .child(
+                    ui::text("56.000")
+                        .width(Length::Chars(12))
+                        .align(TextAlign::Right),
+                ),
+        )
+        .child(
+            ui::row()
+                .justify(Justify::SpaceBetween)
+                .bold()
+                .child(ui::text("TOTAL"))
+                .child(ui::spacer())
+                .child(ui::text("56.000")),
+        )
+        .child(
+            ui::image_base64(FIXTURE_IMAGE)
+                .target_width(256)
+                .dither(Dither::FloydSteinberg),
+        )
+        .child(ui::qr("https://example.com/r/123").module(6).ecc(Ecc::M))
+        .child(
+            ui::barcode(BarcodeKind::Code128, "ABC-123")
+                .height(80)
+                .hri(Hri::Below),
+        )
+        .child(ui::feed(2))
+        .child(ui::cut().mode(CutMode::Partial))
+        .child(ui::drawer().pin(2))
+}
+
+/// The receipt whose encode report carries the substitution entries.
+fn substitutions() -> Receipt {
+    Receipt::new()
+        .child(ui::text("SUBSTITUTIONS"))
+        .child(ui::barcode(BarcodeKind::Code128, "ABC-1234567890-XYZW").height(40))
+        .child(ui::cut().mode(CutMode::Full))
+        .child(ui::drawer().pin(2))
+}
+
+/// Writes the receipt documents the Dart package's tests compare against.
+///
+/// The folder is emptied first, so a fixture the generator stops writing
+/// shows up as a deletion in `git status` instead of staying behind.
+fn flutter_fixtures() -> Result<()> {
+    let dir = flutter_dir().join("test").join("fixtures");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::create_dir_all(&dir)?;
+    for (name, receipt) in [
+        ("receipt", kitchen_sink()),
+        ("substitutions", substitutions()),
+    ] {
+        write_document(&dir.join(format!("{name}.json")), receipt.document())?;
+    }
+    Ok(())
+}
+
+/// Writes a document in the model's key order, with a trailing newline.
+fn write_document(path: &Path, document: &slipkit::Document) -> Result<()> {
+    let mut text = serde_json::to_string_pretty(document)?;
+    text.push('\n');
+    std::fs::write(path, text)?;
+    println!("wrote {}", path.display());
     Ok(())
 }

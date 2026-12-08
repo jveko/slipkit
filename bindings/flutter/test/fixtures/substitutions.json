@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "root": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "content": "SUBSTITUTIONS"
+      },
+      {
+        "type": "barcode",
+        "kind": "code128",
+        "data": "ABC-1234567890-XYZW",
+        "height": 40
+      },
+      {
+        "type": "cut",
+        "mode": "full"
+      },
+      {
+        "type": "drawer",
+        "pin": 2
+      }
+    ]
+  }
+}

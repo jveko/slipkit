@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+slipkit = { workspace = true, default-features = false, features = ["builtin-profiles", "preview", "bundled-font"] }
 slipkit-core = { workspace = true, features = ["std", "schema"] }
 serde = { workspace = true, features = ["std"] }
 serde_json = { workspace = true, features = ["std"] }

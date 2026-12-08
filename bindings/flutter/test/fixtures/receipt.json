@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "root": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "content": "KOPI SENJA",
+        "style": {
+          "size": [
+            2,
+            2
+          ],
+          "bold": true,
+          "align": "center"
+        }
+      },
+      {
+        "type": "divider",
+        "char": "="
+      },
+      {
+        "type": "row",
+        "style": {
+          "justify": "space-between"
+        },
+        "children": [
+          {
+            "type": "text",
+            "content": "Café latte",
+            "style": {
+              "width": "70%"
+            }
+          },
+          {
+            "type": "text",
+            "content": "56.000",
+            "style": {
+              "width": "12ch",
+              "align": "right"
+            }
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "style": {
+          "justify": "space-between",
+          "bold": true
+        },
+        "children": [
+          {
+            "type": "text",
+            "content": "TOTAL"
+          },
+          {
+            "type": "spacer"
+          },
+          {
+            "type": "text",
+            "content": "56.000"
+          }
+        ]
+      },
+      {
+        "type": "image",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAAAAACMmsGiAAAAEklEQVR42mNgYPj/nwFMwGgGAE/EB/kuFZD6AAAAAElFTkSuQmCC",
+        "width": 256,
+        "dither": "floyd-steinberg"
+      },
+      {
+        "type": "qr",
+        "data": "https://example.com/r/123",
+        "module": 6,
+        "ecc": "m"
+      },
+      {
+        "type": "barcode",
+        "kind": "code128",
+        "data": "ABC-123",
+        "height": 80,
+        "hri": "below"
+      },
+      {
+        "type": "feed",
+        "lines": 2
+      },
+      {
+        "type": "cut",
+        "mode": "partial"
+      },
+      {
+        "type": "drawer",
+        "pin": 2
+      }
+    ]
+  }
+}
