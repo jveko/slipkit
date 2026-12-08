@@ -1,9 +1,14 @@
-//! The unsafe-scope rule: raw pointers and the allow attribute live in three files.
+//! The unsafe-scope rule: raw pointers and the allow attribute live in four files.
 
 use std::path::{Path, PathBuf};
 
 /// Files allowed to hold unsafe code or the unsafe allow attribute.
-const ALLOWED: [&str; 3] = ["src/abi.rs", "tests/common/mod.rs", "tests/unsafe_scope.rs"];
+const ALLOWED: [&str; 4] = [
+    "src/abi.rs",
+    "tests/common/mod.rs",
+    "tests/ownership.rs",
+    "tests/unsafe_scope.rs",
+];
 
 /// Collects every Rust file below `directory`, skipping `target`.
 fn collect(directory: &Path, files: &mut Vec<PathBuf>) {
