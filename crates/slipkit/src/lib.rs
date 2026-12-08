@@ -341,24 +341,23 @@ impl<'a> Encoder<'a> {
     /// Draws a document as a PNG preview with this encoder's configuration.
     ///
     /// The document is encoded by [`Encoder::encode`], the printer bytes are
-    /// decoded back into operations, and the operations are drawn into a
-    /// one-bit PNG. The configured mode decides the bytes and the painter
-    /// decides both steps. Paper is white and printed dots are black. Nothing
-    /// is sent to a printer. A function-B receipt's preview ends at the last
-    /// printed line; the printer's own feed to the cutter is not drawn.
+    /// decoded back into operations with the profile's protocol decoder, and
+    /// the operations are drawn into a one-bit PNG. The configured mode
+    /// decides the bytes and the painter decides both steps. Paper is white
+    /// and printed dots are black. Nothing is sent to a printer. A receipt's
+    /// preview ends at the last printed line; the printer's own feed to the
+    /// cutter is not drawn.
     ///
     /// A raw node's bytes are sent to the printer. The preview draws them only
-    /// where the ESC/POS decoder recognizes them as commands or text.
+    /// where the profile's decoder recognizes them as commands or text.
     /// Printer-only effects may not appear. A preview error is a page-level
     /// render error, not a node error.
     ///
     /// # Errors
     ///
     /// Returns the errors of [`Encoder::encode`] when the document cannot be
-    /// printed, [`Error::Unsupported`] when the profile is not ESC/POS,
-    /// because the preview needs an ESC/POS profile, and [`Error::Render`]
-    /// when the operations cannot be drawn, for example because the page is
-    /// too tall for a bitmap.
+    /// printed and [`Error::Render`] when the operations cannot be drawn, for
+    /// example because the page is too tall for a bitmap.
     ///
     /// An error about a node names the node in [`Error::path()`].
     ///
@@ -384,13 +383,7 @@ impl<'a> Encoder<'a> {
     #[cfg(feature = "preview")]
     pub fn preview(&self, document: &Document) -> Result<Vec<u8>, Error> {
         let bytes = self.encode(document)?.bytes;
-        if self.profile.protocol != slipkit_core::profile::Protocol::EscPos {
-            return Err(Error::Unsupported {
-                path: None,
-                reason: String::from("preview needs an ESC/POS profile"),
-            });
-        }
-        let ops = slipkit_core::protocol::escpos::decode(&bytes, self.profile);
+        let ops = slipkit_core::protocol::decode(&bytes, self.profile);
         match self.painter {
             Some(painter) => slipkit_render::render_png_with(painter, &ops, self.profile),
             None => with_default_painter(|painter| {

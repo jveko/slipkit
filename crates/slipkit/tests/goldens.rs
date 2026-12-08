@@ -301,3 +301,40 @@ fn star_sm_l200_fallback_golden() {
         star_hexdump(&bytes, &rasters(&ops))
     );
 }
+
+#[test]
+fn star_preview_pages() {
+    let painter = fallback_painter();
+    let star = document(&star_fixture());
+    let tsp = tsp100iv();
+    for mode in [RenderMode::Auto, RenderMode::Raster] {
+        let bytes = Encoder::new(&tsp)
+            .painter(&painter)
+            .mode(mode)
+            .encode(&star)
+            .unwrap()
+            .bytes;
+        let ops = slipkit_core::protocol::starprnt::decode(&bytes, &tsp);
+        if mode == RenderMode::Auto {
+            insta::assert_snapshot!("star_auto_tsp100iv_decoded", ops_summary(&ops));
+        }
+        let page = slipkit_render::render_with(&painter, &ops, &tsp).unwrap();
+        match mode {
+            RenderMode::Auto => {
+                insta::assert_snapshot!("star_auto_tsp100iv_page", crop_rows(&page))
+            }
+            _ => insta::assert_snapshot!("star_raster_tsp100iv_page", crop_rows(&page)),
+        }
+    }
+    let fallback = sm_l200_fallback_fixture();
+    let sm = sm_l200();
+    let bytes = Encoder::new(&sm)
+        .painter(&painter)
+        .mode(RenderMode::Auto)
+        .encode(&document(&fallback))
+        .unwrap()
+        .bytes;
+    let ops = slipkit_core::protocol::starprnt::decode(&bytes, &sm);
+    let page = slipkit_render::render_with(&painter, &ops, &sm).unwrap();
+    insta::assert_snapshot!("star_sm_l200_fallback_page", crop_rows(&page));
+}

@@ -5,8 +5,7 @@ One API for receipt printers: any brand, any language.
 slipkit is a Rust library that turns a receipt document into the bytes a receipt printer understands.
 You describe the receipt once, pick a printer profile, and slipkit decides how each part prints on
 that printer. It supports ESC/POS printers (Epson and compatible models) and Star printers that use
-StarPRNT. It can also draw a PNG preview of an ESC/POS receipt, so you can check the result without
-a printer.
+StarPRNT. It can also draw a PNG preview of a receipt, so you can check the result without a printer.
 
 ## Features
 
@@ -35,7 +34,8 @@ a printer.
   checks the values that would make printing fail. `profile::find` looks a model up by name,
   ignoring case, spaces and punctuation and accepting the vendor prefix; a name that matches more
   than one model returns an `AmbiguousProfile` error.
-- **Preview.** `Encoder::preview` renders the bytes for an ESC/POS profile back into a PNG image.
+- **Preview.** `Encoder::preview` renders the printer bytes for a profile back into a PNG image.
+  It decodes the bytes with the profile's protocol, so it shows what the printer receives.
 - **Raw commands.** Send protocol-specific bytes for a printer feature the document model does not
   cover. A raw command may not appear in the preview and weakens the brand-independence guarantee
   for that document.
@@ -107,8 +107,8 @@ Cargo features of `slipkit`, enabled by default: `builtin-profiles`, `preview` a
 
 ## Status
 
-Early development. The crates are not on crates.io. Planned next: decoding and preview for Star
-printers, a TCP transport, a command-line tool with a virtual printer, and Flutter bindings. See
+Early development. The crates are not on crates.io. Planned next: a TCP transport, a
+command-line tool with a virtual printer, and Flutter bindings. See
 [ROADMAP.md](ROADMAP.md) for the longer direction.
 
 ## License

@@ -155,18 +155,6 @@ fn native_mode_with_a_painter_names_every_fallback_culprit() {
 }
 
 #[test]
-fn a_star_preview_is_unsupported_without_a_path() {
-    let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
-    let profile = profile::by_id("TSP100IV").unwrap();
-    let error = Encoder::new(&profile).preview(&document).unwrap_err();
-    assert_eq!(error.path(), None);
-    assert_eq!(
-        error.to_string(),
-        "unsupported: preview needs an ESC/POS profile"
-    );
-}
-
-#[test]
 fn options_select_the_mode_like_the_mode_setter() {
     let document = document(r#"{"schema":1,"root":{"type":"text","content":"Hi"}}"#);
     let profile = profile::by_id("TM-T88V").unwrap();

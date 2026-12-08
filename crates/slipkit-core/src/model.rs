@@ -248,11 +248,11 @@ pub enum Node {
     Drawer(Drawer),
     /// Sends bytes to the printer unchanged. A control node: it takes no
     /// layout space and cannot be inside a row. The bytes' effect is
-    /// protocol-specific and is not validated. The preview may not show them,
-    /// and a StarPRNT profile has no preview at all. Keep each payload a
-    /// complete command. An incomplete command can absorb the start of the
-    /// reset slipkit sends after the node, so the printer and the preview may
-    /// show stray characters and the first reset setting may not apply.
+    /// protocol-specific and is not validated. The preview may not show them.
+    /// Keep each payload a complete command. An incomplete command can absorb
+    /// the start of the reset slipkit sends after the node, so the printer and
+    /// the preview may show stray characters and the first reset setting may
+    /// not apply.
     ///
     /// slipkit resets the settings it tracks. Margins, print area, character
     /// spacing, upside-down or rotated text, HRI font, page mode, print
@@ -515,11 +515,10 @@ pub struct Drawer {
 /// model does not cover, such as a buzzer, a stored logo or a vendor setting.
 ///
 /// Raw bytes are protocol-specific, so a document with a raw node is not
-/// brand-independent by construction. The preview draws only the bytes its
-/// ESC/POS decoder recognizes, and other effects draw nothing. A StarPRNT
-/// profile has no preview at all. Keep each payload a complete command. An
-/// incomplete command makes the printer read the bytes slipkit sends next as
-/// its parameters.
+/// brand-independent by construction. The preview draws only the bytes the
+/// profile's decoder recognizes, and other effects draw nothing. Keep each
+/// payload a complete command. An incomplete command makes the printer read
+/// the bytes slipkit sends next as its parameters.
 ///
 /// slipkit resets the settings it tracks after the node (bold, underline,
 /// invert, size, font, alignment, line spacing, and the code page before the

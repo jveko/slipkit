@@ -17,9 +17,8 @@ fn profile() -> Profile {
 /// Lowers a document for a Star profile with the render rasterizer, then
 /// renders the assembled operations to a page PNG.
 ///
-/// The fallback bands print as raster chunks of at most 48 rows, so the page
-/// joins them back into one symbol. The Star profile renders directly because
-/// the preview facade asks for an ESC/POS profile.
+/// The fallback bands print as raster chunks of at most 48 rows; the page
+/// joins the chunks back into one symbol.
 fn star_page(profile: &Profile, json: &str) -> Vec<u8> {
     let document = Document::from_json(json).expect("test document is valid");
     let painter = Painter::new().expect("the bundled font loads");
