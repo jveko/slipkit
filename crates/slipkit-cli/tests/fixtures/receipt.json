@@ -1,0 +1,32 @@
+{
+    "schema": 1,
+    "root": {
+        "type": "column",
+        "style": { "gap": 8 },
+        "children": [
+            {
+                "type": "text",
+                "content": "KOPI SENJA",
+                "style": { "size": [2, 2], "bold": true, "align": "center" }
+            },
+            { "type": "divider", "char": "=" },
+            {
+                "type": "row",
+                "style": { "justify": "space-between" },
+                "children": [
+                    { "type": "text", "content": "Latte x2", "style": { "width": "70%" } },
+                    { "type": "text", "content": "56.000", "style": { "width": "12ch", "align": "right" } }
+                ]
+            },
+            {
+                "type": "image",
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAAAAACPXiFiAAAANUlEQVR42u3WsQ0AMAgEsd9/abIANSLIt4DbSw0UCASyDkkTBAKBQCCQ/xFLBIFAIBDIIeQBbG/nCBAJGWAAAAAASUVORK5CYII="
+            },
+            { "type": "text", "content": "Thank you" },
+            { "type": "qr", "data": "hi" },
+            { "type": "barcode", "kind": "code128", "data": "ABC" },
+            { "type": "feed", "lines": 2 },
+            { "type": "cut", "mode": "partial" }
+        ]
+    }
+}

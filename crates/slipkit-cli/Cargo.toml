@@ -1,0 +1,21 @@
+[package]
+name = "slipkit-cli"
+description = "The slipkit command line: preview, encode and a virtual receipt printer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "slipkit"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+slipkit = { workspace = true }
+clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

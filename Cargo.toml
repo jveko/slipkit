@@ -11,6 +11,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+slipkit = { version = "0.0.0", path = "crates/slipkit" }
 slipkit-core = { version = "0.0.0", path = "crates/slipkit-core", default-features = false }
 slipkit-render = { version = "0.0.0", path = "crates/slipkit-render" }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
