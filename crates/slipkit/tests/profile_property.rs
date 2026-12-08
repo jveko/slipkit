@@ -276,6 +276,35 @@ fn folded_state_and_dropped_operations_round_trip() {
     );
 }
 
+/// A zero vertical motion unit returns to the default instead of inheriting
+/// the unit set before it, even when no `Init` precedes it.
+#[test]
+fn zero_motion_units_reset_the_vertical_unit() {
+    let profile = slipkit::profile::by_id("TSP100IV").unwrap();
+    let ops = [
+        Op::MotionUnits {
+            horizontal: 203,
+            vertical: 90,
+        },
+        Op::FeedDots(10),
+        Op::MotionUnits {
+            horizontal: 203,
+            vertical: 0,
+        },
+        Op::FeedDots(10),
+    ];
+    let bytes = slipkit_core::protocol::encode(&ops, &profile).unwrap();
+    let decoded = slipkit_core::protocol::starprnt::decode(&bytes, &profile);
+    assert!(
+        !decoded.iter().any(|op| matches!(op, Op::Unknown(_))),
+        "{decoded:?}"
+    );
+    assert_eq!(
+        star_normalize::normalize(&profile, &decoded),
+        star_normalize::normalize(&profile, &ops)
+    );
+}
+
 fn check_native_width(ops: &[Op], profile: &Profile, grid: u16) -> Result<(), String> {
     let mut font = Font::A;
     let mut size = 1u32;
