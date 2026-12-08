@@ -206,26 +206,74 @@ fn an_address_with_control_characters_is_escaped() {
 
 #[test]
 fn the_trait_is_object_safe_and_closes() {
-    let mut dummy = Dummy::default();
-    {
-        let transport: &mut dyn Transport = &mut dummy;
+    fn close_through<T: Transport>(mut transport: T) {
         transport.close();
     }
-    assert!(
-        dummy.closed,
-        "a borrowed transport is closed through the reference"
-    );
 
     let mut borrowed = Dummy::default();
-    {
-        let mut boxed = Box::new(&mut borrowed);
-        boxed.close();
-    }
+    close_through(Box::new(&mut borrowed));
     assert!(
         borrowed.closed,
-        "a boxed transport is closed through the box"
+        "a boxed reference closes the transport it holds"
+    );
+
+    let mut object = Dummy::default();
+    close_through(Box::new(&mut object) as Box<dyn Transport + '_>);
+    assert!(
+        object.closed,
+        "a boxed trait object closes the transport it holds"
     );
 
     let mut boxed: Box<dyn Transport> = Box::new(Dummy::default());
     boxed.close();
+}
+
+/// A transport whose read succeeds with one byte.
+struct Echo;
+
+impl Transport for Echo {
+    fn open(&mut self) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    fn write_all(&mut self, _bytes: &[u8]) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, TransportError> {
+        match buf.first_mut() {
+            Some(first) => {
+                *first = b'x';
+                Ok(1)
+            }
+            None => Ok(0),
+        }
+    }
+
+    fn finish(&mut self) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    fn close(&mut self) {}
+}
+
+#[test]
+fn a_boxed_and_a_borrowed_transport_forward_the_read() {
+    fn read_through<T: Transport>(mut transport: T, buf: &mut [u8]) -> usize {
+        transport.read(buf).expect("the read forwards")
+    }
+
+    let mut buf = [0u8; 1];
+
+    let mut echo = Echo;
+    assert_eq!(read_through(&mut echo, &mut buf), 1);
+    assert_eq!(buf, [b'x']);
+
+    let boxed: Box<dyn Transport> = Box::new(Echo);
+    assert_eq!(read_through(boxed, &mut buf), 1);
+    assert_eq!(buf, [b'x']);
 }
