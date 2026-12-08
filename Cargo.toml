@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 slipkit = { version = "0.0.0", path = "crates/slipkit" }
 slipkit-core = { version = "0.0.0", path = "crates/slipkit-core", default-features = false }
+slipkit-cli = { version = "0.0.0", path = "crates/slipkit-cli" }
 slipkit-render = { version = "0.0.0", path = "crates/slipkit-render" }
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 rxing = { version = "0.9", default-features = false, features = ["encoders", "oned", "qrcode", "encoding_rs"] }

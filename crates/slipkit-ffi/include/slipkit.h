@@ -13,7 +13,11 @@
  * kind of output is absent, and a null len makes an accessor return null
  * without writing; a null result writes 0. Errors are JSON:
  * {"kind": "...", "message": "...", "path": "...", "printed": "..."} where
- * path and printed are optional. kind is stable; message is human-readable.
+ * path and printed are optional. kind is one of invalid_input, invalid_json,
+ * schema, invalid_value, render, unsupported, unknown_profile,
+ * ambiguous_profile, transport or internal; message is human-readable.
+ * printed appears only on errors from slipkit_print_tcp and is "nothing" or
+ * "maybe".
  *
  * Every function may block. Calls are independent: no function keeps a lock
  * while it waits on a printer, so calls on different threads run in parallel.
@@ -50,6 +54,12 @@ SlipkitResult *slipkit_preview(const uint8_t *document_json, size_t document_len
 SlipkitResult *slipkit_encode(const uint8_t *document_json, size_t document_len,
                               const uint8_t *profile, size_t profile_len,
                               const uint8_t *options_json, size_t options_len);
+
+/* Prints a document over TCP and returns the report as JSON. */
+SlipkitResult *slipkit_print_tcp(const uint8_t *address, size_t address_len,
+                                 const uint8_t *document_json, size_t document_len,
+                                 const uint8_t *profile, size_t profile_len,
+                                 const uint8_t *options_json, size_t options_len);
 
 /* Writes the length into *len and returns the output bytes, or null. */
 const uint8_t *slipkit_result_bytes(const SlipkitResult *result, size_t *len);

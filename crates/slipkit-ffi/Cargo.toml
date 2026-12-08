@@ -20,6 +20,10 @@ slipkit = { workspace = true, default-features = false, features = [
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+slipkit-cli.workspace = true
+socket2 = "0.6"
+
 # Mirrors the workspace lint table, so a later change there is copied here.
 # `unsafe_code` is `deny` instead of `forbid` because this crate is the C
 # boundary: raw pointers are the interface. `src/abi.rs` allows the lint

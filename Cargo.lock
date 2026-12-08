@@ -1152,6 +1152,8 @@ dependencies = [
  "serde",
  "serde_json",
  "slipkit",
+ "slipkit-cli",
+ "socket2",
 ]
 
 [[package]]

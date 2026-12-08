@@ -14,6 +14,16 @@ static int has_prefix(const uint8_t *bytes, size_t len, const char *prefix) {
     return len >= n && memcmp(bytes, prefix, n) == 0;
 }
 
+static int contains(const uint8_t *haystack, size_t len, const char *needle) {
+    size_t n = strlen(needle);
+    for (size_t i = 0; i + n <= len; i++) {
+        if (memcmp(haystack + i, needle, n) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(void) {
     if (slipkit_abi_version() != SLIPKIT_ABI_VERSION) {
         return fail("the library and header disagree on the ABI version");
@@ -77,6 +87,21 @@ int main(void) {
         return fail("a failed result carries output bytes");
     }
     slipkit_result_free(failed);
+
+    const char *bad_address = "127.0.0.1:abc";
+    SlipkitResult *print_failed = slipkit_print_tcp(
+        (const uint8_t *)bad_address, strlen(bad_address),
+        (const uint8_t *)document, strlen(document),
+        (const uint8_t *)profile, strlen(profile), NULL, 0);
+    if (print_failed == NULL) {
+        return fail("print_tcp returned a null result");
+    }
+    const uint8_t *print_error = slipkit_result_error(print_failed, &len);
+    if (print_error == NULL || !contains(print_error, len, "\"kind\":\"transport\"")) {
+        slipkit_result_free(print_failed);
+        return fail("print_tcp did not report the address as a transport error");
+    }
+    slipkit_result_free(print_failed);
 
     return 0;
 }

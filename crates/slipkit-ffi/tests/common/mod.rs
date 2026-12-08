@@ -1,9 +1,18 @@
 #![allow(dead_code, missing_docs)] // Shared test rig.
 #![allow(unsafe_code)] // The helper calls the unsafe C exports; tests that use it stay safe.
 
+use std::io::Read;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use serde_json::Value;
+use slipkit::profile;
+use slipkit_cli::emu::{Config, Emulator, Job, JobSink};
+use socket2::SockRef;
 
 /// The receipt document the tests print and preview.
 pub const FIXTURE: &str = include_str!("../fixtures/receipt.json");
@@ -335,4 +344,156 @@ pub fn null_result_accessors_are_safe() {
 pub fn free_null_is_a_no_op() {
     // SAFETY: a null free is documented to do nothing.
     unsafe { slipkit_ffi::slipkit_result_free(ptr::null_mut()) };
+}
+
+/// The longest a test waits for the emulator or a peer.
+pub const WAIT: Duration = Duration::from_secs(10);
+
+/// Calls the print export and returns the three buffers.
+fn print_sides(
+    address: &[u8],
+    document: &[u8],
+    profile: &[u8],
+    options: Option<&[u8]>,
+) -> (Vec<u8>, Vec<u8>, Option<Value>) {
+    let (options_pointer, options_len) = split_bytes(options);
+    // SAFETY: every pointer refers to a live slice for the call.
+    let result = unsafe {
+        slipkit_ffi::slipkit_print_tcp(
+            address.as_ptr(),
+            address.len(),
+            document.as_ptr(),
+            document.len(),
+            profile.as_ptr(),
+            profile.len(),
+            options_pointer,
+            options_len,
+        )
+    };
+    assert!(!result.is_null(), "a call returns a result, never null");
+    sides_of(result)
+}
+
+/// Turns a finished print into the report JSON or the parsed error.
+fn print_report(sides: (Vec<u8>, Vec<u8>, Option<Value>)) -> Result<Vec<u8>, Value> {
+    let (bytes, json, error) = sides;
+    assert!(bytes.is_empty(), "a print returns no bytes");
+    match error {
+        Some(error) => Err(error),
+        None => {
+            assert!(!json.is_empty(), "a print returns a report");
+            Ok(json)
+        }
+    }
+}
+
+/// Runs a print over TCP with text inputs and returns the report JSON.
+pub fn print_tcp(
+    address: &str,
+    document: &str,
+    profile: &str,
+    options: Option<&str>,
+) -> Result<Vec<u8>, Value> {
+    print_report(print_sides(
+        address.as_bytes(),
+        document.as_bytes(),
+        profile.as_bytes(),
+        options.map(str::as_bytes),
+    ))
+}
+
+/// Runs a print whose address is raw bytes and returns the report JSON.
+pub fn print_tcp_bytes(
+    address: &[u8],
+    document: &str,
+    profile: &str,
+    options: Option<&str>,
+) -> Result<Vec<u8>, Value> {
+    print_report(print_sides(
+        address,
+        document.as_bytes(),
+        profile.as_bytes(),
+        options.map(str::as_bytes),
+    ))
+}
+
+/// Sends every finished job to the waiting test.
+pub struct Collected {
+    /// The channel the test reads jobs from.
+    pub jobs: Sender<Job>,
+}
+
+impl JobSink for Collected {
+    fn job(&mut self, job: Job) {
+        let _ = self.jobs.send(job);
+    }
+
+    fn log(&mut self, _line: &str) {}
+}
+
+/// Stops the emulator when it drops, including during a panic.
+pub struct StopOnDrop<'a>(pub &'a Emulator);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+/// Creates an empty folder under the test's target directory.
+pub fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch folder can be created");
+    dir
+}
+
+/// Runs an emulator of `profile_name` on a loopback port until `body` returns.
+pub fn run_emulator(test: &str, profile_name: &str, body: impl FnOnce(&str, &Receiver<Job>)) {
+    let profile = profile::find(profile_name).expect("the profile resolves");
+    let mut config = Config::new(profile, scratch(test));
+    config.bind = SocketAddr::from(([127, 0, 0, 1], 0));
+    let emulator = Emulator::bind(config).expect("the emulator binds a loopback port");
+    let address = emulator
+        .local_addr()
+        .expect("the emulator has an address")
+        .to_string();
+    let (jobs, received) = mpsc::channel();
+    let mut sink = Collected { jobs };
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| emulator.run(&mut sink).expect("the emulator runs"));
+        {
+            let _guard = StopOnDrop(&emulator);
+            body(&address, &received);
+        }
+        running.join().expect("the emulator thread ends");
+    });
+}
+
+/// Waits for the next job the emulator finished.
+pub fn next_job(jobs: &Receiver<Job>) -> Job {
+    jobs.recv_timeout(WAIT)
+        .expect("the emulator finished no job")
+}
+
+/// Binds a loopback peer that reads one byte and then resets the connection.
+pub fn resetting_peer() -> (SocketAddr, JoinHandle<()>) {
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("the peer binds a loopback port");
+    let address = listener.local_addr().expect("the peer has an address");
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("the printer connects");
+        stream
+            .set_read_timeout(Some(WAIT))
+            .expect("the peer has a read limit");
+        let mut first = [0u8; 1];
+        stream
+            .read_exact(&mut first)
+            .expect("the printer sends bytes");
+        SockRef::from(&stream)
+            .set_linger(Some(Duration::ZERO))
+            .expect("the peer resets instead of closing cleanly");
+        drop(stream);
+    });
+    (address, handle)
 }

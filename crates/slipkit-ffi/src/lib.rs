@@ -1,11 +1,11 @@
 //! The C ABI of slipkit for other languages.
 //!
 //! This crate exposes the slipkit facade behind a C surface: the ABI version,
-//! [`slipkit_preview`], [`slipkit_encode`], [`slipkit_profiles`], three
-//! accessors and [`slipkit_result_free`]. The header `include/slipkit.h`
-//! declares the same items for a C caller. Every input is UTF-8 bytes plus a
-//! length, nothing is NUL-terminated, and no input pointer is retained after
-//! the call.
+//! [`slipkit_preview`], [`slipkit_encode`], [`slipkit_print_tcp`],
+//! [`slipkit_profiles`], three accessors and [`slipkit_result_free`]. The
+//! header `include/slipkit.h` declares the same items for a C caller. Every
+//! input is UTF-8 bytes plus a length, nothing is NUL-terminated, and no input
+//! pointer is retained after the call.
 //!
 //! # Results and ownership
 //!
@@ -27,6 +27,11 @@
 //! one. A null pointer with a length, a length above `isize::MAX`, and bytes
 //! that are not UTF-8 are reported as `invalid_input` naming the argument.
 //!
+//! Every error from [`slipkit_print_tcp`] also carries `printed`: `"nothing"`
+//! when no byte of the job can have reached the printer, and `"maybe"` when a
+//! retry may duplicate a receipt. Errors from the other functions never carry
+//! it.
+//!
 //! # Panics
 //!
 //! A panic inside the library is caught and reported as an `internal` error,
@@ -45,8 +50,9 @@ compile_error!("slipkit-ffi needs panic = unwind so a panic becomes an error ins
 mod abi;
 
 pub use abi::{
-    SlipkitResult, slipkit_abi_version, slipkit_encode, slipkit_preview, slipkit_profiles,
-    slipkit_result_bytes, slipkit_result_error, slipkit_result_free, slipkit_result_json,
+    SlipkitResult, slipkit_abi_version, slipkit_encode, slipkit_preview, slipkit_print_tcp,
+    slipkit_profiles, slipkit_result_bytes, slipkit_result_error, slipkit_result_free,
+    slipkit_result_json,
 };
 
 /// The version of the C surface this crate implements.
