@@ -2,7 +2,7 @@
 #![cfg(feature = "builtin-profiles")]
 
 use proptest::prelude::*;
-use slipkit_core::model::{CutMode, Font, TextAlign};
+use slipkit_core::model::{BarcodeKind, CutMode, Ecc, Font, Hri, TextAlign};
 use slipkit_core::profile::{Profile, Protocol, by_id};
 use slipkit_core::protocol::{Bitmap, Op, decode, starprnt::decode as star_decode};
 
@@ -990,4 +990,613 @@ fn trailing_raster_headers_are_unknown() {
         star_decode(&compressed_count, &p),
         [unknown(&compressed_count)]
     );
+}
+
+#[test]
+fn qr_decodes_from_its_five_commands() {
+    let p = tsp();
+    let bytes = [
+        0x1B, 0x1D, 0x79, 0x53, 0x30, 0x02, 0x1B, 0x1D, 0x79, 0x53, 0x31, 0x01, 0x1B, 0x1D, 0x79,
+        0x53, 0x32, 0x06, 0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x02, 0x00, 0x41, 0x42, 0x1B,
+        0x1D, 0x79, 0x50,
+    ];
+    assert_eq!(
+        star_decode(&bytes, &p),
+        [Op::Qr {
+            data: String::from("AB"),
+            module: 6,
+            ecc: Ecc::M
+        }]
+    );
+}
+
+#[test]
+fn qr_settings_and_payload_forms_decode() {
+    let p = tsp();
+    let model_one = [
+        0x1B, 0x1D, 0x79, 0x53, 0x30, 0x01, 0x1B, 0x1D, 0x79, 0x53, 0x32, 0x04, 0x1B, 0x1D, 0x79,
+        0x44, 0x31, 0x00, 0x03, 0x00, 0x41, 0x42, 0x43, 0x1B, 0x1D, 0x79, 0x50,
+    ];
+    assert_eq!(
+        star_decode(&model_one, &p),
+        [Op::Qr {
+            data: String::from("ABC"),
+            module: 4,
+            ecc: Ecc::L
+        }]
+    );
+    let two_blocks = [
+        0x1B, 0x1D, 0x79, 0x44, 0x32, 0x02, 0x01, 0x01, 0x00, 0x37, 0x02, 0x02, 0x00, 0x41, 0x42,
+        0x1B, 0x1D, 0x79, 0x50,
+    ];
+    assert_eq!(
+        star_decode(&two_blocks, &p),
+        [Op::Qr {
+            data: String::from("7AB"),
+            module: 3,
+            ecc: Ecc::L
+        }]
+    );
+    for (level, ecc) in [(2u8, Ecc::Q), (3, Ecc::H)] {
+        let bytes = [
+            &[0x1B, 0x1D, 0x79, 0x53, 0x31, level][..],
+            &[0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x01, 0x00, 0x41][..],
+            &[0x1B, 0x1D, 0x79, 0x50][..],
+        ]
+        .concat();
+        assert_eq!(
+            star_decode(&bytes, &p),
+            [Op::Qr {
+                data: String::from("A"),
+                module: 3,
+                ecc
+            }]
+        );
+    }
+    let twice = [
+        0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x01, 0x00, 0x41, 0x1B, 0x1D, 0x79, 0x50, 0x1B,
+        0x1D, 0x79, 0x50,
+    ];
+    assert_eq!(
+        star_decode(&twice, &p),
+        [
+            Op::Qr {
+                data: String::from("A"),
+                module: 3,
+                ecc: Ecc::L
+            },
+            Op::Qr {
+                data: String::from("A"),
+                module: 3,
+                ecc: Ecc::L
+            }
+        ]
+    );
+    for command in [
+        &[0x1B, 0x1D, 0x79, 0x50][..],
+        &[0x1B, 0x1D, 0x79, 0x53, 0x30, 0x00][..],
+        &[0x1B, 0x1D, 0x79, 0x53, 0x32, 0x0D][..],
+        &[0x1B, 0x1D, 0x79, 0x53, 0x31, 0x04][..],
+    ] {
+        assert_eq!(
+            star_decode(command, &p),
+            [unknown(command)],
+            "{command:02X?}"
+        );
+    }
+    unknown_then_text(&[
+        0x1B, 0x1D, 0x79, 0x44, 0x31, 0x01, 0x03, 0x00, 0x41, 0x42, 0x43,
+    ]);
+    // A payload set up before Init is gone; the print has nothing to print.
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x01, 0x00, 0x41, 0x1B, 0x40, 0x1B, 0x1D,
+                0x79, 0x50
+            ],
+            &p
+        ),
+        [Op::Init, unknown(&[0x1B, 0x1D, 0x79, 0x50])]
+    );
+    // A Kanji block keeps the whole command unknown.
+    unknown_then_text(&[0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x04, 0x01, 0x00, 0x41]);
+}
+
+#[test]
+fn qr_binary_payloads_read_with_replacement_characters() {
+    let p = tsp();
+    let bytes = [
+        0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x02, 0x00, 0xFF, 0xFE, 0x1B, 0x1D, 0x79, 0x50,
+    ];
+    assert_eq!(
+        star_decode(&bytes, &p),
+        [Op::Qr {
+            data: String::from("\u{FFFD}\u{FFFD}"),
+            module: 3,
+            ecc: Ecc::L
+        }]
+    );
+}
+
+#[test]
+fn huge_qr_lengths_do_not_wrap() {
+    let p = tsp();
+    let huge = [0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xFF, 0xFF];
+    assert_eq!(star_decode(&huge, &p), [unknown(&huge)]);
+    let over = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0xC1, 0x1B];
+    assert_eq!(star_decode(&over, &p), [unknown(&over)]);
+    let short_block = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0xB1, 0x1B, 0x41];
+    assert_eq!(
+        star_decode(&short_block, &p),
+        [unknown(&short_block[..9]), Op::Text(String::from("A"))]
+    );
+}
+
+#[test]
+fn qr_block_errors_stop_at_the_offending_header() {
+    let p = tsp();
+    // A zero block count ends the command after `ESC GS y D 2 a`.
+    let no_blocks = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x00, b'A', b'Z'];
+    assert_eq!(
+        star_decode(&no_blocks, &p),
+        [unknown(&no_blocks[..6]), Op::Text(String::from("AZ"))]
+    );
+    // A block type outside 1 to 4 ends it after `m nL nH`.
+    let bad_kind = [
+        0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x05, 0x01, 0x00, b'A', b'Z',
+    ];
+    assert_eq!(
+        star_decode(&bad_kind, &p),
+        [unknown(&bad_kind[..9]), Op::Text(String::from("AZ"))]
+    );
+    // A block byte count of zero ends it there too.
+    let empty_block = [
+        0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x00, 0x00, b'A', b'Z',
+    ];
+    assert_eq!(
+        star_decode(&empty_block, &p),
+        [unknown(&empty_block[..9]), Op::Text(String::from("AZ"))]
+    );
+    // A block byte count above 7,089 ends it there too.
+    let over_block = [
+        0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0xB2, 0x1B, b'A', b'Z',
+    ];
+    assert_eq!(
+        star_decode(&over_block, &p),
+        [unknown(&over_block[..9]), Op::Text(String::from("AZ"))]
+    );
+    // A block whose data is cut short ends at its header as well.
+    let cut = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x02, 0x00, b'A'];
+    assert_eq!(
+        star_decode(&cut, &p),
+        [unknown(&cut[..9]), Op::Text(String::from("A"))]
+    );
+}
+
+#[test]
+fn refused_qr_data_clears_the_stored_payload() {
+    let p = tsp();
+    // A refused D 1 with a bad data type clears the payload stored before it.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x01, 0x00, b'A'];
+    bytes.extend([0x1B, 0x1D, 0x79, 0x44, 0x31, 0x01, 0x01, 0x00, b'B']);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    assert_eq!(star_decode(&bytes, &p), [unknown(&bytes[9..])]);
+    // A Kanji D 2 block clears it too.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x01, 0x00, b'A'];
+    bytes.extend([0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x04, 0x01, 0x00, b'B']);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    assert_eq!(star_decode(&bytes, &p), [unknown(&bytes[9..])]);
+    // A D 2 whose blocks together exceed 7,089 bytes clears it as well.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x01, 0x00, b'A'];
+    bytes.extend([0x1B, 0x1D, 0x79, 0x44, 0x32, 0x02, 0x01, 0xB1, 0x1B]);
+    bytes.extend(vec![b'C'; 7089]);
+    bytes.extend([0x01, 0x01, 0x00, b'D']);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    assert_eq!(star_decode(&bytes, &p), [unknown(&bytes[9..])]);
+}
+
+#[test]
+fn qr_prints_do_not_reconvert_the_payload() {
+    use std::time::{Duration, Instant};
+
+    let p = tsp();
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xB1, 0x1B];
+    bytes.extend(vec![b'A'; 7089]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50].repeat(4000));
+    let start = Instant::now();
+    let ops = star_decode(&bytes, &p);
+    let elapsed = start.elapsed();
+    // The payload is decoded to text once when it is stored. A print clones
+    // at most 7,089 bytes and compares that length with the budget, so 4,000
+    // prints are 147 clones (the budget allows 147) and 3,853 constant
+    // refusals: about a megabyte of copying in all. The 2 s bound is over two
+    // orders of magnitude above a megabyte of memory copies on any target
+    // that runs this suite, and the work depends on neither load nor I/O, so
+    // the test cannot flake. It fails only if a print starts converting or
+    // scanning the payload, or walking the operations emitted before it.
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    assert_eq!(
+        ops.iter().filter(|op| matches!(op, Op::Qr { .. })).count(),
+        147
+    );
+}
+
+#[test]
+fn qr_payload_output_is_bounded() {
+    let p = tsp();
+    let payload = vec![b'A'; 7089];
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0xB1, 0x1B];
+    bytes.extend(&payload);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50].repeat(148));
+    let ops = star_decode(&bytes, &p);
+    let emitted: usize = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Qr { data, .. } => Some(data.len()),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        ops.iter().filter(|op| matches!(op, Op::Qr { .. })).count(),
+        147
+    );
+    assert!(emitted <= 1_048_576);
+    let unprinted: usize = ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Unknown(bytes) => Some(bytes.len()),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(unprinted, 4);
+}
+
+#[test]
+fn barcodes_decode_each_symbology() {
+    let p = tsp();
+    let barcode = |kind: BarcodeKind, data: &str, height: u8, hri: Hri, module: u8| Op::Barcode {
+        kind,
+        data: String::from(data),
+        height,
+        hri,
+        module,
+    };
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x06, 0x02, 0x02, 0x50, 0x25, 0x37, 0x41, 0x25, 0x30, 0x31, 0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Code128, "A%1", 80, Hri::Below, 3)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x06, 0x02, 0x02, 0x50, 0x25, 0x38, b'1', b'2', b'3', b'4', b'5', b'6',
+                0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Code128, "123456", 80, Hri::Below, 3)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x06, 0x02, 0x02, 0x50, b'A', b'%', b'0', b'B', 0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Code128, "A%B", 80, Hri::Below, 3)]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x62, 0x06, 0x02, 0x02, 0x50, b'A', 0x1E], &p),
+        [barcode(BarcodeKind::Code128, "A", 80, Hri::Below, 3)]
+    );
+    // The ASCII aliases of the symbology and parameter bytes.
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x33, 0x32, 0x32, 0x50, b'5', b'9', b'0', b'1', b'2', b'3', b'4', b'1',
+                b'2', b'3', b'4', b'5', 0x1E
+            ],
+            &p
+        ),
+        [barcode(
+            BarcodeKind::Ean13,
+            "590123412345",
+            80,
+            Hri::Below,
+            3
+        )]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x05, 0x32, 0x37, 0x50, b'1', b'2', b'3', b'4', 0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Itf, "1234", 80, Hri::Below, 2)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x01, 0x01, 0x02, 0x50, b'0', b'3', b'6', b'0', b'0', b'0', b'2', b'9',
+                b'1', b'4', b'5', 0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Upca, "03600029145", 80, Hri::None, 3)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x02, 0x02, 0x02, 0x50, b'9', b'6', b'3', b'8', b'5', b'0', b'7', 0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Ean8, "9638507", 80, Hri::Below, 3)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x03, 0x02, 0x02, 0x50, b'5', b'9', b'0', b'1', b'2', b'3', b'4', b'1',
+                b'2', b'3', b'4', b'5', 0x1E
+            ],
+            &p
+        ),
+        [barcode(
+            BarcodeKind::Ean13,
+            "590123412345",
+            80,
+            Hri::Below,
+            3
+        )]
+    );
+    assert_eq!(
+        star_decode(
+            &[0x1B, 0x62, 0x04, 0x02, 0x02, 0x50, b'A', b'B', b'C', 0x1E],
+            &p
+        ),
+        [barcode(BarcodeKind::Code39, "ABC", 80, Hri::Below, 3)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x05, 0x02, 0x08, 0x50, b'1', b'2', b'3', b'4', 0x1E
+            ],
+            &p
+        ),
+        [barcode(BarcodeKind::Itf, "1234", 80, Hri::Below, 3)]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x03, 0x03, 0x02, 0x50, b'5', b'9', b'0', b'1', b'2', b'3', b'4', b'1',
+                b'2', b'3', b'4', b'5', 0x1E
+            ],
+            &p
+        ),
+        [barcode(
+            BarcodeKind::Ean13,
+            "590123412345",
+            80,
+            Hri::None,
+            3
+        )]
+    );
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x03, 0x04, 0x02, 0x50, b'5', b'9', b'0', b'1', b'2', b'3', b'4', b'1',
+                b'2', b'3', b'4', b'5', 0x1E
+            ],
+            &p
+        ),
+        [barcode(
+            BarcodeKind::Ean13,
+            "590123412345",
+            80,
+            Hri::Below,
+            3
+        )]
+    );
+    // A height byte that is the terminator byte.
+    assert_eq!(
+        star_decode(
+            &[
+                0x1B, 0x62, 0x03, 0x02, 0x02, 0x1E, b'5', b'9', b'0', b'1', b'2', b'3', b'4', b'1',
+                b'2', b'3', b'4', b'5', 0x1E
+            ],
+            &p
+        ),
+        [barcode(
+            BarcodeKind::Ean13,
+            "590123412345",
+            30,
+            Hri::Below,
+            3
+        )]
+    );
+}
+
+#[test]
+fn barcode_refusals_keep_the_whole_command() {
+    let p = tsp();
+    let data = *b"590123412345";
+    for head in [
+        &[0x1B, 0x62, 0x07, 0x02, 0x02, 0x50][..],
+        &[0x1B, 0x62, 0x30, 0x02, 0x02, 0x50][..],
+        &[0x1B, 0x62, 0x37, 0x02, 0x02, 0x50][..],
+        &[0x1B, 0x62, 0x03, 0x05, 0x02, 0x50][..],
+        &[0x1B, 0x62, 0x03, 0x02, 0x04, 0x50][..],
+        &[0x1B, 0x62, 0x03, 0x02, 0x0A, 0x50][..],
+        &[0x1B, 0x62, 0x03, 0x02, 0x02, 0x00][..],
+        &[0x1B, 0x62, 0x05, 0x02, 0x02, 0x50][..],
+        &[0x1B, 0x62, 0x05, 0x02, 0x0A, 0x50][..],
+    ] {
+        let input = [head, &data[..], &[0x1E][..]].concat();
+        assert_eq!(star_decode(&input, &p), [unknown(&input)], "{head:02X?}");
+    }
+    let no_rs = [0x1B, 0x62, 0x03, 0x02, 0x02, 0x50, 0x30];
+    assert_eq!(star_decode(&no_rs, &p), [unknown(&no_rs)]);
+}
+
+#[test]
+fn qr_setting_and_block_edges_are_refused() {
+    let p = tsp();
+    let s0_three = [0x1B, 0x1D, 0x79, 0x53, 0x30, 0x03];
+    assert_eq!(star_decode(&s0_three, &p), [unknown(&s0_three)]);
+    let s_two_zero = [0x1B, 0x1D, 0x79, 0x53, 0x32, 0x00];
+    assert_eq!(star_decode(&s_two_zero, &p), [unknown(&s_two_zero)]);
+    let setting_three = [0x1B, 0x1D, 0x79, 0x53, 0x33, 0x01];
+    assert_eq!(star_decode(&setting_three, &p), [unknown(&setting_three)]);
+    // The module upper bound, 12, prints.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x53, 0x32, 0x0C];
+    bytes.extend([0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x01, 0x00, b'A']);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    assert_eq!(
+        star_decode(&bytes, &p),
+        [Op::Qr {
+            data: String::from("A"),
+            module: 12,
+            ecc: Ecc::L
+        }]
+    );
+    // A block count of zero is outside the form.
+    let no_blocks = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x00];
+    assert_eq!(star_decode(&no_blocks, &p), [unknown(&no_blocks)]);
+    // A block type of zero ends the command at its header, so the block's
+    // data decodes on its own (2.3.15:4137).
+    let kind_zero = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x00, 0x01, 0x00, b'A'];
+    assert_eq!(
+        star_decode(&kind_zero, &p),
+        [unknown(&kind_zero[..9]), Op::Text(String::from("A"))]
+    );
+    // A one-block payload needs at least one byte.
+    let empty = [0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x00, 0x00];
+    assert_eq!(star_decode(&empty, &p), [unknown(&empty)]);
+    // A counted block needs at least one byte too.
+    let empty_block = [0x1B, 0x1D, 0x79, 0x44, 0x32, 0x01, 0x03, 0x00, 0x00];
+    assert_eq!(star_decode(&empty_block, &p), [unknown(&empty_block)]);
+    // Init resets the ECC and module settings along with the payload.
+    let bytes = [
+        &[0x1B, 0x1D, 0x79, 0x53, 0x31, 0x03][..],
+        &[0x1B, 0x1D, 0x79, 0x53, 0x32, 0x0C][..],
+        &[0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x01, 0x00, b'A'][..],
+        &[0x1B, 0x40][..],
+        &[0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0x01, 0x00, b'B'][..],
+        &[0x1B, 0x1D, 0x79, 0x50][..],
+    ]
+    .concat();
+    assert_eq!(
+        star_decode(&bytes, &p),
+        [
+            Op::Init,
+            Op::Qr {
+                data: String::from("B"),
+                module: 3,
+                ecc: Ecc::L
+            }
+        ]
+    );
+}
+
+#[test]
+fn barcode_parameter_edges_decode_or_are_refused() {
+    let p = tsp();
+    let op = |kind: BarcodeKind, data: &str, height: u8, hri: Hri, module: u8| Op::Barcode {
+        kind,
+        data: String::from(data),
+        height,
+        hri,
+        module,
+    };
+    // n1 aliases 48 and 55 are outside 49..=54; 54 is Code 128.
+    let n1_low = [0x1B, 0x62, 0x30, 0x32, 0x32, 0x50, b'A', 0x1E];
+    assert_eq!(star_decode(&n1_low, &p), [unknown(&n1_low)]);
+    let n1_high = [0x1B, 0x62, 0x37, 0x32, 0x32, 0x50, b'A', 0x1E];
+    assert_eq!(star_decode(&n1_high, &p), [unknown(&n1_high)]);
+    assert_eq!(
+        star_decode(&[0x1B, 0x62, 0x36, 0x32, 0x32, 0x50, b'A', 0x1E], &p),
+        [op(BarcodeKind::Code128, "A", 80, Hri::Below, 3)]
+    );
+    // n2 49 and 51 are None; 52 is Below; 53 is outside the form.
+    for n2 in [0x31, 0x33] {
+        assert_eq!(
+            star_decode(
+                &[
+                    0x1B, 0x62, 0x03, n2, 0x32, 0x50, b'1', b'2', b'3', b'4', b'1', b'2', b'3',
+                    b'4', b'1', b'2', 0x1E
+                ],
+                &p
+            ),
+            [op(BarcodeKind::Ean13, "1234123412", 80, Hri::None, 3)]
+        );
+    }
+    assert_eq!(
+        star_decode(&[0x1B, 0x62, 0x03, 0x34, 0x32, 0x50, b'1', 0x1E], &p),
+        [op(BarcodeKind::Ean13, "1", 80, Hri::Below, 3)]
+    );
+    let n2_high = [0x1B, 0x62, 0x03, 0x35, 0x32, 0x50, b'1', 0x1E];
+    assert_eq!(star_decode(&n2_high, &p), [unknown(&n2_high)]);
+    // Non-ITF n3 1 and 3 are modules 2 and 4, binary and ASCII.
+    for (n3, module) in [(0x01, 2), (0x03, 4), (0x31, 2), (0x33, 4)] {
+        assert_eq!(
+            star_decode(&[0x1B, 0x62, 0x03, 0x02, n3, 0x50, b'1', 0x1E], &p),
+            [op(BarcodeKind::Ean13, "1", 80, Hri::Below, module)]
+        );
+    }
+    let n3_high = [0x1B, 0x62, 0x03, 0x02, 0x34, 0x50, b'1', 0x1E];
+    assert_eq!(star_decode(&n3_high, &p), [unknown(&n3_high)]);
+    // ITF n3 7 and 9 are modules 2 and 4; 57 is module 4.
+    for (n3, module) in [(0x07, 2), (0x09, 4), (0x39, 4)] {
+        assert_eq!(
+            star_decode(&[0x1B, 0x62, 0x05, 0x02, n3, 0x50, b'1', b'2', 0x1E], &p),
+            [op(BarcodeKind::Itf, "12", 80, Hri::Below, module)]
+        );
+    }
+    // The tallest bar.
+    assert_eq!(
+        star_decode(&[0x1B, 0x62, 0x03, 0x02, 0x02, 0xFF, b'1', 0x1E], &p),
+        [op(BarcodeKind::Ean13, "1", 255, Hri::Below, 3)]
+    );
+}
+
+#[test]
+fn qr_payload_bound_is_inclusive() {
+    let p = tsp();
+    const LIMIT: usize = 1_048_576;
+    // 147 maximum-size symbols emit 1,042,083 bytes, leaving 6,493.
+    let mut bytes = vec![0x1B, 0x1D, 0x79, 0x44, 0x31, 0x00, 0xB1, 0x1B];
+    bytes.extend(vec![b'A'; 7089]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50].repeat(147));
+    // A print that brings the total exactly to the bound succeeds.
+    let rest = LIMIT - 147 * 7089;
+    bytes.extend([
+        0x1B,
+        0x1D,
+        0x79,
+        0x44,
+        0x31,
+        0x00,
+        (rest & 0xFF) as u8,
+        (rest >> 8) as u8,
+    ]);
+    bytes.extend(vec![b'A'; rest]);
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    // The next print is over the bound.
+    bytes.extend([0x1B, 0x1D, 0x79, 0x50]);
+    let ops = star_decode(&bytes, &p);
+    assert_eq!(ops.len(), 149);
+    match &ops[147] {
+        Op::Qr { data, module, ecc } => {
+            assert_eq!(data.len(), rest);
+            assert_eq!(*module, 3);
+            assert_eq!(*ecc, Ecc::L);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(ops[148], unknown(&[0x1B, 0x1D, 0x79, 0x50]));
 }

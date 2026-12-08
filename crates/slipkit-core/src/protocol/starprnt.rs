@@ -7,10 +7,33 @@
 //! `ESC 0`, `ESC q`, `ESC p`, `ESC $`, `ESC R`), print style (`ESC E`, `ESC F`,
 //! `ESC -`, `ESC 4`, `ESC 5`, `ESC i`, `ESC RS F`, `ESC GS a`, `ESC GS t`),
 //! paper control (`ESC d`), the cash drawer (`ESC BEL`, `BEL`, `SUB`), text
-//! runs, `LF`, `ESC a`, `ESC I` and raster images (`ESC GS S` raw and
-//! `ESC GS X` compressed). Other commands become [`Op::Unknown`]: a
+//! runs, `LF`, `ESC a`, `ESC I`, raster images (`ESC GS S` raw and
+//! `ESC GS X` compressed), QR symbols (`ESC GS y` model, ECC and module
+//! settings, `ESC GS y D 1` and multi-block `D 2` payloads, and the `P`
+//! print) and barcodes (`ESC b`). Other commands become [`Op::Unknown`]: a
 //! command whose length the stream states keeps its whole bytes, and every
 //! other command keeps only its command bytes.
+//!
+//! Some limitations follow from [`Op`]. A cut decoded from `ESC d 0` or
+//! `ESC d 1` is the same operation as `ESC d 2` or `ESC d 3`, so a re-encode
+//! feeds to the cutter. Barcode HRI positions 3 and 4 decode as
+//! [`Hri::None`] and [`Hri::Below`], and `SUB` reports the pulse stored by
+//! `ESC BEL` although device 2 uses a fixed pulse. One decode emits at most
+//! 1 MiB of QR payload in total. A print past that bound is [`Op::Unknown`]
+//! over its four bytes, and the stored payload stays for a later print.
+//!
+//! The decoder reports what the printer was told, so a decoded operation can
+//! hold a value the encoder refuses. The approximations are:
+//!
+//! - Page-mode commands stay [`Op::Unknown`] and their content draws
+//!   linearly, as if page mode were not selected.
+//! - A QR symbol set to model 1 draws as model 2.
+//! - A decoded operation can carry a value the encoder refuses, such as a QR
+//!   module of 9 to 12.
+//! - A QR payload reads as lossy UTF-8, so foreign binary data shows
+//!   replacement characters.
+//! - A Kanji (type 4) block in `ESC GS y D 2` is unknown.
+//! - Text before any `ESC GS t` reads through the CP437 fallback.
 
 use alloc::format;
 use alloc::string::String;
@@ -33,6 +56,8 @@ const BEL: u8 = 0x07;
 /// Cash drawer pulse for device 2.
 const SUB: u8 = 0x1A;
 const LF: u8 = 0x0A;
+/// One decode emits at most this many QR payload bytes in total.
+const QR_PAYLOAD_LIMIT: usize = 1024 * 1024;
 
 /// Serializes operations to StarPRNT bytes for `profile`.
 ///
@@ -512,9 +537,11 @@ fn unsupported(what: String) -> Error {
 /// The decoder keeps no Kanji mode, international character set or line
 /// spacing state: those operations come from their commands in the byte
 /// stream. It tracks the code page so text decodes through the selected table,
-/// and the cash drawer pulse so `BEL` and `SUB` report the timing set by
-/// `ESC BEL`. [`Op::Init`] returns the code page to slot 0 and leaves the
-/// drawer pulse unchanged.
+/// the cash drawer pulse so `BEL` and `SUB` report the timing set by
+/// `ESC BEL`, and the QR settings and payload so `ESC GS y P` reports the
+/// symbol the preceding commands describe. [`Op::Init`] returns the code page
+/// to slot 0, resets the QR model, ECC and module settings and drops a stored
+/// QR payload, and leaves the drawer pulse unchanged.
 pub fn decode(bytes: &[u8], profile: &Profile) -> Vec<Op> {
     Decoder::new(bytes, profile).run()
 }
@@ -527,6 +554,10 @@ struct Decoder<'a> {
     code_page: u8,
     drawer_on_ms: u16,
     drawer_off_ms: u16,
+    qr_ecc: Ecc,
+    qr_module: u8,
+    qr_text: Option<String>,
+    qr_emitted: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -539,6 +570,10 @@ impl<'a> Decoder<'a> {
             code_page: 0,
             drawer_on_ms: 200,
             drawer_off_ms: 200,
+            qr_ecc: Ecc::L,
+            qr_module: 3,
+            qr_text: None,
+            qr_emitted: 0,
         }
     }
 
@@ -623,6 +658,7 @@ impl<'a> Decoder<'a> {
             b'd' => return self.cut(),
             BEL => return self.drawer_pulse(),
             b'&' => return self.and_register(),
+            b'b' => return self.esc_barcode(),
             b'K' | b'L' => return self.rows(1),
             b'k' => return self.rows(24),
             b'X' => return self.rows(3),
@@ -816,7 +852,7 @@ impl<'a> Decoder<'a> {
                 None => self.rest(),
             },
             b'x' => self.pdf417(),
-            b'y' => self.skip_as_unknown(4),
+            b'y' => self.qr(),
             b'A' | b'R' | b'c' => self.skip_as_unknown(5),
             b'#' => self.skip_as_unknown(11),
             b'm' | 0x03 => self.skip_as_unknown(6),
@@ -957,6 +993,208 @@ impl<'a> Decoder<'a> {
         }
     }
 
+    /// `ESC GS y` QR settings, data and print. An unlisted subcommand keeps
+    /// four bytes.
+    fn qr(&mut self) {
+        match self.byte(3) {
+            Some(b'S') => {
+                let (Some(setting), Some(value)) = (self.byte(4), self.byte(5)) else {
+                    return self.rest();
+                };
+                let valid = match setting {
+                    b'0' => matches!(value, 1 | 2),
+                    b'1' => value <= 3,
+                    b'2' => (1..=12).contains(&value),
+                    _ => false,
+                };
+                if !valid {
+                    return self.skip_as_unknown(6);
+                }
+                match setting {
+                    b'1' => {
+                        self.qr_ecc = match value {
+                            0 => Ecc::L,
+                            1 => Ecc::M,
+                            2 => Ecc::Q,
+                            _ => Ecc::H,
+                        }
+                    }
+                    b'2' => self.qr_module = value,
+                    _ => {}
+                }
+                self.at += 6;
+            }
+            Some(b'D') => self.qr_data(),
+            Some(b'P') => self.qr_print(),
+            _ => self.skip_as_unknown(4),
+        }
+    }
+
+    /// `ESC GS y D`: one block (`1`) or a counted list (`2`).
+    fn qr_data(&mut self) {
+        match self.byte(4) {
+            Some(b'1') => self.qr_data_one(),
+            Some(b'2') => self.qr_data_blocks(),
+            _ => self.skip_as_unknown(4),
+        }
+    }
+
+    /// `ESC GS y D 1 0 nL nH data`: one payload block of 1 to 7089 bytes. A
+    /// refused block clears the stored payload.
+    fn qr_data_one(&mut self) {
+        let (Some(kind), Some(count)) = (self.byte(5), self.little_u16(6)) else {
+            return self.rest();
+        };
+        let total = 8 + count;
+        if total > self.left() {
+            return self.rest();
+        }
+        if kind != 0 || !(1..=7089).contains(&count) {
+            self.qr_text = None;
+            return self.skip_as_unknown(total);
+        }
+        let start = self.at + 8;
+        self.qr_text =
+            Some(String::from_utf8_lossy(&self.bytes[start..start + count as usize]).into_owned());
+        self.at += total as usize;
+    }
+
+    /// `ESC GS y D 2 a`: `a` blocks of `m nL nH data`. Blocks of types 1 to 3
+    /// concatenate; a block outside the manual's definition region keeps the
+    /// bytes read through its header as unknown, so the bytes after it decode
+    /// on their own (2.3.15:4137). A type 4 (Kanji) block, a payload above
+    /// 7,089 bytes or a command cut before its block header keeps the whole
+    /// command unknown. Every refusal clears the stored payload.
+    fn qr_data_blocks(&mut self) {
+        let Some(blocks) = self.byte(5) else {
+            return self.rest();
+        };
+        if blocks == 0 {
+            self.qr_text = None;
+            return self.skip_as_unknown(6);
+        }
+        let mut total = 6u64;
+        let mut cursor = 6usize;
+        let mut data_total = 0u64;
+        let mut kanji = false;
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        for _ in 0..blocks {
+            let Some(base) = self.at.checked_add(cursor) else {
+                return self.rest();
+            };
+            let (Some(&kind), Some(&low), Some(&high)) = (
+                self.bytes.get(base),
+                self.bytes.get(base + 1),
+                self.bytes.get(base + 2),
+            ) else {
+                return self.rest();
+            };
+            let count = u64::from(low) + 256 * u64::from(high);
+            if !(1..=4).contains(&kind) || !(1..=7089).contains(&count) {
+                self.qr_text = None;
+                return self.skip_as_unknown((cursor + 3) as u64);
+            }
+            total += 3 + count;
+            if total > self.left() {
+                self.qr_text = None;
+                return self.skip_as_unknown((cursor + 3) as u64);
+            }
+            data_total += count;
+            if kind == 4 {
+                kanji = true;
+            } else {
+                ranges.push((cursor + 3, count as usize));
+            }
+            cursor += 3 + count as usize;
+        }
+        if kanji || data_total > 7089 {
+            self.qr_text = None;
+            return self.skip_as_unknown(total);
+        }
+        let mut data = Vec::new();
+        for (offset, count) in ranges {
+            let start = self.at + offset;
+            data.extend_from_slice(&self.bytes[start..start + count]);
+        }
+        self.qr_text = Some(String::from_utf8_lossy(&data).into_owned());
+        self.at += total as usize;
+    }
+
+    /// `ESC GS y P` prints the stored payload, while the decode stays within
+    /// the payload bound. An over-limit print keeps the payload stored and
+    /// the four command bytes become unknown.
+    fn qr_print(&mut self) {
+        let Some(text) = self.qr_text.as_ref() else {
+            return self.skip_as_unknown(4);
+        };
+        if self.qr_emitted.saturating_add(text.len()) > QR_PAYLOAD_LIMIT {
+            return self.skip_as_unknown(4);
+        }
+        self.qr_emitted += text.len();
+        let data = text.clone();
+        let module = self.qr_module;
+        let ecc = self.qr_ecc;
+        self.push(Op::Qr { data, module, ecc }, 4);
+    }
+
+    /// `ESC b n1 n2 n3 n4 data RS`: a barcode through the first `RS`. Every
+    /// field outside its defined area keeps the whole command unknown.
+    fn esc_barcode(&mut self) {
+        let (Some(n1), Some(n2), Some(n3), Some(n4)) =
+            (self.byte(2), self.byte(3), self.byte(4), self.byte(5))
+        else {
+            return self.rest();
+        };
+        let kind = match n1 {
+            1..=6 => barcode_kind(n1),
+            49..=54 => barcode_kind(n1 - 48),
+            _ => None,
+        };
+        let hri = match n2 {
+            1 | 49 => Some(Hri::None),
+            2 | 50 => Some(Hri::Below),
+            3 | 51 => Some(Hri::None),
+            4 | 52 => Some(Hri::Below),
+            _ => None,
+        };
+        let module = match kind {
+            Some(BarcodeKind::Itf) => match n3 {
+                7..=9 => Some(n3 - 5),
+                55..=57 => Some(n3 - 53),
+                _ => None,
+            },
+            Some(_) => match n3 {
+                1..=3 => Some(n3 + 1),
+                49..=51 => Some(n3 - 47),
+                _ => None,
+            },
+            None => None,
+        };
+        let start = self.at + 6;
+        let Some(offset) = self.bytes[start..].iter().position(|&byte| byte == RS) else {
+            return self.rest();
+        };
+        let end = start + offset;
+        let total = (end + 1 - self.at) as u64;
+        let (Some(kind), Some(hri), Some(module)) = (kind, hri, module) else {
+            return self.skip_as_unknown(total);
+        };
+        if n4 == 0 {
+            return self.skip_as_unknown(total);
+        }
+        let data = barcode_text(kind, &self.bytes[start..end]);
+        self.push(
+            Op::Barcode {
+                kind,
+                data,
+                height: n4,
+                hri,
+                module,
+            },
+            total as usize,
+        );
+    }
+
     /// The byte at `offset` from the command start, when the stream holds it.
     fn byte(&self, offset: usize) -> Option<u8> {
         self.bytes.get(self.at + offset).copied()
@@ -995,6 +1233,9 @@ impl<'a> Decoder<'a> {
 
     fn reset(&mut self) {
         self.code_page = 0;
+        self.qr_ecc = Ecc::L;
+        self.qr_module = 3;
+        self.qr_text = None;
     }
 
     fn push(&mut self, op: Op, length: usize) {
@@ -1022,6 +1263,50 @@ fn align_op(byte: u8) -> Option<Op> {
         0x02 | 0x32 => Some(Op::Align(TextAlign::Right)),
         _ => None,
     }
+}
+
+/// The symbology for `n1` 1 to 6.
+fn barcode_kind(n: u8) -> Option<BarcodeKind> {
+    match n {
+        1 => Some(BarcodeKind::Upca),
+        2 => Some(BarcodeKind::Ean8),
+        3 => Some(BarcodeKind::Ean13),
+        4 => Some(BarcodeKind::Code39),
+        5 => Some(BarcodeKind::Itf),
+        6 => Some(BarcodeKind::Code128),
+        _ => None,
+    }
+}
+
+/// The payload text of a barcode. Code 128 inverts the set prefix the encoder
+/// writes: `%7` (set B) and no prefix unescape `%0`, `%8` (set C) keeps its
+/// digits. Every other symbology maps each byte to one character.
+fn barcode_text(kind: BarcodeKind, data: &[u8]) -> String {
+    if kind != BarcodeKind::Code128 {
+        return data.iter().map(|&byte| char::from(byte)).collect();
+    }
+    let (rest, set_c) = if let Some(rest) = data.strip_prefix(b"%7") {
+        (rest, false)
+    } else if let Some(rest) = data.strip_prefix(b"%8") {
+        (rest, true)
+    } else {
+        (data, false)
+    };
+    if set_c {
+        return rest.iter().map(|&byte| char::from(byte)).collect();
+    }
+    let mut text = String::new();
+    let mut at = 0;
+    while at < rest.len() {
+        if rest[at] == b'%' && rest.get(at + 1) == Some(&b'0') {
+            text.push('%');
+            at += 2;
+        } else {
+            text.push(char::from(rest[at]));
+            at += 1;
+        }
+    }
+    text
 }
 
 #[cfg(test)]
