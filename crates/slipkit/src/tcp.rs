@@ -556,13 +556,13 @@ where
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::io;
+    use std::io::{self, Write};
     use std::net::{SocketAddr, TcpListener};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{
         ConnectFailure, DEFAULT_PORT, DrainReader, TcpTransport, Timeouts, classify, connect_any,
-        drain,
+        connect_any_with, drain, drain_with,
     };
     use crate::{Operation, Transport, TransportError};
 
@@ -676,6 +676,51 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("\\u{7}"), "{message}");
         assert!(!message.contains('\u{7}'), "{message}");
+    }
+
+    #[test]
+    fn a_non_ascii_host_is_rejected_with_a_reason() {
+        for input in ["ho\u{202e}st", "ho\u{200b}st"] {
+            match TcpTransport::new(input) {
+                Err(TransportError::Address { reason, .. }) => assert_eq!(
+                    reason,
+                    "the host is not ASCII; use the ASCII (punycode) form of the name"
+                ),
+                other => panic!("{input:?} must be rejected, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn finish_restores_the_read_timeout() {
+        let (listener, address) = listener();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let peer = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for _ in 0..30 {
+                if stream.write_all(&[0x12]).is_err() {
+                    break;
+                }
+                if stopped.recv_timeout(Duration::from_millis(50)).is_ok() {
+                    break;
+                }
+            }
+        });
+        let mut transport = TcpTransport::new(&address)
+            .unwrap()
+            .read_timeout(Duration::from_millis(222));
+        transport.open().unwrap();
+        transport.write_all(b"job").unwrap();
+        transport.finish().unwrap();
+        let stream = transport.stream.as_ref().unwrap();
+        assert_eq!(
+            stream.read_timeout().unwrap(),
+            Some(Duration::from_millis(222)),
+            "a read after the job uses the configured limit"
+        );
+        transport.close();
+        stop.send(()).unwrap();
+        peer.join().unwrap();
     }
 
     #[test]
@@ -807,27 +852,31 @@ mod tests {
     #[test]
     fn each_address_gets_what_is_left_of_the_budget() {
         let seen = std::cell::RefCell::new(Vec::new());
-        let first_call = std::cell::Cell::new(true);
-        let result: Result<u16, ConnectFailure> = connect_any(
+        let start = Instant::now();
+        let ticks = std::cell::Cell::new(0u32);
+        let mut now = || {
+            let tick = ticks.get();
+            ticks.set(tick + 1);
+            start + Duration::from_millis(20) * tick
+        };
+        let result: Result<u16, ConnectFailure> = connect_any_with(
             &[addr(1), addr(2)],
             Some(Duration::from_millis(500)),
             |_, limit| {
                 seen.borrow_mut().push(limit);
-                if first_call.replace(false) {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
                 Err(io::Error::from(io::ErrorKind::ConnectionRefused))
             },
+            &mut now,
         );
         assert!(matches!(result, Err(ConnectFailure::Failed(_))));
         let seen = seen.borrow();
-        assert_eq!(seen.len(), 2);
-        let first = seen[0].unwrap();
-        let second = seen[1].unwrap();
-        assert!(first <= Duration::from_millis(500));
-        assert!(
-            second <= first - Duration::from_millis(10),
-            "the second address kept the whole budget: {first:?} then {second:?}"
+        assert_eq!(
+            *seen,
+            [
+                Some(Duration::from_millis(480)),
+                Some(Duration::from_millis(460))
+            ],
+            "each address gets the time left of the budget"
         );
     }
 
@@ -989,6 +1038,30 @@ mod tests {
         let mut reader = Fake::new(vec![Step::Data(2), Step::Data(0)]);
         drain(&mut reader, None).unwrap();
         assert!(reader.deadlines.is_empty());
+    }
+
+    #[test]
+    fn drain_gives_each_read_the_time_left() {
+        let start = Instant::now();
+        let ticks = std::cell::Cell::new(0u32);
+        let mut now = || {
+            let tick = ticks.get();
+            ticks.set(tick + 1);
+            start + Duration::from_millis(100) * tick
+        };
+        let mut reader = Fake::new(vec![Step::Data(1), Step::Data(1), Step::Data(0)]);
+        drain_with(&mut reader, Some(Duration::from_secs(1)), &mut now).unwrap();
+        assert_eq!(reader.reads, 3);
+        assert_eq!(
+            reader.deadlines,
+            [
+                Duration::from_millis(900),
+                Duration::from_millis(800),
+                Duration::from_millis(700)
+            ],
+            "each read gets the time left of one deadline"
+        );
+        assert!(reader.deadlines[1] < reader.deadlines[0]);
     }
 
     #[test]

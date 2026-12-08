@@ -215,6 +215,57 @@ fn a_transport_error_is_the_source() {
 }
 
 #[test]
+fn a_chain_walks_past_the_transport_error() {
+    let error = PrintError::Transport(TransportError::Connect {
+        address: ADDRESS.to_owned(),
+        source: io::Error::from(io::ErrorKind::ConnectionRefused),
+    });
+    let top = error.to_string();
+    assert_eq!(top, "cannot connect to 127.0.0.1:9100: connection refused");
+
+    let mut chain = Vec::new();
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+    while let Some(error) = current {
+        chain.push(error.to_string());
+        current = error.source();
+    }
+
+    assert_eq!(
+        chain.iter().filter(|message| **message == top).count(),
+        1,
+        "the top message appears once: {chain:?}"
+    );
+    assert!(
+        chain.iter().any(|message| message == "connection refused"),
+        "the chain holds the I/O error: {chain:?}"
+    );
+}
+
+#[test]
+fn a_borrowed_transport_prints() {
+    let mut rec = Recording::default();
+    let mut printer = Printer::new(profile(), &mut rec);
+    printer
+        .print(&document(
+            r#"{"schema":1,"root":{"type":"text","content":"Hello"}}"#,
+        ))
+        .expect("the print succeeds");
+    drop(printer);
+
+    assert!(!rec.bytes().is_empty(), "the print sent its bytes");
+    assert_eq!(
+        rec.calls(),
+        [
+            Call::Open,
+            Call::Write,
+            Call::Flush,
+            Call::Finish,
+            Call::Close
+        ]
+    );
+}
+
+#[test]
 fn a_write_error_still_closes_the_connection() {
     let rec = Recording {
         fail_write: true,

@@ -372,6 +372,37 @@ fn read_times_out_after_the_read_timeout() {
     peer_thread.join().unwrap();
 }
 
+#[test]
+fn a_peer_that_closed_at_once_makes_finish_report_not_connected() {
+    let (listener, addr) = peer();
+    let peer_thread = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        drop(stream);
+    });
+    let mut transport = TcpTransport::new(&addr.to_string()).unwrap();
+    transport.open().unwrap();
+    peer_thread.join().unwrap();
+    transport
+        .write_all(b"job")
+        .expect("the first write is buffered after the early close");
+    transport.flush().unwrap();
+    match transport.finish() {
+        Err(TransportError::Finish { address, source }) => {
+            assert_eq!(address, addr.to_string());
+            assert_eq!(source.kind(), std::io::ErrorKind::NotConnected);
+        }
+        other => panic!("expected a not-connected finish error, got {other:?}"),
+    }
+    transport.close();
+}
+
+#[cfg(not(feature = "raster"))]
+#[test]
+fn a_printer_without_raster_is_send() {
+    fn assert_send<T: Send>() {}
+    assert_send::<Printer<'static, TcpTransport>>();
+}
+
 /// A smoke test for name resolution: it depends on the hosts file resolving
 /// `localhost` to both loopback addresses, so the refused one falls through.
 #[test]
