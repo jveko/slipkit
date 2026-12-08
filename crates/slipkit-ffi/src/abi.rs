@@ -1,0 +1,385 @@
+#![allow(unsafe_code)] // The C boundary needs raw pointers; every block has a SAFETY comment.
+
+//! The C boundary. Every raw pointer and unsafe block of the crate lives here.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr;
+
+use serde::Serialize;
+use slipkit::profile;
+use slipkit::{Document, Encoder, Error, Options, Profile};
+
+/// The error body written when a call panics.
+///
+/// It is a fixed byte string, so the panic path does not run the serializer.
+const PANIC_BODY: &[u8] = br#"{"kind":"internal","message":"the native library panicked"}"#;
+
+/// The owned result of one call.
+///
+/// It carries either its outputs or an error, never both. Read it through
+/// [`slipkit_result_bytes`], [`slipkit_result_json`] and
+/// [`slipkit_result_error`], then free it once with [`slipkit_result_free`].
+pub struct SlipkitResult {
+    bytes: Vec<u8>,
+    json: Vec<u8>,
+    error: Vec<u8>,
+}
+
+/// One error body, in the shape the accessors report it.
+struct Failure {
+    kind: &'static str,
+    message: String,
+    path: Option<String>,
+    printed: Option<&'static str>,
+}
+
+impl Failure {
+    /// Serializes the body. The shape is fixed, so a failure here is a defect.
+    fn to_json(&self) -> Vec<u8> {
+        #[derive(Serialize)]
+        struct Body<'a> {
+            kind: &'a str,
+            message: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            path: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            printed: Option<&'a str>,
+        }
+        serde_json::to_vec(&Body {
+            kind: self.kind,
+            message: &self.message,
+            path: self.path.as_deref(),
+            printed: self.printed,
+        })
+        .expect("an error body is a fixed JSON shape")
+    }
+}
+
+/// The output buffers of a successful call, or the error body of a failed one.
+type Reply = Result<(Vec<u8>, Vec<u8>), Failure>;
+
+/// Builds an error body with no path.
+fn failure(kind: &'static str, message: impl Into<String>) -> Failure {
+    Failure {
+        kind,
+        message: message.into(),
+        path: None,
+        printed: None,
+    }
+}
+
+/// Builds the `invalid_input` body for one argument.
+fn invalid_input(name: &str, reason: &str) -> Failure {
+    failure("invalid_input", format!("the {name} argument {reason}"))
+}
+
+/// Maps a facade error to its error body.
+fn facade_error(error: &Error) -> Failure {
+    match error {
+        Error::Invalid { path, reason } => Failure {
+            kind: "invalid_value",
+            message: reason.clone(),
+            path: Some(path.clone()),
+            printed: None,
+        },
+        Error::Render { path, reason } => Failure {
+            kind: "render",
+            message: reason.clone(),
+            path: path.clone(),
+            printed: None,
+        },
+        Error::Unsupported { path, reason } => Failure {
+            kind: "unsupported",
+            message: reason.clone(),
+            path: path.clone(),
+            printed: None,
+        },
+        Error::Json(_) => failure("invalid_json", error.to_string()),
+        Error::Schema { .. } => failure("schema", error.to_string()),
+        Error::UnknownProfile(_) => failure("unknown_profile", error.to_string()),
+        Error::AmbiguousProfile { .. } => failure("ambiguous_profile", error.to_string()),
+        _ => failure("internal", error.to_string()),
+    }
+}
+
+/// Runs one export body, turns its reply into an owned result, and returns the pointer.
+///
+/// A panic becomes the fixed `internal` body. This is the only place that
+/// allocates a result.
+fn finish(body: impl FnOnce() -> Reply) -> *mut SlipkitResult {
+    let reply = catch_unwind(AssertUnwindSafe(|| {
+        body().map_err(|failure| failure.to_json())
+    }));
+    let (bytes, json, error) = match reply {
+        Ok(Ok((bytes, json))) => (bytes, json, Vec::new()),
+        Ok(Err(error)) => (Vec::new(), Vec::new(), error),
+        Err(payload) => {
+            // A payload whose `Drop` panics must not escape the guard.
+            std::mem::forget(payload);
+            (Vec::new(), Vec::new(), PANIC_BODY.to_vec())
+        }
+    };
+    Box::into_raw(Box::new(SlipkitResult { bytes, json, error }))
+}
+
+/// Reads one input argument as UTF-8.
+///
+/// A zero length is the empty string whatever the pointer. A null pointer with
+/// a length, a length above `isize::MAX`, and bytes that are not UTF-8 are
+/// `invalid_input`.
+///
+/// # Safety
+///
+/// `pointer` must be null or point to `len` readable bytes that stay valid for
+/// the returned borrow.
+unsafe fn text<'a>(pointer: *const u8, len: usize, name: &str) -> Result<&'a str, Failure> {
+    if len == 0 {
+        return Ok("");
+    }
+    if len > isize::MAX as usize {
+        return Err(invalid_input(name, "is longer than isize::MAX"));
+    }
+    if pointer.is_null() {
+        return Err(invalid_input(name, "is null with a non-zero length"));
+    }
+    // SAFETY: `pointer` is non-null and points to `len` readable bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(pointer, len) };
+    std::str::from_utf8(bytes).map_err(|_| invalid_input(name, "is not valid UTF-8"))
+}
+
+/// Reads an optional input argument as UTF-8.
+///
+/// A zero length means the argument is absent, whatever the pointer. A
+/// non-empty argument follows the rules of [`text`].
+///
+/// # Safety
+///
+/// `pointer` must be null or point to `len` readable bytes that stay valid for
+/// the returned borrow.
+unsafe fn optional_text<'a>(
+    pointer: *const u8,
+    len: usize,
+    name: &str,
+) -> Result<Option<&'a str>, Failure> {
+    if len == 0 {
+        return Ok(None);
+    }
+    // SAFETY: the caller upholds the pointer contract of `text`.
+    unsafe { text(pointer, len, name) }.map(Some)
+}
+
+/// Resolves a profile name or a profile object to a profile.
+fn resolve_profile(text: &str) -> Result<Profile, Failure> {
+    if text.trim_start().starts_with('{') {
+        return Profile::from_json(text).map_err(|error| facade_error(&error));
+    }
+    profile::find(text).map_err(|error| facade_error(&error))
+}
+
+/// Parses the options argument, where an absent argument means the defaults.
+fn parse_options(text: Option<&str>) -> Result<Options, Failure> {
+    match text {
+        Some(text) => Options::from_json(text).map_err(|error| facade_error(&error)),
+        None => Ok(Options::default()),
+    }
+}
+
+/// Writes an output buffer's length and returns its pointer, or null when absent.
+///
+/// A null result or a null `len` returns null; a null `len` writes nothing.
+///
+/// # Safety
+///
+/// `result` must be null or come from an export and must not have been freed.
+/// `len` must be null or point to a writable `usize`.
+unsafe fn output(
+    result: *const SlipkitResult,
+    len: *mut usize,
+    which: fn(&SlipkitResult) -> &[u8],
+) -> *const u8 {
+    if len.is_null() {
+        return ptr::null();
+    }
+    // SAFETY: `result` is null or a live result from an export.
+    let Some(result) = (unsafe { result.as_ref() }) else {
+        // SAFETY: `len` is non-null and points to a writable `usize`.
+        unsafe { len.write(0) };
+        return ptr::null();
+    };
+    let buffer = which(result);
+    // SAFETY: `len` is non-null and points to a writable `usize`.
+    unsafe { len.write(buffer.len()) };
+    if buffer.is_empty() {
+        ptr::null()
+    } else {
+        buffer.as_ptr()
+    }
+}
+
+/// Returns the version of the C surface this library implements.
+#[unsafe(no_mangle)]
+pub extern "C" fn slipkit_abi_version() -> u32 {
+    crate::ABI_VERSION
+}
+
+/// Draws a document as a PNG preview.
+///
+/// The document is UTF-8 JSON. The profile is a bundled profile name or a
+/// profile object. An absent options argument means the default options.
+///
+/// # Errors
+///
+/// The result carries an error instead of a PNG. Its `kind` is one of:
+/// `invalid_input` for a null pointer with a length, a length above
+/// `isize::MAX`, or bytes that are not UTF-8; `invalid_json` when the document
+/// does not parse; `schema` when the document declares another schema version;
+/// `invalid_value` when a document, profile or option value breaks a rule;
+/// `render` when the document cannot be drawn, for example because the page is
+/// too tall; `unsupported` when the profile cannot print something;
+/// `unknown_profile` when the profile name matches nothing;
+/// `ambiguous_profile` when it matches several profiles; and `internal` when
+/// the library panics.
+///
+/// # Safety
+///
+/// Each pointer must be null or point to its length in readable bytes for the
+/// call. A null pointer with a non-zero length is rejected.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slipkit_preview(
+    document_json: *const u8,
+    document_len: usize,
+    profile: *const u8,
+    profile_len: usize,
+    options_json: *const u8,
+    options_len: usize,
+) -> *mut SlipkitResult {
+    finish(|| {
+        // SAFETY: the caller upholds the pointer contract of every argument.
+        let document_text = unsafe { text(document_json, document_len, "document") }?;
+        let document = Document::from_json(document_text).map_err(|error| facade_error(&error))?;
+        // SAFETY: the caller upholds the pointer contract of every argument.
+        let profile_text = unsafe { text(profile, profile_len, "profile") }?;
+        let profile = resolve_profile(profile_text)?;
+        // SAFETY: the caller upholds the pointer contract of every argument.
+        let options_text = unsafe { optional_text(options_json, options_len, "options") }?;
+        let options = parse_options(options_text)?;
+        let png = Encoder::new(&profile)
+            .options(options)
+            .preview(&document)
+            .map_err(|error| facade_error(&error))?;
+        Ok((png, Vec::new()))
+    })
+}
+
+/// Writes the PNG or printer bytes length and returns their pointer.
+///
+/// # Safety
+///
+/// `result` must be null or come from an export and must not have been freed.
+/// `len` must be null or point to a writable `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slipkit_result_bytes(
+    result: *const SlipkitResult,
+    len: *mut usize,
+) -> *const u8 {
+    // SAFETY: the caller upholds the pointer contract.
+    unsafe { output(result, len, |result| &result.bytes) }
+}
+
+/// Writes the report JSON length and returns its pointer.
+///
+/// # Safety
+///
+/// `result` must be null or come from an export and must not have been freed.
+/// `len` must be null or point to a writable `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slipkit_result_json(
+    result: *const SlipkitResult,
+    len: *mut usize,
+) -> *const u8 {
+    // SAFETY: the caller upholds the pointer contract.
+    unsafe { output(result, len, |result| &result.json) }
+}
+
+/// Writes the error JSON length and returns its pointer.
+///
+/// # Safety
+///
+/// `result` must be null or come from an export and must not have been freed.
+/// `len` must be null or point to a writable `usize`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slipkit_result_error(
+    result: *const SlipkitResult,
+    len: *mut usize,
+) -> *const u8 {
+    // SAFETY: the caller upholds the pointer contract.
+    unsafe { output(result, len, |result| &result.error) }
+}
+
+/// Frees a result and its buffers. A null pointer does nothing.
+///
+/// # Safety
+///
+/// `result` must be null, or a pointer from a call that has not been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slipkit_result_free(result: *mut SlipkitResult) {
+    if result.is_null() {
+        return;
+    }
+    // SAFETY: `result` came from `Box::into_raw` in `finish` and is freed once here.
+    drop(unsafe { Box::from_raw(result) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_body_returns_the_internal_error() {
+        let result = finish(|| panic!("boom"));
+        let mut error_len = 0;
+        // SAFETY: the result is live and `error_len` points to a live local.
+        let error_pointer = unsafe { slipkit_result_error(result, &mut error_len) };
+        assert!(!error_pointer.is_null(), "a panic reports an error");
+        // SAFETY: the accessor returned a pointer to `error_len` readable bytes that stay valid until the result is freed.
+        let error: serde_json::Value =
+            serde_json::from_slice(unsafe { std::slice::from_raw_parts(error_pointer, error_len) })
+                .expect("the error is JSON");
+        assert_eq!(error["kind"], "internal");
+        assert_eq!(error["message"], "the native library panicked");
+        assert!(
+            error.get("printed").is_none(),
+            "a non-print panic reports no printed field"
+        );
+        let mut bytes_len = 0;
+        // SAFETY: the result is live and `bytes_len` points to a live local.
+        let bytes_pointer = unsafe { slipkit_result_bytes(result, &mut bytes_len) };
+        assert!(bytes_pointer.is_null(), "a panic returns no bytes");
+        // SAFETY: the result is owned by this test and freed once.
+        unsafe { slipkit_result_free(result) };
+    }
+
+    #[test]
+    fn a_caught_payload_is_forgotten() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+
+        struct Payload;
+
+        impl Drop for Payload {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let result = finish(|| std::panic::panic_any(Payload));
+        assert_eq!(
+            DROPS.load(Ordering::SeqCst),
+            0,
+            "the caught payload is forgotten, not dropped inside the guard"
+        );
+        // SAFETY: the result is owned by this test and freed once.
+        unsafe { slipkit_result_free(result) };
+    }
+}

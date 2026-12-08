@@ -1,0 +1,168 @@
+//! Every error kind the C surface reports, with its path.
+
+mod common;
+
+use serde_json::Value;
+
+/// Returns the error kind of a parsed error body.
+fn error_kind(error: &Value) -> &str {
+    error["kind"].as_str().expect("the error carries a kind")
+}
+
+/// Returns a minimal profile whose printable width is zero.
+const ZERO_WIDTH_PROFILE: &str = r#"{"id":"x","name":"X","vendor":"X","protocol":"escpos",
+"media":{"kind":"roll","dpi":203,"width_dots":0},"fonts":[],"code_pages":[],
+"caps":{"barcode_a":false,"barcode_b":false,"bit_image_column":false,
+"bit_image_raster":true,"graphics":false,"high_density":false,"qr":false,
+"pdf417":false,"cut_full":false,"cut_partial":false,"pulse_standard":false,
+"pulse_bel":false,"star_commands":false}}"#;
+
+/// Builds a document whose feed lines exceed the height of a page bitmap.
+fn too_tall_document() -> String {
+    let feed = r#"{"type":"feed","lines":255}"#;
+    let children = [feed; 9].join(",");
+    format!(r#"{{"schema":1,"root":{{"type":"column","children":[{children}]}}}}"#)
+}
+
+#[test]
+fn invalid_json_for_a_document() {
+    let error = common::preview("{", "TM-T88V", None).expect_err("the document is not JSON");
+    assert_eq!(error_kind(&error), "invalid_json");
+    assert!(error.get("path").is_none(), "invalid JSON names no path");
+    assert!(
+        error.get("printed").is_none(),
+        "a preview error carries no printed field"
+    );
+}
+
+#[test]
+fn invalid_json_for_a_profile() {
+    let error = common::preview(common::fixture(), "{", None).expect_err("the profile is not JSON");
+    assert_eq!(error_kind(&error), "invalid_json");
+    assert!(error.get("path").is_none(), "invalid JSON names no path");
+}
+
+#[test]
+fn invalid_json_for_options() {
+    let error = common::preview(common::fixture(), "TM-T88V", Some(r#"{"mode":"nope"}"#))
+        .expect_err("the options are not a known mode");
+    assert_eq!(error_kind(&error), "invalid_json");
+    assert!(error.get("path").is_none(), "invalid JSON names no path");
+}
+
+#[test]
+fn schema_is_reported() {
+    let document = r#"{"schema":2,"root":{"type":"text","content":"x"}}"#;
+    let error = common::preview(document, "TM-T88V", None).expect_err("the schema is unsupported");
+    assert_eq!(error_kind(&error), "schema");
+    assert!(error.get("path").is_none(), "a schema error names no path");
+}
+
+#[test]
+fn an_invalid_document_value_names_the_path() {
+    let document = r#"{"schema":1,"root":{"type":"drawer","pin":3}}"#;
+    let error = common::preview(document, "TM-T88V", None).expect_err("the pin is invalid");
+    assert_eq!(error_kind(&error), "invalid_value");
+    assert_eq!(error["path"], "root.pin");
+}
+
+#[test]
+fn an_invalid_profile_value_names_its_path() {
+    let error = common::preview(common::fixture(), ZERO_WIDTH_PROFILE, None)
+        .expect_err("the width is invalid");
+    assert_eq!(error_kind(&error), "invalid_value");
+    assert_eq!(error["path"], "media.width_dots");
+}
+
+#[test]
+fn an_invalid_option_value_names_its_path() {
+    let document = r#"{"schema":1,"root":{"type":"drawer","pin":2}}"#;
+    let error = common::preview(document, "TM-T88V", Some(r#"{"drawer_on_ms":101}"#))
+        .expect_err("the pulse time is invalid");
+    assert_eq!(error_kind(&error), "invalid_value");
+    assert_eq!(error["path"], "options.drawer_on_ms");
+}
+
+#[test]
+fn the_document_is_checked_before_the_profile() {
+    let document = br#"{"schema":2,"root":{"type":"text","content":"x"}}"#;
+    let error = common::preview_raw(document, &[0xFF], None)
+        .expect_err("the schema is unsupported and the profile is not UTF-8");
+    assert_eq!(error_kind(&error), "schema");
+}
+
+#[test]
+fn invalid_utf8_profile_is_invalid_input() {
+    let error = common::preview_raw(common::fixture().as_bytes(), &[0xFF], None)
+        .expect_err("the profile is not UTF-8");
+    assert_eq!(error_kind(&error), "invalid_input");
+}
+
+#[test]
+fn an_unsupported_band_names_the_node() {
+    let error = common::preview(
+        common::fixture(),
+        "generic-80mm",
+        Some(r#"{"mode":"native"}"#),
+    )
+    .expect_err("the image needs drawing");
+    assert_eq!(error_kind(&error), "unsupported");
+    assert_eq!(error["path"], "root.children[3]");
+}
+
+#[test]
+fn a_preview_that_cannot_be_drawn_is_render() {
+    let error =
+        common::preview(&too_tall_document(), "TM-T88V", None).expect_err("the page is too tall");
+    assert_eq!(error_kind(&error), "render");
+    assert!(error.get("path").is_none(), "a render error names no path");
+}
+
+#[test]
+fn an_unknown_profile_is_reported() {
+    let error =
+        common::preview(common::fixture(), "NoSuch", None).expect_err("the profile is unknown");
+    assert_eq!(error_kind(&error), "unknown_profile");
+}
+
+#[test]
+fn an_ambiguous_profile_is_reported() {
+    let error =
+        common::preview(common::fixture(), "RP-F10", None).expect_err("the profile is ambiguous");
+    assert_eq!(error_kind(&error), "ambiguous_profile");
+}
+
+#[test]
+fn invalid_utf8_is_invalid_input() {
+    let error =
+        common::preview_bytes(&[0xFF], "TM-T88V", None).expect_err("the document is not UTF-8");
+    assert_eq!(error_kind(&error), "invalid_input");
+}
+
+#[test]
+fn a_null_document_with_a_length_is_invalid_input() {
+    let error = common::preview_null_document(2, "TM-T88V")
+        .expect_err("a null pointer with a length is invalid input");
+    assert_eq!(error_kind(&error), "invalid_input");
+}
+
+#[test]
+fn a_null_document_without_a_length_is_the_empty_string() {
+    let error = common::preview_null_document(0, "TM-T88V")
+        .expect_err("the empty string is not a document");
+    assert_eq!(error_kind(&error), "invalid_json");
+}
+
+#[test]
+fn null_options_with_a_length_are_invalid_input() {
+    let error = common::preview_null_options(3)
+        .expect_err("a null options pointer with a length is invalid input");
+    assert_eq!(error_kind(&error), "invalid_input");
+}
+
+#[test]
+fn a_length_above_the_pointer_limit_is_invalid_input() {
+    let error =
+        common::preview_length_too_long().expect_err("a length above isize::MAX is invalid input");
+    assert_eq!(error_kind(&error), "invalid_input");
+}

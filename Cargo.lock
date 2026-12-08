@@ -1146,6 +1146,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "slipkit-ffi"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "slipkit",
+]
+
+[[package]]
 name = "slipkit-render"
 version = "0.0.0"
 dependencies = [
