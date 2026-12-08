@@ -271,7 +271,7 @@ pub unsafe extern "C" fn slipkit_preview(
     })
 }
 
-/// Writes the PNG or printer bytes length and returns their pointer.
+/// Writes the length of the PNG or printer bytes and returns their pointer, or null.
 ///
 /// # Safety
 ///
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn slipkit_result_bytes(
     unsafe { output(result, len, |result| &result.bytes) }
 }
 
-/// Writes the report JSON length and returns its pointer.
+/// Writes the length of the report JSON and returns its pointer, or null.
 ///
 /// # Safety
 ///
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn slipkit_result_json(
     unsafe { output(result, len, |result| &result.json) }
 }
 
-/// Writes the error JSON length and returns its pointer.
+/// Writes the length of the error JSON and returns its pointer, or null.
 ///
 /// # Safety
 ///
