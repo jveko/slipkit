@@ -210,6 +210,58 @@ fn the_protocol_decoder_selects_by_profile() {
     assert_eq!(Protocol::StarPrnt, star.protocol);
 }
 
+#[test]
+fn dispatch_follows_the_profile_for_distinct_commands() {
+    let epson = by_id("TM-T88V").unwrap();
+    let bytes =
+        slipkit_core::protocol::escpos::encode(&[Op::Align(TextAlign::Center)], &epson).unwrap();
+    assert_eq!(decode(&bytes, &epson), [Op::Align(TextAlign::Center)]);
+    let star = tsp();
+    let bytes =
+        slipkit_core::protocol::starprnt::encode(&[Op::Align(TextAlign::Center)], &star).unwrap();
+    assert_eq!(decode(&bytes, &star), [Op::Align(TextAlign::Center)]);
+}
+
+#[test]
+fn unlisted_and_incomplete_commands_keep_their_bytes() {
+    let p = tsp();
+    // An unlisted `ESC GS` function keeps three bytes and stops before the
+    // following text.
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x51, 0x41], &p),
+        [unknown(&[0x1B, 0x1D, 0x51]), Op::Text(String::from("A"))]
+    );
+    // Any other unlisted `ESC` command keeps two bytes.
+    assert_eq!(
+        star_decode(&[0x1B, 0x21, 0x41], &p),
+        [unknown(&[0x1B, 0x21]), Op::Text(String::from("A"))]
+    );
+    // A stream that ends inside a command keeps every remaining byte.
+    assert_eq!(star_decode(&[0x1B], &p), [unknown(&[0x1B])]);
+    assert_eq!(star_decode(&[0x1B, 0x1D], &p), [unknown(&[0x1B, 0x1D])]);
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x61], &p),
+        [unknown(&[0x1B, 0x1D, 0x61])]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x69, 0x02], &p),
+        [unknown(&[0x1B, 0x69, 0x02])]
+    );
+}
+
+#[test]
+fn text_runs_include_spaces_and_stop_at_the_command_length() {
+    let p = tsp();
+    assert_eq!(
+        star_decode(&[0x41, 0x20, 0x42], &p),
+        [Op::Text(String::from("A B"))]
+    );
+    assert_eq!(
+        star_decode(&[0x1B, 0x1D, 0x61, 0x30, 0x41], &p),
+        [Op::Align(TextAlign::Left), Op::Text(String::from("A"))]
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
