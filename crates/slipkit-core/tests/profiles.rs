@@ -845,3 +845,21 @@ fn generic_width_zero_reports_the_width_path() {
         "media.width_dots: a printable width of 0 dots cannot hold text"
     );
 }
+
+#[test]
+fn the_native_line_advance_follows_the_protocol() {
+    for profile in profile::builtin().expect("bundled data parses") {
+        match profile.protocol {
+            Protocol::EscPos => assert_eq!(
+                u32::from(profile.native_line_advance()),
+                (u32::from(profile.dpi()) + 3) / 6,
+                "{}",
+                profile.id
+            ),
+            Protocol::StarPrnt => assert_eq!(profile.native_line_advance(), 32, "{}", profile.id),
+            _ => unreachable!("the builtin profiles use a known protocol"),
+        }
+    }
+    let generic = profile::generic(576, Protocol::StarPrnt).expect("profile builds");
+    assert_eq!(generic.native_line_advance(), 32);
+}

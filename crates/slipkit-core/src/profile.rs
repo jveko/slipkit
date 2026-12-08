@@ -369,7 +369,17 @@ impl Profile {
     /// StarPRNT selects a 4 mm line feed, which is 40/254 inch. Other
     /// protocols use one sixth of an inch. The result is rounded to the
     /// nearest dot.
-    pub(crate) fn native_line_advance(&self) -> u16 {
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use slipkit_core::profile::{Protocol, generic};
+    ///
+    /// let printer = generic(576, Protocol::StarPrnt)?;
+    /// assert_eq!(printer.native_line_advance(), 32);
+    /// # Ok::<(), slipkit_core::Error>(())
+    /// ```
+    pub fn native_line_advance(&self) -> u16 {
         let dots = match self.protocol {
             Protocol::StarPrnt => (u32::from(self.dpi()) * 40 + 127) / 254,
             Protocol::EscPos => (u32::from(self.dpi()) + 3) / 6,
