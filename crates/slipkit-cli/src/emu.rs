@@ -592,6 +592,11 @@ mod tests {
         );
         let given = SocketAddr::from(([192, 168, 1, 5], 9100));
         assert_eq!(wake_address(given), given);
+        let given = SocketAddr::new(
+            IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)),
+            9101,
+        );
+        assert_eq!(wake_address(given), given);
     }
 
     #[test]

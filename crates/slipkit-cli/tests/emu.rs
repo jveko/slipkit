@@ -235,6 +235,28 @@ fn a_zero_connection_idle_keeps_the_job_timeout() {
 }
 
 #[test]
+fn a_finished_job_does_not_trip_the_time_limit_of_the_next_job() {
+    let profile = profile::by_id("TM-T88V").unwrap();
+    let bytes = Encoder::new(&profile).encode(&document()).unwrap().bytes;
+    let expected = Encoder::new(&profile).preview(&document()).unwrap();
+    let mut config = emu_config("TM-T88V", "time-reset");
+    config.idle = Duration::from_millis(200);
+    config.max_job_time = Some(Duration::from_millis(100));
+    config.connection_idle = Some(Duration::from_secs(10));
+    run_recording(config, |addr, events| {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream.write_all(&bytes).unwrap();
+        let first = next_job(events);
+        assert_eq!(first.number, 1);
+        assert_eq!(first.png, expected);
+        stream.write_all(&bytes).unwrap();
+        let second = next_job(events);
+        assert_eq!(second.number, 2);
+        assert_eq!(second.png, expected);
+    });
+}
+
+#[test]
 fn a_held_connection_is_closed_and_the_waiting_client_is_served() {
     let profile = profile::by_id("TM-T88V").unwrap();
     let bytes = Encoder::new(&profile).encode(&document()).unwrap().bytes;
