@@ -73,6 +73,19 @@ fn invalid_input(name: &str, reason: &str) -> Failure {
     failure("invalid_input", format!("the {name} argument {reason}"))
 }
 
+/// One entry in the array [`slipkit_profiles`] returns.
+///
+/// The fields are borrowed from the bundled profiles, which live for the whole
+/// program. `aliases` is always present, even when it is empty.
+#[derive(Serialize)]
+struct ProfileSummary<'a> {
+    id: &'a str,
+    name: &'a str,
+    vendor: &'a str,
+    protocol: profile::Protocol,
+    aliases: &'a [String],
+}
+
 /// Maps a facade error to its error body.
 fn facade_error(error: &Error) -> Failure {
     match error {
@@ -222,6 +235,41 @@ pub extern "C" fn slipkit_abi_version() -> u32 {
     crate::ABI_VERSION
 }
 
+/// Builds the profile array reply.
+///
+/// A failure to parse the embedded bundle is a build defect, so it is reported
+/// as `internal` rather than as malformed caller input.
+fn profiles_reply(builtin: Result<&[Profile], Error>) -> Reply {
+    let profiles = builtin.map_err(|error| failure("internal", error.to_string()))?;
+    let summaries: Vec<ProfileSummary> = profiles
+        .iter()
+        .map(|profile| ProfileSummary {
+            id: &profile.id,
+            name: &profile.name,
+            vendor: &profile.vendor,
+            protocol: profile.protocol,
+            aliases: &profile.aliases,
+        })
+        .collect();
+    let json = serde_json::to_vec(&summaries).expect("a profile summary serializes to JSON");
+    Ok((Vec::new(), json))
+}
+
+/// Returns every bundled printer profile as a JSON array.
+///
+/// The array is in bundled order and every entry carries `id`, `name`,
+/// `vendor`, `protocol` and `aliases`. The embedded data is parsed on first
+/// use; a parse failure is a build defect and is reported as `internal`.
+///
+/// # Errors
+///
+/// The result carries an `internal` error when the embedded profile data does
+/// not parse or the library panics. No caller input can fail this call.
+#[unsafe(no_mangle)]
+pub extern "C" fn slipkit_profiles() -> *mut SlipkitResult {
+    finish(|| profiles_reply(profile::builtin()))
+}
+
 /// Draws a document as a PNG preview.
 ///
 /// The document is UTF-8 JSON. The profile is a bundled profile name or a
@@ -268,6 +316,56 @@ pub unsafe extern "C" fn slipkit_preview(
             .preview(&document)
             .map_err(|error| facade_error(&error))?;
         Ok((png, Vec::new()))
+    })
+}
+
+/// Encodes a document as printer bytes and returns the report as JSON.
+///
+/// The document is UTF-8 JSON. The profile is a bundled profile name or a
+/// profile object. An absent options argument means the default options.
+///
+/// # Errors
+///
+/// The result carries an error instead of printer bytes and a report. Its
+/// `kind` is one of: `invalid_input` for a null pointer with a length, a
+/// length above `isize::MAX`, or bytes that are not UTF-8; `invalid_json` when
+/// the document does not parse; `schema` when the document declares another
+/// schema version; `invalid_value` when a document, profile or option value
+/// breaks a rule; `render` when the document cannot be drawn, for example
+/// because the page is too tall; `unsupported` when the profile cannot print
+/// something; `unknown_profile` when the profile name matches nothing;
+/// `ambiguous_profile` when it matches several profiles; and `internal` when
+/// the library panics.
+///
+/// # Safety
+///
+/// Each pointer must be null or point to its length in readable bytes for the
+/// call. A null pointer with a non-zero length is rejected.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slipkit_encode(
+    document_json: *const u8,
+    document_len: usize,
+    profile: *const u8,
+    profile_len: usize,
+    options_json: *const u8,
+    options_len: usize,
+) -> *mut SlipkitResult {
+    finish(|| {
+        // SAFETY: the caller upholds the pointer contract of every argument.
+        let document_text = unsafe { text(document_json, document_len, "document") }?;
+        let document = Document::from_json(document_text).map_err(|error| facade_error(&error))?;
+        // SAFETY: the caller upholds the pointer contract of every argument.
+        let profile_text = unsafe { text(profile, profile_len, "profile") }?;
+        let profile = resolve_profile(profile_text)?;
+        // SAFETY: the caller upholds the pointer contract of every argument.
+        let options_text = unsafe { optional_text(options_json, options_len, "options") }?;
+        let options = parse_options(options_text)?;
+        let output = Encoder::new(&profile)
+            .options(options)
+            .encode(&document)
+            .map_err(|error| facade_error(&error))?;
+        let report = serde_json::to_vec(&output.report).expect("a report serializes to JSON");
+        Ok((output.bytes, report))
     })
 }
 
@@ -357,6 +455,20 @@ mod tests {
         assert!(bytes_pointer.is_null(), "a panic returns no bytes");
         // SAFETY: the result is owned by this test and freed once.
         unsafe { slipkit_result_free(result) };
+    }
+
+    #[test]
+    fn a_broken_bundle_is_reported_as_internal() {
+        let error = Error::from(
+            serde_json::from_str::<serde_json::Value>("").expect_err("empty text is not JSON"),
+        );
+        let message = error.to_string();
+        let failure = match profiles_reply(Err(error)) {
+            Ok(_) => panic!("a broken bundle must not produce a profile array"),
+            Err(failure) => failure,
+        };
+        assert_eq!(failure.kind, "internal");
+        assert_eq!(failure.message, message);
     }
 
     #[test]

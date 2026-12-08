@@ -44,6 +44,22 @@ test:
     cargo test -p slipkit --no-default-features --features raster,builtin-profiles --locked
     cargo test --workspace --no-default-features --doc --locked
 
+# Build the C ABI and run the C smoke test against it
+# Reads CARGO_TARGET_DIR when set, otherwise target
+ffi-smoke:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target_dir="${CARGO_TARGET_DIR:-target}"
+    cargo build -p slipkit-ffi --locked
+    cc -std=c11 -Wall -Wextra -Werror \
+        -I crates/slipkit-ffi/include \
+        crates/slipkit-ffi/tests/c/smoke.c \
+        -o "$target_dir/slipkit-ffi-smoke" \
+        -L "$target_dir/debug" -lslipkit_ffi
+    LD_LIBRARY_PATH="$target_dir/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    DYLD_LIBRARY_PATH="$target_dir/debug${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+        "$target_dir/slipkit-ffi-smoke"
+
 # Prove slipkit-core builds without the standard library
 no-std:
     RUSTFLAGS="-D warnings" cargo build -p slipkit-core --no-default-features --features builtin-profiles --target thumbv7em-none-eabihf --locked

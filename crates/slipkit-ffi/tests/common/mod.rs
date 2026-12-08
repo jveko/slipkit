@@ -140,6 +140,44 @@ pub fn preview_sides(
     sides_of(result)
 }
 
+/// Runs encode with text inputs and returns the printer bytes and report JSON.
+pub fn encode(
+    document: &str,
+    profile: &str,
+    options: Option<&str>,
+) -> Result<(Vec<u8>, Vec<u8>), Value> {
+    let (options_pointer, options_len) = split(options);
+    // SAFETY: every pointer refers to a live string for the call.
+    let result = unsafe {
+        slipkit_ffi::slipkit_encode(
+            document.as_ptr(),
+            document.len(),
+            profile.as_ptr(),
+            profile.len(),
+            options_pointer,
+            options_len,
+        )
+    };
+    assert!(!result.is_null(), "a call returns a result, never null");
+    let (bytes, json, error) = sides_of(result);
+    match error {
+        Some(error) => Err(error),
+        None => Ok((bytes, json)),
+    }
+}
+
+/// Calls the profiles export and returns the JSON array.
+pub fn profiles() -> Result<Vec<u8>, Value> {
+    let result = slipkit_ffi::slipkit_profiles();
+    assert!(!result.is_null(), "a call returns a result, never null");
+    let (bytes, json, error) = sides_of(result);
+    assert!(bytes.is_empty(), "profiles returns no bytes");
+    match error {
+        Some(error) => Err(error),
+        None => Ok(json),
+    }
+}
+
 /// Runs a preview and returns the PNG bytes or the parsed error.
 pub fn preview(document: &str, profile: &str, options: Option<&str>) -> Result<Vec<u8>, Value> {
     let (bytes, json, error) = preview_sides(document, profile, options);

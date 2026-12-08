@@ -38,10 +38,18 @@ typedef struct SlipkitResult SlipkitResult;
 /* Returns the version of the surface the library implements. */
 uint32_t slipkit_abi_version(void);
 
+/* Returns every bundled printer profile as a JSON array. */
+SlipkitResult *slipkit_profiles(void);
+
 /* Draws a document as a PNG preview. */
 SlipkitResult *slipkit_preview(const uint8_t *document_json, size_t document_len,
                                const uint8_t *profile, size_t profile_len,
                                const uint8_t *options_json, size_t options_len);
+
+/* Encodes a document as printer bytes and returns the report as JSON. */
+SlipkitResult *slipkit_encode(const uint8_t *document_json, size_t document_len,
+                              const uint8_t *profile, size_t profile_len,
+                              const uint8_t *options_json, size_t options_len);
 
 /* Writes the length into *len and returns the output bytes, or null. */
 const uint8_t *slipkit_result_bytes(const SlipkitResult *result, size_t *len);
