@@ -180,3 +180,98 @@ fn a_render_error_names_its_node() {
     assert_eq!(error_kind(&error), "render");
     assert_eq!(error["path"], "root");
 }
+
+/// Checks that one error body is `kind` and carries no `printed` field.
+fn assert_no_printed(kind: &str, error: &Value) {
+    assert_eq!(error_kind(error), kind);
+    assert!(
+        error.get("printed").is_none(),
+        "{kind}: an error outside a print carries no printed field"
+    );
+}
+
+#[test]
+fn no_error_from_preview_or_encode_carries_printed() {
+    // Profiles is absent on purpose: no caller input can fail it, and its only
+    // error is the internal body a broken bundle or a caught panic produces,
+    // which a test cannot reach. `contract.rs` covers its success shape.
+    let too_tall = too_tall_document();
+    let tall_text = serde_json::json!({
+        "schema": 1,
+        "root": { "type": "text", "content": "x\n".repeat(3000) },
+    })
+    .to_string();
+    let schema = r#"{"schema":2,"root":{"type":"text","content":"x"}}"#;
+    let invalid = r#"{"schema":1,"root":{"type":"drawer","pin":3}}"#;
+    let native = Some(r#"{"mode":"native"}"#);
+    let raster = Some(r#"{"mode":"raster"}"#);
+    let cases = [
+        ("invalid_json", common::preview("{", "TM-T88V", None)),
+        ("schema", common::preview(schema, "TM-T88V", None)),
+        ("invalid_value", common::preview(invalid, "TM-T88V", None)),
+        ("render", common::preview(&too_tall, "TM-T88V", None)),
+        (
+            "unsupported",
+            common::preview(common::fixture(), "generic-80mm", native),
+        ),
+        (
+            "unknown_profile",
+            common::preview(common::fixture(), "NoSuch", None),
+        ),
+        (
+            "ambiguous_profile",
+            common::preview(common::fixture(), "RP-F10", None),
+        ),
+        (
+            "invalid_input",
+            common::preview_bytes(&[0xFF], "TM-T88V", None),
+        ),
+        (
+            "invalid_json",
+            common::encode("{", "TM-T88V", None).map(|(bytes, _)| bytes),
+        ),
+        (
+            "schema",
+            common::encode(schema, "TM-T88V", None).map(|(bytes, _)| bytes),
+        ),
+        (
+            "invalid_value",
+            common::encode(invalid, "TM-T88V", None).map(|(bytes, _)| bytes),
+        ),
+        (
+            "render",
+            common::encode(&tall_text, "TM-T88V", raster).map(|(bytes, _)| bytes),
+        ),
+        (
+            "unsupported",
+            common::encode(common::fixture(), "generic-80mm", native).map(|(bytes, _)| bytes),
+        ),
+        (
+            "unknown_profile",
+            common::encode(common::fixture(), "NoSuch", None).map(|(bytes, _)| bytes),
+        ),
+        (
+            "ambiguous_profile",
+            common::encode(common::fixture(), "RP-F10", None).map(|(bytes, _)| bytes),
+        ),
+    ];
+    for (kind, result) in cases {
+        let error = result.expect_err("the call fails");
+        assert_no_printed(kind, &error);
+    }
+}
+
+#[test]
+fn the_profile_is_checked_before_the_options() {
+    let error = common::preview(common::fixture(), "NoSuch", Some("{"))
+        .expect_err("the profile is unknown and the options are not JSON");
+    assert_eq!(error_kind(&error), "unknown_profile");
+}
+
+#[test]
+fn the_profile_is_checked_before_the_options_in_a_print() {
+    let error = common::print_tcp("127.0.0.1:abc", common::fixture(), "NoSuch", Some("{"))
+        .expect_err("the profile is unknown and the options are not JSON");
+    assert_eq!(error_kind(&error), "unknown_profile");
+    assert_eq!(error["printed"], "nothing");
+}
