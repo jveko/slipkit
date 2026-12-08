@@ -188,6 +188,23 @@ fn the_default_read_is_unsupported() {
 }
 
 #[test]
+fn an_address_with_control_characters_is_escaped() {
+    let error = TransportError::Address {
+        address: "1.2.3.4:9100\x1b[31m".to_owned(),
+        reason: "bad".to_owned(),
+    };
+    let message = error.to_string();
+    assert_eq!(
+        message,
+        "invalid printer address `1.2.3.4:9100\\u{1b}[31m`: bad"
+    );
+    assert!(
+        !message.contains('\x1b'),
+        "the line carries no control byte"
+    );
+}
+
+#[test]
 fn the_trait_is_object_safe_and_closes() {
     let mut dummy = Dummy::default();
     {
@@ -196,7 +213,17 @@ fn the_trait_is_object_safe_and_closes() {
     }
     assert!(
         dummy.closed,
-        "the forwarder closes the transport it borrows"
+        "a borrowed transport is closed through the reference"
+    );
+
+    let mut borrowed = Dummy::default();
+    {
+        let mut boxed = Box::new(&mut borrowed);
+        boxed.close();
+    }
+    assert!(
+        borrowed.closed,
+        "a boxed transport is closed through the box"
     );
 
     let mut boxed: Box<dyn Transport> = Box::new(Dummy::default());
