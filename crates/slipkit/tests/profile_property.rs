@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 
 use common::cases;
 use common::docgen::DocNode;
+use common::star_normalize;
 use common::star_walker::walk;
 use proptest::prelude::*;
 use slipkit::{Document, Node};
@@ -41,6 +42,7 @@ fn every_profile_document_property() {
         let strategy = document_strategy();
         let auto_ok = std::cell::Cell::new(0_u32);
         let raster_ok = std::cell::Cell::new(0_u32);
+        let native_ok = std::cell::Cell::new(0_u32);
         // Runs the lowering, encode, determinism, native width, walk and
         // round-trip checks on one document in one mode. `Ok(false)` means the
         // lowering reported the document unsupported.
@@ -75,6 +77,20 @@ fn every_profile_document_property() {
                 let merged = merge_text(&ops);
                 assert_eq!(decoded, merged, "{} {mode:?}", profile.id);
             }
+            if profile.protocol == Protocol::StarPrnt {
+                let decoded = slipkit_core::protocol::starprnt::decode(&bytes, profile);
+                assert!(
+                    !decoded.iter().any(|op| matches!(op, Op::Unknown(_))),
+                    "{} {mode:?} decodes with an unknown command",
+                    profile.id
+                );
+                assert_eq!(
+                    star_normalize::normalize(profile, &decoded),
+                    star_normalize::normalize(profile, &ops),
+                    "{} {mode:?}",
+                    profile.id
+                );
+            }
             Ok(true)
         };
         let fixed = Document::new(Node::Feed(Feed { lines: 1 }));
@@ -91,14 +107,30 @@ fn every_profile_document_property() {
         }
         runner
             .run(&strategy, |document| {
-                for mode in [slipkit::RenderMode::Auto, slipkit::RenderMode::Raster] {
-                    total.set(total.get() + 1);
-                    if profile.protocol == Protocol::StarPrnt {
-                        star_total.set(star_total.get() + 1);
+                let modes: &[slipkit::RenderMode] = match profile.protocol {
+                    Protocol::StarPrnt => &[
+                        slipkit::RenderMode::Auto,
+                        slipkit::RenderMode::Raster,
+                        slipkit::RenderMode::Native,
+                    ],
+                    _ => &[slipkit::RenderMode::Auto, slipkit::RenderMode::Raster],
+                };
+                for &mode in modes {
+                    let native = profile.protocol == Protocol::StarPrnt
+                        && mode == slipkit::RenderMode::Native;
+                    if !native {
+                        total.set(total.get() + 1);
+                        if profile.protocol == Protocol::StarPrnt {
+                            star_total.set(star_total.get() + 1);
+                        }
                     }
                     if !attempt(&document, mode)
                         .map_err(proptest::test_runner::TestCaseError::fail)?
                     {
+                        continue;
+                    }
+                    if native {
+                        native_ok.set(native_ok.get() + 1);
                         continue;
                     }
                     total_ok.set(total_ok.get() + 1);
@@ -107,8 +139,7 @@ fn every_profile_document_property() {
                     }
                     match mode {
                         slipkit::RenderMode::Auto => auto_ok.set(auto_ok.get() + 1),
-                        slipkit::RenderMode::Raster => raster_ok.set(raster_ok.get() + 1),
-                        _ => {}
+                        _ => raster_ok.set(raster_ok.get() + 1),
                     }
                     collect_kinds(&document.root, &mut |node| {
                         kinds.borrow_mut().insert(node_kind(node));
@@ -118,10 +149,11 @@ fn every_profile_document_property() {
             })
             .expect("the every-profile property runs");
         eprintln!(
-            "PROFILE {} auto {} raster {}",
+            "PROFILE {} auto {} raster {} native {}",
             profile.id,
             auto_ok.get(),
-            raster_ok.get()
+            raster_ok.get(),
+            native_ok.get()
         );
         // AF-240 cannot lower generated documents, so it has no generated
         // success to count. Its fixed feed-only document still runs above.
@@ -130,6 +162,9 @@ fn every_profile_document_property() {
             if profile.caps.bit_image_raster {
                 assert!(raster_ok.get() > 0, "{} raster success", profile.id);
             }
+        }
+        if profile.protocol == Protocol::StarPrnt {
+            assert!(native_ok.get() > 0, "{} native success", profile.id);
         }
     }
     eprintln!(
@@ -156,6 +191,89 @@ fn every_profile_document_property() {
     ] {
         assert!(kinds.borrow().contains(kind), "the generator covers {kind}");
     }
+}
+
+/// Feeds that span more than one command, and a motion unit other than the dpi.
+#[test]
+fn a_fixed_op_list_round_trips() {
+    let profile = slipkit::profile::by_id("TSP100IV").unwrap();
+    let ops = [
+        Op::Init,
+        Op::KanjiMode(false),
+        Op::InternationalCharacterSet(0),
+        Op::MotionUnits {
+            horizontal: 203,
+            vertical: 90,
+        },
+        Op::CodePage(1),
+        Op::FeedDots(200),
+        Op::LineFeed,
+        Op::FeedLines(200),
+        Op::LineSpacing(48),
+        Op::FeedLines(200),
+        Op::Text(String::from("AB")),
+        Op::LineFeed,
+        Op::LineSpacing(144),
+        Op::Size {
+            width: 6,
+            height: 6,
+        },
+        Op::Text(String::from("C")),
+        Op::LineFeed,
+        Op::Size {
+            width: 1,
+            height: 1,
+        },
+        Op::LineSpacingDefault,
+        Op::FeedLines(1),
+    ];
+    let bytes = slipkit_core::protocol::encode(&ops, &profile).unwrap();
+    let decoded = slipkit_core::protocol::starprnt::decode(&bytes, &profile);
+    assert!(
+        !decoded.iter().any(|op| matches!(op, Op::Unknown(_))),
+        "{decoded:?}"
+    );
+    assert_eq!(
+        star_normalize::normalize(&profile, &decoded),
+        star_normalize::normalize(&profile, &ops)
+    );
+}
+
+/// State that resets at `Init`, and the zero and empty forms the encoder drops.
+#[test]
+fn folded_state_and_dropped_operations_round_trip() {
+    let profile = slipkit::profile::by_id("TSP100IV").unwrap();
+    let ops = [
+        Op::CodePage(1),
+        Op::MotionUnits {
+            horizontal: 203,
+            vertical: 90,
+        },
+        Op::LineSpacing(48),
+        Op::FeedDots(0),
+        Op::FeedLines(0),
+        Op::Text(String::from("A")),
+        Op::Text(String::from("B")),
+        Op::Init,
+        Op::CodePage(1),
+        Op::Text(String::new()),
+        Op::MotionUnits {
+            horizontal: 203,
+            vertical: 0,
+        },
+        Op::FeedDots(10),
+        Op::FeedLines(1),
+    ];
+    let bytes = slipkit_core::protocol::encode(&ops, &profile).unwrap();
+    let decoded = slipkit_core::protocol::starprnt::decode(&bytes, &profile);
+    assert!(
+        !decoded.iter().any(|op| matches!(op, Op::Unknown(_))),
+        "{decoded:?}"
+    );
+    assert_eq!(
+        star_normalize::normalize(&profile, &decoded),
+        star_normalize::normalize(&profile, &ops)
+    );
 }
 
 fn check_native_width(ops: &[Op], profile: &Profile, grid: u16) -> Result<(), String> {

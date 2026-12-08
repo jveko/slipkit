@@ -13,6 +13,7 @@ use slipkit_core::protocol::Op;
 
 pub mod advance;
 pub mod docgen;
+pub mod star_normalize;
 pub mod star_walker;
 
 /// The number of proptest cases to run.
