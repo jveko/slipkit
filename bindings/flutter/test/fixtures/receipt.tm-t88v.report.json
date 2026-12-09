@@ -1,0 +1,14 @@
+{
+  "raster_bands": [
+    {
+      "bitmap_bytes": 8192,
+      "height": 256,
+      "nodes": [
+        "root.children[4]"
+      ],
+      "reason": "an image needs raster output",
+      "top": 138
+    }
+  ],
+  "substitutions": []
+}

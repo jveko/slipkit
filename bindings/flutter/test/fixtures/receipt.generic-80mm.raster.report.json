@@ -1,0 +1,70 @@
+{
+  "raster_bands": [
+    {
+      "bitmap_bytes": 2448,
+      "height": 48,
+      "nodes": [
+        "root.children[0]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 0
+    },
+    {
+      "bitmap_bytes": 1728,
+      "height": 24,
+      "nodes": [
+        "root.children[1]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 48
+    },
+    {
+      "bitmap_bytes": 1728,
+      "height": 24,
+      "nodes": [
+        "root.children[2].children[0]",
+        "root.children[2].children[1]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 82
+    },
+    {
+      "bitmap_bytes": 1728,
+      "height": 24,
+      "nodes": [
+        "root.children[3].children[0]",
+        "root.children[3].children[2]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 116
+    },
+    {
+      "bitmap_bytes": 8192,
+      "height": 256,
+      "nodes": [
+        "root.children[4]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 150
+    },
+    {
+      "bitmap_bytes": 2850,
+      "height": 150,
+      "nodes": [
+        "root.children[5]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 430
+    },
+    {
+      "bitmap_bytes": 4368,
+      "height": 104,
+      "nodes": [
+        "root.children[6]"
+      ],
+      "reason": "the render mode draws every band",
+      "top": 604
+    }
+  ],
+  "substitutions": []
+}

@@ -1,0 +1,79 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:meta/meta.dart';
+
+import 'exceptions.dart';
+import 'native.dart';
+import 'nodes.dart';
+import 'options.dart';
+import 'report.dart';
+
+/// Encodes receipts through the native library.
+final class Slipkit {
+  const Slipkit._();
+
+  /// Encodes [receipt] for [profile] and reports what lowering did.
+  ///
+  /// The profile is a bundled name, which the library resolves by id, name,
+  /// alias and vendor prefix, or a full profile JSON object. Without
+  /// [options] the library uses its defaults.
+  ///
+  /// # Errors
+  ///
+  /// Throws a [SlipkitException] when the document, the profile name, the
+  /// options or the encoding fails, when the library returns a report this
+  /// package cannot parse, and when the native library speaks a different ABI
+  /// version.
+  static Future<EncodeResult> encode(
+    Receipt receipt, {
+    required String profile,
+    RenderOptions? options,
+  }) {
+    final document = jsonEncode(receipt.toJson());
+    final optionsJson = options == null ? null : jsonEncode(options.toJson());
+    return callNative(() {
+      final outputs = encodeDocument(document, profile, optionsJson);
+      return EncodeResult(outputs.bytes!, parseReportBody(outputs.json!));
+    });
+  }
+}
+
+/// Parses the report body of one call.
+///
+/// A body this package cannot parse becomes a [SlipkitException] with
+/// [ErrorKind.internal], never a bare parse error. [printed] is what the
+/// wrapped error answers for the job: null when nothing may have printed,
+/// [Printed.maybe] after a print.
+@visibleForTesting
+Report parseReportBody(String body, {Printed? printed}) {
+  try {
+    return Report.fromJson(jsonDecode(body) as Map<String, Object?>);
+  } on FormatException catch (error) {
+    throw _unparsableReport(error, printed);
+  } on TypeError catch (error) {
+    throw _unparsableReport(error, printed);
+  }
+}
+
+/// Wraps a report parse failure as an internal error.
+SlipkitException _unparsableReport(Object error, Printed? printed) =>
+    SlipkitException(
+      kind: ErrorKind.internal,
+      printed: printed,
+      message:
+          'the native library returned a report this package cannot '
+          'parse: $error',
+    );
+
+/// The printer bytes of one document and the report of the job.
+final class EncodeResult {
+  /// Builds a result from its parts.
+  const EncodeResult(this.bytes, this.report);
+
+  /// The bytes the printer receives.
+  final Uint8List bytes;
+
+  /// What lowering did to print the document.
+  final Report report;
+}

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:slipkit/src/bindings.g.dart';
+import 'package:slipkit/src/native.dart';
 import 'package:test/test.dart';
 
 import '../tool/ffigen.dart';
@@ -29,6 +30,44 @@ void main() {
 
   test('the built library reports its abi version', () {
     expect(slipkit_abi_version(), 1);
+  });
+
+  test('the abi version matches the header', () {
+    final header = File('../../crates/slipkit-ffi/include/slipkit.h')
+        .readAsStringSync();
+    final define = RegExp(r'#define SLIPKIT_ABI_VERSION (\d+)')
+        .firstMatch(header);
+    expect(define, isNotNull, reason: 'the header declares no ABI version');
+    expect(int.parse(define!.group(1)!), slipkitAbiVersion);
+  });
+
+  test('only the binding files name a native export', () {
+    const allowed = {'lib/src/native.dart', 'lib/src/bindings.g.dart'};
+    const symbols = [
+      'slipkit_abi_version',
+      'slipkit_preview',
+      'slipkit_encode',
+      'slipkit_print_tcp',
+      'slipkit_profiles',
+      'slipkit_result_',
+    ];
+    final offenders = <String>[];
+    for (final entity in Directory('lib').listSync(recursive: true)) {
+      if (entity is! File) {
+        continue;
+      }
+      final path = entity.path.replaceAll(r'\', '/');
+      if (allowed.contains(path)) {
+        continue;
+      }
+      final text = entity.readAsStringSync();
+      for (final symbol in symbols) {
+        if (text.contains(symbol)) {
+          offenders.add('$path names $symbol');
+        }
+      }
+    }
+    expect(offenders, isEmpty);
   });
 
   group('the generator picks its libclang', () {

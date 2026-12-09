@@ -1,0 +1,27 @@
+{
+  "raster_bands": [
+    {
+      "bitmap_bytes": 3904,
+      "height": 64,
+      "nodes": [
+        "root.children[1]"
+      ],
+      "reason": "a barcode needs raster output on this printer",
+      "top": 34
+    }
+  ],
+  "substitutions": [
+    {
+      "kind": "barcode_module",
+      "node": "root.children[1]",
+      "printed": 2,
+      "requested": 3
+    },
+    {
+      "kind": "cut_mode",
+      "node": "root.children[2]",
+      "printed": "partial",
+      "requested": "full"
+    }
+  ]
+}

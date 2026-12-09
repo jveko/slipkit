@@ -6,6 +6,7 @@ environment:
 dependencies:
   ffi: 2.2.0
   hooks: 2.2.0
+  meta: 1.19.0
   native_toolchain_rust: 1.1.2
   path: 1.9.1
 dev_dependencies:

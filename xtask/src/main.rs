@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use slipkit::ui::{
     self, BarcodeKind, CutMode, Dither, Ecc, Hri, Justify, Length, Receipt, TextAlign,
 };
+use slipkit::{Encoder, RenderMode, profile};
 
 /// escpos-printer-db commit the bundled profiles are generated from.
 const ESCPOS_DB_COMMIT: &str = "e5bd45da2ae535d3874f9da94f355b4db4733344";
@@ -277,6 +278,13 @@ fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
+/// Writes bytes and prints the path.
+fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+    std::fs::write(path, bytes)?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
 fn flutter_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -353,6 +361,48 @@ fn flutter_fixtures() -> Result<()> {
     ] {
         write_document(&dir.join(format!("{name}.json")), receipt.document())?;
     }
+
+    let tm_t88v = profile::find("TM-T88V")?;
+    let tsp100iv = profile::find("TSP100IV")?;
+    let generic = profile::find("generic-80mm")?;
+    for (slug, printer) in [
+        ("tm-t88v", &tm_t88v),
+        ("tsp100iv", &tsp100iv),
+        ("generic-80mm", &generic),
+    ] {
+        let receipt = kitchen_sink();
+        let document = receipt.document();
+        let output = Encoder::new(printer).encode(document)?;
+        write_bytes(&dir.join(format!("receipt.{slug}.bin")), &output.bytes)?;
+        write_json(
+            &dir.join(format!("receipt.{slug}.report.json")),
+            &serde_json::to_value(&output.report)?,
+        )?;
+        let png = Encoder::new(printer).preview(document)?;
+        write_bytes(&dir.join(format!("receipt.{slug}.png")), &png)?;
+    }
+
+    let receipt = kitchen_sink();
+    let output = Encoder::new(&generic)
+        .mode(RenderMode::Raster)
+        .encode(receipt.document())?;
+    write_bytes(&dir.join("receipt.generic-80mm.raster.bin"), &output.bytes)?;
+    write_json(
+        &dir.join("receipt.generic-80mm.raster.report.json"),
+        &serde_json::to_value(&output.report)?,
+    )?;
+    let png = Encoder::new(&tsp100iv)
+        .mode(RenderMode::Raster)
+        .preview(receipt.document())?;
+    write_bytes(&dir.join("receipt.tsp100iv.raster.png"), &png)?;
+
+    let receipt = substitutions();
+    let output = Encoder::new(&generic).encode(receipt.document())?;
+    write_bytes(&dir.join("substitutions.generic-80mm.bin"), &output.bytes)?;
+    write_json(
+        &dir.join("substitutions.generic-80mm.report.json"),
+        &serde_json::to_value(&output.report)?,
+    )?;
     Ok(())
 }
 
