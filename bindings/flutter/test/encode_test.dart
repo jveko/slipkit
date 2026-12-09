@@ -10,6 +10,7 @@ import 'receipts.dart';
 
 Uint8List bytes(String name) =>
     File('test/fixtures/$name.bin').readAsBytesSync();
+Uint8List png(String name) => File('test/fixtures/$name.png').readAsBytesSync();
 Map<String, Object?> reportFixture(String name) =>
     jsonDecode(File('test/fixtures/$name.report.json').readAsStringSync())
         as Map<String, Object?>;
@@ -31,6 +32,27 @@ void main() {
     );
     expect(out.bytes, bytes('receipt.generic-80mm.raster'));
     expect(out.report.toJson(), reportFixture('receipt.generic-80mm.raster'));
+  });
+
+  for (final profile in ['tm-t88v', 'tsp100iv', 'generic-80mm']) {
+    test('preview matches the rust png on $profile', () async {
+      final out = await Slipkit.preview(kitchenSinkReceipt(), profile: profile);
+      expect(out, png('receipt.$profile'));
+    });
+  }
+
+  test('the raster preview on TSP100IV differs from the default', () async {
+    final auto = await Slipkit.preview(
+      kitchenSinkReceipt(),
+      profile: 'TSP100IV',
+    );
+    final raster = await Slipkit.preview(
+      kitchenSinkReceipt(),
+      profile: 'TSP100IV',
+      options: const RenderOptions(mode: RenderMode.raster),
+    );
+    expect(raster, png('receipt.tsp100iv.raster'));
+    expect(raster, isNot(equals(auto)));
   });
 
   test('the substitutions receipt carries both substitutions', () async {

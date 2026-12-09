@@ -7,6 +7,7 @@ import 'exceptions.dart';
 import 'native.dart';
 import 'nodes.dart';
 import 'options.dart';
+import 'profiles.dart';
 import 'report.dart';
 
 /// Encodes receipts through the native library.
@@ -37,6 +38,43 @@ final class Slipkit {
       return EncodeResult(outputs.bytes!, parseReportBody(outputs.json!));
     });
   }
+
+  /// Draws [receipt] for [profile] as a PNG.
+  ///
+  /// The image has the printable width of the profile's paper and the full
+  /// height of the job. Without [options] the library uses its defaults.
+  ///
+  /// # Errors
+  ///
+  /// Throws a [SlipkitException] when the document, the profile name, the
+  /// options or the drawing fails, and when the native library speaks a
+  /// different ABI version.
+  static Future<Uint8List> preview(
+    Receipt receipt, {
+    required String profile,
+    RenderOptions? options,
+  }) {
+    final document = jsonEncode(receipt.toJson());
+    final optionsJson = options == null ? null : jsonEncode(options.toJson());
+    return callNative(
+      () => previewDocument(document, profile, optionsJson).bytes!,
+    );
+  }
+
+  /// Lists every bundled printer profile.
+  ///
+  /// # Errors
+  ///
+  /// Throws a [SlipkitException] when the library reports no list or an entry
+  /// with a protocol this package does not know, and when the native library
+  /// speaks a different ABI version.
+  static Future<List<ProfileInfo>> profiles() => callNative(() {
+    final outputs = profileList();
+    return [
+      for (final profile in jsonDecode(outputs.json!) as List<Object?>)
+        ProfileInfo.fromJson(profile as Map<String, Object?>),
+    ];
+  });
 }
 
 /// Parses the report body of one call.
