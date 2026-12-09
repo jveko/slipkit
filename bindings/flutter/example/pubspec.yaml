@@ -1,0 +1,21 @@
+name: slipkit_example
+description: A Linux app that previews a receipt and prints it to a network printer.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  material_ui: 1.13.0
+  slipkit:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  lints: 6.1.0
+
+# The app draws Material widgets, so their icon font ships with it.
+flutter:
+  uses-material-design: true

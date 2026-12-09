@@ -1,0 +1,3 @@
+# The same lint set as the slipkit package, so one set of rules covers the
+# package and this app.
+include: package:lints/recommended.yaml

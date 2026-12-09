@@ -116,6 +116,16 @@ flutter-check:
     dart analyze --fatal-warnings --fatal-infos lib test tool hook
     SLIPKIT_CLI="$cli" dart test
 
+# Analyze, test and build the Flutter example for Linux
+flutter-example:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd bindings/flutter/example
+    flutter pub get
+    flutter analyze --fatal-infos
+    flutter test
+    flutter build linux
+
 # Fuzz one target, libFuzzer flags go after the target
 fuzz target="document" *args:
     cargo +nightly fuzz run {{ target }} -- {{ if args == "" { "-max_total_time=60" } else { args } }}
