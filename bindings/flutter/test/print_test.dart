@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -68,6 +69,61 @@ final class Peer {
 
 Uint8List fixture(String name) =>
     File('test/fixtures/$name.bin').readAsBytesSync();
+
+/// The `slipkit` binary the emulator test starts.
+String cliPath() {
+  final candidates = <String>[];
+  final configured = Platform.environment['SLIPKIT_CLI'];
+  if (configured != null && configured.isNotEmpty) {
+    candidates.add(configured);
+  }
+  final target = Platform.environment['CARGO_TARGET_DIR'];
+  if (target != null && target.isNotEmpty) {
+    candidates.addAll(['$target/debug/slipkit', '$target/release/slipkit']);
+  }
+  candidates.addAll([
+    '../../target/debug/slipkit',
+    '../../target/release/slipkit',
+  ]);
+  for (final path in candidates) {
+    if (File(path).existsSync()) {
+      return File(path).absolute.path;
+    }
+  }
+  fail(
+    'no slipkit binary at ${candidates.join(', ')}; '
+    'build it with: cargo build -p slipkit-cli',
+  );
+}
+
+/// The address the emulator reports on stderr within [bound].
+Future<String> listeningAddress(
+  Stream<List<int>> stderr, {
+  required Duration bound,
+}) async {
+  final lines = StreamIterator(
+    stderr.transform(utf8.decoder).transform(const LineSplitter()),
+  );
+  final seen = <String>[];
+  final deadline = DateTime.now().add(bound);
+  try {
+    while (DateTime.now().isBefore(deadline)) {
+      final remaining = deadline.difference(DateTime.now());
+      if (!await lines.moveNext().timeout(remaining)) {
+        break;
+      }
+      seen.add(lines.current);
+      if (lines.current.startsWith('listening on ')) {
+        return lines.current.substring('listening on '.length);
+      }
+    }
+  } on TimeoutException {
+    // The failure below names the lines the emulator wrote.
+  } finally {
+    await lines.cancel();
+  }
+  fail('the emulator reported no address, stderr:\n${seen.join('\n')}');
+}
 
 void main() {
   test(
@@ -145,6 +201,47 @@ void main() {
             .having((error) => error.kind, 'kind', ErrorKind.transport)
             .having((error) => error.printed, 'printed', Printed.nothing),
       ),
+    );
+  });
+
+  test('a print to the emulator matches the preview', () async {
+    final cli = cliPath();
+    final out = Directory.systemTemp.createTempSync('slipkit-emu-');
+    final process = await Process.start(cli, [
+      'emu',
+      '--port',
+      '0',
+      '--profile',
+      'generic-80mm',
+      '--out',
+      out.path,
+    ]);
+    addTearDown(() async {
+      process.kill();
+      try {
+        await process.exitCode.timeout(const Duration(seconds: 10));
+      } finally {
+        out.deleteSync(recursive: true);
+      }
+    });
+    final address = await listeningAddress(
+      process.stderr,
+      bound: const Duration(seconds: 30),
+    );
+    final receipt = kitchenSinkReceipt();
+    final printer = await Slipkit.tcp(address, profile: 'generic-80mm');
+
+    await printer.print(receipt);
+
+    final job = File('${out.path}/job-0001.png');
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!job.existsSync() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(job.existsSync(), isTrue, reason: 'the emulator wrote no job image');
+    expect(
+      await job.readAsBytes(),
+      await Slipkit.preview(receipt, profile: 'generic-80mm'),
     );
   });
 }

@@ -107,12 +107,14 @@ flutter-fixtures:
 flutter-check:
     #!/usr/bin/env bash
     set -euo pipefail
+    cargo build -p slipkit-cli --locked
+    cli="${CARGO_TARGET_DIR:-$PWD/target}/debug/slipkit"
     cd bindings/flutter
     # `dart pub` cannot resolve the example's `flutter_test` SDK dependency; `flutter pub` can.
     flutter pub get
     dart format --output=none --set-exit-if-changed lib test tool hook
     dart analyze --fatal-warnings --fatal-infos lib test tool hook
-    dart test
+    SLIPKIT_CLI="$cli" dart test
 
 # Fuzz one target, libFuzzer flags go after the target
 fuzz target="document" *args:
