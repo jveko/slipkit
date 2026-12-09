@@ -75,6 +75,50 @@ final class Slipkit {
         ProfileInfo.fromJson(profile as Map<String, Object?>),
     ];
   });
+
+  /// Points a printer at [address] for [profile].
+  ///
+  /// The address is a host name or address with an optional port, such as
+  /// `printer.local:9100`. This call reads no address and opens no connection,
+  /// so a bad address fails [Printer.print], not this call. Without [options]
+  /// the library uses its defaults.
+  static Future<Printer> tcp(
+    String address, {
+    required String profile,
+    RenderOptions? options,
+  }) async => Printer._(address, profile, options);
+}
+
+/// A printer that prints one receipt per call.
+///
+/// Every call opens its own connection and sends the whole job, so one printer
+/// serves any number of receipts in a row.
+final class Printer {
+  const Printer._(this._address, this._profile, this._options);
+
+  final String _address;
+  final String _profile;
+  final RenderOptions? _options;
+
+  /// Prints [receipt] and returns what lowering did.
+  ///
+  /// # Errors
+  ///
+  /// Throws a [SlipkitException] when the document, the profile name, the
+  /// options or the job fails, when the library returns a report this package
+  /// cannot parse, and when the native library speaks a different ABI version.
+  /// A failed job carries [SlipkitException.printed], which says how much of it
+  /// may have reached the printer, and a report that does not parse after a
+  /// completed job carries [Printed.maybe].
+  Future<Report> print(Receipt receipt) {
+    final document = jsonEncode(receipt.toJson());
+    final options = _options;
+    final optionsJson = options == null ? null : jsonEncode(options.toJson());
+    return callNative(() {
+      final outputs = printDocument(_address, document, _profile, optionsJson);
+      return parseReportBody(outputs.json!, printed: Printed.maybe);
+    });
+  }
 }
 
 /// Parses the report body of one call.
